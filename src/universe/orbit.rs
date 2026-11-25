@@ -317,6 +317,25 @@ mod tests {
     }
 
     #[test]
+    fn inclined_orbit_moves_above_and_below_the_ecliptic() {
+        let mut inclined = orbit(0.0);
+        inclined.inclination_rad = std::f64::consts::FRAC_PI_2;
+
+        let position = inclined
+            .position_at_mean_anomaly(std::f64::consts::FRAC_PI_2)
+            .unwrap();
+
+        assert!(position.x_m.abs() < 1.0e-12);
+        assert!(position.y_m.abs() < 1.0e-12);
+        assert!((position.z_m - inclined.semi_major_axis_m).abs() < 1.0e-12);
+
+        let opposite_position = inclined
+            .position_at_mean_anomaly(3.0 * std::f64::consts::FRAC_PI_2)
+            .unwrap();
+        assert!((opposite_position.z_m + inclined.semi_major_axis_m).abs() < 1.0e-12);
+    }
+
+    #[test]
     fn circular_and_elliptical_positions_repeat_at_their_period() {
         for eccentricity in [0.0, 0.07, 0.8, 0.99] {
             let orbit = orbit(eccentricity);

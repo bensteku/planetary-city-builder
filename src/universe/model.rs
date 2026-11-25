@@ -2,7 +2,7 @@ use std::fmt;
 
 use bevy::prelude::Component;
 
-pub const GENERATION_VERSION: u32 = 2;
+pub const GENERATION_VERSION: u32 = 3;
 
 pub const ASTRONOMICAL_UNIT_M: f64 = 149_597_870_700.0;
 pub const SOLAR_MASS_KG: f64 = 1.988_47e30;
@@ -103,7 +103,9 @@ impl BodyKind {
 pub struct OrbitElements {
     pub semi_major_axis_m: f64,
     pub eccentricity: f64,
+    /// Inclination from the shared system reference plane (XY), in radians.
     pub inclination_rad: f64,
+    /// Ascending-node longitude measured in the shared system reference plane, in radians.
     pub longitude_ascending_node_rad: f64,
     pub argument_of_periapsis_rad: f64,
     pub mean_anomaly_at_epoch_rad: f64,
@@ -168,6 +170,8 @@ pub struct GenerationConfig {
     pub star_mass_kg: ValueRange,
     pub planet_orbit_radius_m: ValueRange,
     pub planet_eccentricity: ValueRange,
+    /// Planetary orbital inclination relative to the system ecliptic, in radians.
+    pub planet_inclination_rad: ValueRange,
     pub rocky_planet_radius_m: ValueRange,
     pub rocky_planet_density_kg_m3: ValueRange,
     pub gas_giant_radius_m: ValueRange,
@@ -190,6 +194,7 @@ impl Default for GenerationConfig {
                 30.0 * ASTRONOMICAL_UNIT_M,
             ),
             planet_eccentricity: ValueRange::new(0.01, 0.07),
+            planet_inclination_rad: ValueRange::new(0.0, 2.0_f64.to_radians()),
             rocky_planet_radius_m: ValueRange::new(0.5 * EARTH_RADIUS_M, 2.0 * EARTH_RADIUS_M),
             rocky_planet_density_kg_m3: ValueRange::new(3_000.0, 8_000.0),
             gas_giant_radius_m: ValueRange::new(4.0 * EARTH_RADIUS_M, 12.0 * EARTH_RADIUS_M),
@@ -224,6 +229,7 @@ pub enum GenerationConfigError {
     InvalidEccentricityRange {
         name: &'static str,
     },
+    InvalidInclinationRange,
     PlanetsRequiredForMoons,
     PlanetOrbitsCannotMeetSpacing,
 }
@@ -249,6 +255,10 @@ impl fmt::Display for GenerationConfigError {
             Self::InvalidEccentricityRange { name } => write!(
                 formatter,
                 "{name} eccentricity range must be finite, ordered, and within [0, 1)"
+            ),
+            Self::InvalidInclinationRange => write!(
+                formatter,
+                "planet inclination range must be finite, ordered, and within [0, pi] radians"
             ),
             Self::PlanetsRequiredForMoons => {
                 write!(
@@ -278,6 +288,7 @@ impl GenerationConfig {
         validate_value_range("star mass", self.star_mass_kg)?;
         validate_value_range("planet orbit", self.planet_orbit_radius_m)?;
         validate_eccentricity_range("planet", self.planet_eccentricity)?;
+        validate_inclination_range(self.planet_inclination_rad)?;
         validate_value_range("rocky planet radius", self.rocky_planet_radius_m)?;
         validate_value_range("rocky planet density", self.rocky_planet_density_kg_m3)?;
         validate_value_range("gas giant radius", self.gas_giant_radius_m)?;
@@ -361,6 +372,18 @@ fn validate_eccentricity_range(
         || range.max >= 1.0
     {
         return Err(GenerationConfigError::InvalidEccentricityRange { name });
+    }
+    Ok(())
+}
+
+fn validate_inclination_range(range: ValueRange) -> Result<(), GenerationConfigError> {
+    if !range.min.is_finite()
+        || !range.max.is_finite()
+        || range.min < 0.0
+        || range.min > range.max
+        || range.max > std::f64::consts::PI
+    {
+        return Err(GenerationConfigError::InvalidInclinationRange);
     }
     Ok(())
 }

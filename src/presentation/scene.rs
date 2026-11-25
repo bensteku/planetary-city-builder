@@ -1,9 +1,17 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::{
+    input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
+    window::PrimaryWindow,
+};
 
 use crate::universe::OrbitElements;
 use crate::universe::{BodyId, BodyKind, BodyRecord, OrbitalPosition, SandboxClock};
 
 use super::DisplayScale;
+use super::navigation::{
+    CameraPose, FocusTarget, NavigationMode, NavigationState, PickCandidate, PickRay, pick_body,
+};
 
 const ORBIT_LINE_SEGMENTS: usize = 64;
 
@@ -13,35 +21,76 @@ impl Plugin for SystemScenePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SandboxClock>()
             .init_resource::<DisplayScale>()
+            .init_resource::<NavigationState>()
             .init_resource::<PresentationState>()
             .add_systems(Startup, spawn_system_scene)
             .add_systems(
                 Update,
-                (advance_sandbox_clock, animate_system_scene).chain(),
+                (
+                    advance_sandbox_clock,
+                    animate_system_scene,
+                    process_navigation_input,
+                    update_navigation_camera,
+                )
+                    .chain(),
             );
     }
 }
+
+#[derive(Component)]
+struct SystemCamera;
+
+#[derive(Component)]
+struct SelectionIndicator;
 
 #[derive(Component)]
 struct RenderProxy {
     body_id: BodyId,
 }
 
+type PrimaryWindowSingle<'w, 's> = Single<'w, 's, &'static Window, With<PrimaryWindow>>;
+type SceneCameraSingle<'w, 's> = Single<
+    'w,
+    's,
+    (
+        &'static Camera,
+        &'static GlobalTransform,
+        &'static Projection,
+    ),
+    With<SystemCamera>,
+>;
+type MutableSceneCamera<'w, 's> = Single<
+    'w,
+    's,
+    (
+        &'static Camera,
+        &'static mut Transform,
+        &'static mut Projection,
+    ),
+    (With<SystemCamera>, Without<SelectionIndicator>),
+>;
+type MutableSelectionIndicator<'w, 's> = Single<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Visibility),
+    (With<SelectionIndicator>, Without<SystemCamera>),
+>;
+
 #[derive(Clone, Copy)]
-struct PresentationBody {
-    body_id: BodyId,
-    kind: BodyKind,
-    display_radius: f32,
-    domain_entity: Entity,
-    proxy_entity: Entity,
-    orbit_path_entity: Option<Entity>,
-    parent_index: Option<usize>,
+pub(super) struct PresentationBody {
+    pub(super) body_id: BodyId,
+    pub(super) kind: BodyKind,
+    pub(super) display_radius: f32,
+    pub(super) domain_entity: Entity,
+    pub(super) proxy_entity: Entity,
+    pub(super) orbit_path_entity: Option<Entity>,
+    pub(super) parent_index: Option<usize>,
 }
 
 #[derive(Resource, Default)]
-struct PresentationState {
-    bodies: Vec<PresentationBody>,
-    display_positions: Vec<Vec3>,
+pub(super) struct PresentationState {
+    pub(super) bodies: Vec<PresentationBody>,
+    pub(super) display_positions: Vec<Vec3>,
 }
 
 fn spawn_system_scene(
@@ -139,9 +188,33 @@ fn spawn_system_scene(
         });
     }
 
+    let mut selection_ring = GizmoAsset::new();
+    let ring_points: Vec<_> = (0..=64)
+        .map(|step| {
+            let angle = std::f32::consts::TAU * step as f32 / 64.0;
+            Vec3::new(angle.cos(), angle.sin(), 0.0)
+        })
+        .collect();
+    selection_ring.linestrip(ring_points, Color::srgb(1.0, 0.92, 0.25));
+    let selection_ring_handle = gizmo_assets.add(selection_ring);
+    commands.spawn((
+        SelectionIndicator,
+        Gizmo {
+            handle: selection_ring_handle,
+            line_config: GizmoLineConfig {
+                width: 2.0,
+                ..default()
+            },
+            depth_bias: -0.02,
+        },
+        Transform::default(),
+        Visibility::Hidden,
+    ));
+
     commands.spawn((
         Camera3d::default(),
-        Transform::from_xyz(0.0, 0.0, 180.0).looking_at(Vec3::ZERO, Vec3::Y),
+        CameraPose::overview_default().transform(),
+        SystemCamera,
     ));
     commands.spawn((
         PointLight {
@@ -158,6 +231,305 @@ fn spawn_system_scene(
 fn advance_sandbox_clock(time: Res<Time<Real>>, mut clock: ResMut<SandboxClock>) {
     if let Err(error) = clock.advance(time.delta_secs_f64()) {
         error!("sandbox clock failed to advance: {error}");
+    }
+}
+
+#[derive(SystemParam)]
+struct NavigationInput<'w, 's> {
+    time: Res<'w, Time<Real>>,
+    mouse_buttons: Res<'w, ButtonInput<MouseButton>>,
+    keyboard: Res<'w, ButtonInput<KeyCode>>,
+    scroll_pixels_per_line: Res<'w, MouseScrollPixelsPerLine>,
+    mouse_motion: MessageReader<'w, 's, MouseMotion>,
+    mouse_wheel: MessageReader<'w, 's, MouseWheel>,
+    window: PrimaryWindowSingle<'w, 's>,
+    camera: SceneCameraSingle<'w, 's>,
+    navigation: ResMut<'w, NavigationState>,
+    display_scale: Res<'w, DisplayScale>,
+    presentation: Res<'w, PresentationState>,
+    body_records: Query<'w, 's, &'static BodyRecord>,
+}
+
+fn process_navigation_input(input: NavigationInput) {
+    let NavigationInput {
+        time,
+        mouse_buttons,
+        keyboard,
+        scroll_pixels_per_line,
+        mut mouse_motion,
+        mut mouse_wheel,
+        window,
+        camera,
+        mut navigation,
+        display_scale,
+        presentation,
+        body_records,
+    } = input;
+    let (camera, camera_transform, projection) = *camera;
+    let logical_viewport = camera
+        .logical_viewport_size()
+        .unwrap_or_else(|| window.size());
+    let physical_viewport = camera
+        .physical_viewport_size()
+        .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
+    let viewport_physical = physical_viewport.as_vec2();
+    let vertical_fov = vertical_fov(projection);
+    let anchor_position = navigation_anchor_position(&navigation, &presentation, &body_records);
+
+    if keyboard.just_pressed(KeyCode::Escape) {
+        if navigation.mode == NavigationMode::Overview {
+            navigation.clear_selection();
+        } else {
+            navigation.return_to_overview();
+        }
+    }
+
+    if mouse_buttons.just_pressed(MouseButton::Left) {
+        navigation.left_dragged = false;
+        navigation.left_drag_accumulated = Vec2::ZERO;
+        navigation.left_drag_distance = 0.0;
+    }
+
+    let (mouse_delta_physical, mouse_path_length) = mouse_motion
+        .read()
+        .fold((Vec2::ZERO, 0.0), |(sum, distance), event| {
+            (sum + event.delta, distance + event.delta.length())
+        });
+    if mouse_buttons.pressed(MouseButton::Left) && mouse_delta_physical != Vec2::ZERO {
+        navigation.left_drag_accumulated += mouse_delta_physical;
+        navigation.left_drag_distance += mouse_path_length;
+        if !navigation.left_dragged && navigation.left_drag_distance >= 5.0 {
+            navigation.left_dragged = true;
+            let accumulated = navigation.left_drag_accumulated;
+            navigation.orbit(accumulated, viewport_physical, anchor_position);
+            navigation.left_drag_accumulated = Vec2::ZERO;
+        } else if navigation.left_dragged {
+            navigation.orbit(mouse_delta_physical, viewport_physical, anchor_position);
+            navigation.left_drag_accumulated = Vec2::ZERO;
+        }
+    }
+
+    if mouse_buttons.pressed(MouseButton::Right) && mouse_delta_physical != Vec2::ZERO {
+        navigation.pan(
+            mouse_delta_physical,
+            physical_viewport.y as f32,
+            anchor_position,
+        );
+    }
+
+    let scroll_steps = mouse_wheel.read().fold(0.0, |sum, event| {
+        sum + match event.unit {
+            MouseScrollUnit::Line => event.y,
+            MouseScrollUnit::Pixel => event.y / *scroll_pixels_per_line,
+        }
+    });
+    if scroll_steps != 0.0 {
+        navigation.zoom(scroll_steps, anchor_position);
+    }
+
+    if mouse_buttons.just_released(MouseButton::Left) {
+        if !navigation.left_dragged
+            && let Some(cursor_position) = window.cursor_position()
+            && let Ok(ray) = camera.viewport_to_world(camera_transform, cursor_position)
+        {
+            let candidates = presentation
+                .bodies
+                .iter()
+                .zip(presentation.display_positions.iter())
+                .map(|(body, center)| PickCandidate {
+                    body_id: body.body_id,
+                    center: *center,
+                    radius: body.display_radius,
+                });
+            let selected = pick_body(
+                PickRay {
+                    origin: ray.origin,
+                    direction: ray.direction.as_vec3(),
+                },
+                candidates,
+                logical_viewport.y,
+                vertical_fov,
+                8.0,
+            );
+            if let Some(body_id) = selected
+                && let Some(focus_target) = focus_target_for_body(
+                    body_id,
+                    navigation.pose,
+                    *display_scale,
+                    &presentation,
+                    &body_records,
+                )
+            {
+                info!("selected {body_id}");
+                navigation.start_focus(focus_target);
+            } else {
+                navigation.clear_selection();
+            }
+        }
+        navigation.left_dragged = false;
+        navigation.left_drag_accumulated = Vec2::ZERO;
+        navigation.left_drag_distance = 0.0;
+    }
+
+    let current_anchor_position =
+        navigation_anchor_position(&navigation, &presentation, &body_records);
+    navigation.advance(time.delta_secs(), current_anchor_position);
+}
+
+fn update_navigation_camera(
+    mut navigation: ResMut<NavigationState>,
+    presentation: Res<PresentationState>,
+    body_records: Query<&BodyRecord>,
+    mut camera: MutableSceneCamera,
+    mut selection_indicator: MutableSelectionIndicator,
+) {
+    let (camera, transform, projection) = &mut *camera;
+    let camera = *camera;
+    let camera_transform = navigation.pose.transform();
+    **transform = camera_transform;
+    if let Projection::Perspective(perspective) = &mut **projection {
+        perspective.near = (navigation.pose.distance * 0.001).clamp(0.01, 0.1);
+        perspective.far = (navigation.pose.distance + 300.0).clamp(512.0, 1024.0);
+    }
+
+    let (indicator_transform, indicator_visibility) = &mut *selection_indicator;
+    let Some(selected_body_id) = navigation.selected_body else {
+        **indicator_visibility = Visibility::Hidden;
+        return;
+    };
+    let Some(selected_index) = presentation
+        .bodies
+        .iter()
+        .position(|body| body.body_id == selected_body_id)
+    else {
+        if navigation.mode == NavigationMode::Overview {
+            navigation.clear_selection();
+        }
+        **indicator_visibility = Visibility::Hidden;
+        return;
+    };
+    let selected_body = presentation.bodies[selected_index];
+    if body_records.get(selected_body.domain_entity).is_err() {
+        if navigation.mode == NavigationMode::Overview {
+            navigation.clear_selection();
+        }
+        **indicator_visibility = Visibility::Hidden;
+        return;
+    }
+    let Some(&selected_position) = presentation.display_positions.get(selected_index) else {
+        **indicator_visibility = Visibility::Hidden;
+        return;
+    };
+
+    **indicator_visibility = Visibility::Visible;
+    indicator_transform.translation = selected_position;
+    indicator_transform.rotation = camera_transform.rotation;
+    let camera_position = camera_transform.translation;
+    let depth = camera_position.distance(selected_position).max(0.05);
+    let logical_viewport_height = camera.logical_viewport_size().map_or(720.0, |size| size.y);
+    let minimum_radius =
+        8.0 * 2.0 * depth * (std::f32::consts::FRAC_PI_4 * 0.5).tan() / logical_viewport_height;
+    let radius = (selected_body.display_radius * 1.6).max(minimum_radius);
+    indicator_transform.scale = Vec3::splat(radius);
+}
+
+fn navigation_anchor_position(
+    navigation: &NavigationState,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+) -> Option<Vec3> {
+    let body_id = navigation
+        .transition_body()
+        .or_else(|| navigation.focused_body())?;
+    display_position_for_body(body_id, presentation, body_records)?;
+    let anchor_id = navigation
+        .transition_anchor()
+        .or_else(|| navigation.focused_anchor())?;
+    display_position_for_body(anchor_id, presentation, body_records)
+}
+
+fn display_position_for_body(
+    body_id: BodyId,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+) -> Option<Vec3> {
+    let index = presentation
+        .bodies
+        .iter()
+        .position(|body| body.body_id == body_id)?;
+    let body = presentation.bodies.get(index)?;
+    body_records.get(body.domain_entity).ok()?;
+    presentation.display_positions.get(index).copied()
+}
+
+fn focus_target_for_body(
+    body_id: BodyId,
+    current_pose: CameraPose,
+    display_scale: DisplayScale,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+) -> Option<FocusTarget> {
+    let body_index = presentation
+        .bodies
+        .iter()
+        .position(|body| body.body_id == body_id)?;
+    let body_link = presentation.bodies.get(body_index)?;
+    let body = body_records.get(body_link.domain_entity).ok()?;
+
+    let (anchor_body_id, frame_radius, minimum_distance) = match body.kind {
+        BodyKind::RockyMoon | BodyKind::IcyMoon => {
+            let anchor_body_id = body.parent?;
+            let parent_index = presentation
+                .bodies
+                .iter()
+                .position(|parent| parent.body_id == anchor_body_id)?;
+            let parent_link = presentation.bodies.get(parent_index)?;
+            body_records.get(parent_link.domain_entity).ok()?;
+            let orbit = body.orbit?;
+            let apoapsis = orbit.position_at_mean_anomaly(std::f64::consts::PI).ok()?;
+            let moon_orbit_extent = display_scale
+                .map_orbital_offset(
+                    apoapsis,
+                    body.kind,
+                    parent_link.display_radius,
+                    body_link.display_radius,
+                )
+                .length();
+            (
+                anchor_body_id,
+                moon_orbit_extent + body_link.display_radius,
+                parent_link.display_radius * 1.25,
+            )
+        }
+        BodyKind::Star | BodyKind::RockyPlanet | BodyKind::GasGiant => (
+            body_id,
+            body_link.display_radius,
+            body_link.display_radius * 1.25,
+        ),
+    };
+
+    let framing_fraction = match body.kind {
+        BodyKind::RockyMoon | BodyKind::IcyMoon => 0.55,
+        BodyKind::Star | BodyKind::RockyPlanet | BodyKind::GasGiant => 0.30,
+    };
+    let distance = (frame_radius / (framing_fraction * (std::f32::consts::FRAC_PI_4 * 0.5).tan()))
+        .clamp(minimum_distance.max(0.1), 500.0);
+
+    Some(FocusTarget {
+        body_id,
+        anchor_body_id,
+        target_offset: Vec3::ZERO,
+        yaw_rad: current_pose.yaw_rad,
+        pitch_rad: current_pose.pitch_rad,
+        distance,
+        minimum_distance,
+    })
+}
+
+fn vertical_fov(projection: &Projection) -> f32 {
+    match projection {
+        Projection::Perspective(perspective) => perspective.fov,
+        _ => std::f32::consts::FRAC_PI_4,
     }
 }
 
@@ -281,5 +653,36 @@ fn orbit_color(kind: BodyKind) -> Color {
         BodyKind::GasGiant => Color::srgba(0.95, 0.65, 0.38, 0.72),
         BodyKind::RockyMoon | BodyKind::IcyMoon => Color::srgba(0.72, 0.78, 0.88, 0.58),
         BodyKind::Star => Color::WHITE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_systems_run_in_a_headless_world() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::input::InputPlugin)
+            .init_resource::<NavigationState>()
+            .init_resource::<DisplayScale>()
+            .init_resource::<PresentationState>()
+            .add_systems(
+                Update,
+                (process_navigation_input, update_navigation_camera).chain(),
+            );
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn((
+            Camera::default(),
+            Projection::Perspective(PerspectiveProjection::default()),
+            GlobalTransform::IDENTITY,
+            Transform::default(),
+            SystemCamera,
+        ));
+        app.world_mut()
+            .spawn((SelectionIndicator, Transform::default(), Visibility::Hidden));
+
+        app.update();
     }
 }

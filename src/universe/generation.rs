@@ -33,6 +33,7 @@ enum GenerationStage {
     PlanetOrbitOrientation = 14,
     MoonOrbitShape = 15,
     MoonOrbitOrientation = 16,
+    PlanetOrbitPlane = 17,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,6 +132,9 @@ pub fn generate_system(
         let eccentricity = sample_range(&mut shape_rng, config.planet_eccentricity);
         let mut orientation_rng = rng_for(seed, path, GenerationStage::PlanetOrbitOrientation);
         let argument_of_periapsis_rad = orientation_rng.random_range(0.0..std::f64::consts::TAU);
+        let mut plane_rng = rng_for(seed, path, GenerationStage::PlanetOrbitPlane);
+        let inclination_rad = sample_range(&mut plane_rng, config.planet_inclination_rad);
+        let longitude_ascending_node_rad = plane_rng.random_range(0.0..std::f64::consts::TAU);
         let mut orbit_rng = rng_for(seed, path, GenerationStage::PlanetOrbitPhase);
         planets.push(BodyRecord {
             id: BodyId::planet(id, index),
@@ -141,6 +145,8 @@ pub fn generate_system(
             orbit: Some(orbit_elements(
                 orbit_radius_m,
                 eccentricity,
+                inclination_rad,
+                longitude_ascending_node_rad,
                 argument_of_periapsis_rad,
                 orbit_rng.random_range(0.0..std::f64::consts::TAU),
             )),
@@ -183,6 +189,7 @@ pub fn generate_system(
     for (planet_index, planet) in planets.into_iter().enumerate() {
         let bounds = moon_bounds[planet_index];
         let planet_id = planet.id;
+        let planet_orbit = planet.orbit.expect("generated planet has orbital elements");
         bodies.push(planet);
         let count = moon_counts[planet_index];
         if count == 0 {
@@ -224,6 +231,8 @@ pub fn generate_system(
                 orbit: Some(orbit_elements(
                     moon_axis_m,
                     eccentricity,
+                    planet_orbit.inclination_rad,
+                    planet_orbit.longitude_ascending_node_rad,
                     argument_of_periapsis_rad,
                     orbit_rng.random_range(0.0..std::f64::consts::TAU),
                 )),
@@ -368,14 +377,16 @@ fn moon_orbit_axis(
 fn orbit_elements(
     semi_major_axis_m: f64,
     eccentricity: f64,
+    inclination_rad: f64,
+    longitude_ascending_node_rad: f64,
     argument_of_periapsis_rad: f64,
     mean_anomaly_at_epoch_rad: f64,
 ) -> OrbitElements {
     OrbitElements {
         semi_major_axis_m,
         eccentricity,
-        inclination_rad: 0.0,
-        longitude_ascending_node_rad: 0.0,
+        inclination_rad,
+        longitude_ascending_node_rad,
         argument_of_periapsis_rad,
         mean_anomaly_at_epoch_rad,
     }

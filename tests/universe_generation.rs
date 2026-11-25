@@ -21,6 +21,21 @@ fn different_seed_changes_the_generated_model() {
 }
 
 #[test]
+fn configured_planet_inclination_is_generated_and_inherited_by_moons() {
+    let inclination_rad = 5.0_f64.to_radians();
+    let config = GenerationConfig {
+        planet_inclination_rad: ValueRange::new(inclination_rad, inclination_rad),
+        ..GenerationConfig::default()
+    };
+    let system = generate_system(SystemId(7), 42, &config).expect("configured inclination");
+
+    for body in system.bodies.iter().filter(|body| body.orbit.is_some()) {
+        let orbit = body.orbit.unwrap();
+        assert_eq!(orbit.inclination_rad, inclination_rad);
+    }
+}
+
+#[test]
 fn default_generation_succeeds_within_bounds_for_many_seeds() {
     for seed in 0..128 {
         let system = generated(seed);
@@ -40,6 +55,8 @@ fn default_generation_succeeds_within_bounds_for_many_seeds() {
 #[test]
 fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
     let config = GenerationConfig::default();
+    assert_eq!(config.planet_inclination_rad.min, 0.0);
+    assert!((config.planet_inclination_rad.max.to_degrees() - 2.0).abs() < 1.0e-12);
     let system = generated(42);
     let star = &system.bodies[0];
     assert_eq!(star.id, BodyId::star(system.id));
@@ -93,6 +110,11 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                 assert_eq!(body.parent, Some(star.id));
                 assert_eq!(body.id, BodyId::planet(system.id, index));
                 assert!(config.planet_eccentricity.contains(orbit.eccentricity));
+                assert!(
+                    config
+                        .planet_inclination_rad
+                        .contains(orbit.inclination_rad)
+                );
                 let radius_range = match body.kind {
                     BodyKind::RockyPlanet => config.rocky_planet_radius_m,
                     BodyKind::GasGiant => config.gas_giant_radius_m,
@@ -127,6 +149,11 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                 assert!(config.moon_density_kg_m3.contains(density_kg_m3));
                 assert!(config.moon_eccentricity.contains(orbit.eccentricity));
                 let planet_orbit = parent.orbit.unwrap();
+                assert_eq!(orbit.inclination_rad, planet_orbit.inclination_rad);
+                assert_eq!(
+                    orbit.longitude_ascending_node_rad,
+                    planet_orbit.longitude_ascending_node_rad
+                );
                 let hill_radius_m = planet_orbit.semi_major_axis_m
                     * (1.0 - planet_orbit.eccentricity)
                     * (parent.mass_kg / (3.0 * star.mass_kg)).cbrt();
@@ -234,6 +261,15 @@ fn invalid_or_unbounded_configurations_are_rejected_without_sampling_loops() {
         parabolic_orbit.validate(),
         Err(GenerationConfigError::InvalidEccentricityRange { .. })
     ));
+
+    let invalid_inclination = GenerationConfig {
+        planet_inclination_rad: ValueRange::new(0.0, std::f64::consts::PI + 0.01),
+        ..GenerationConfig::default()
+    };
+    assert_eq!(
+        invalid_inclination.validate(),
+        Err(GenerationConfigError::InvalidInclinationRange)
+    );
 
     let narrow_planet_orbit = GenerationConfig {
         planet_orbit_radius_m: ValueRange::new(

@@ -1,6 +1,6 @@
 # Planetary City-Builder
 
-M1.2 analytic orbital-system scene using Rust 1.100.0 and Bevy 0.20.1.
+M1.3 interactive orbital-system scene using Rust 1.100.0 and Bevy 0.20.1.
 
 ## Requirements
 
@@ -18,7 +18,16 @@ $env:RUST_LOG = "bevy_diagnostic=info"
 cargo run --release --locked
 ```
 
-The GUI application opens a seeded star system with moving planets and moons and their elliptical orbit paths. Distances are compressed and body sizes exaggerated for legibility; physical values remain available in the headless system summary. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
+The GUI application opens a seeded star system with moving planets and moons and their elliptical orbit paths. Default planet inclinations are randomized between 0 and 2 degrees relative to the system ecliptic; the range is configurable through `GenerationConfig`. Distances are compressed and body sizes exaggerated for legibility; physical values remain available in the headless system summary. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
+
+### M1.3 controls
+
+- Left-click a body to select it and move into a close-up. The selected body is marked with a ring.
+- Left-drag horizontally to change azimuth around the system's ecliptic normal; drag vertically to change elevation above or below the ecliptic.
+- Right-drag to pan.
+- Use the mouse wheel to zoom.
+- Press Escape to return to the saved system overview. In overview, Escape clears the selection.
+- A moon close-up frames the moon with its parent and orbital path.
 
 ## Checks
 

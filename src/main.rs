@@ -9,12 +9,12 @@ use planetary_city_builder::{
 
 fn main() {
     let generated_system = generate_system(SystemId(1), 42, &GenerationConfig::default())
-        .expect("the default M1.2 system configuration is valid");
+        .expect("the default system configuration is valid");
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: "Planetary City-Builder | M1.2 Orbital System".to_owned(),
+            title: "Planetary City-Builder | M1.3 System Navigation".to_owned(),
             resolution: (1280, 720).into(),
             ..default()
         }),
