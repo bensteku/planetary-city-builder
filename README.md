@@ -30,6 +30,23 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo run --release --locked
 ```
 
+## M1.1 headless system generation
+
+Generate and print the deterministic default system without opening a window:
+
+```powershell
+cargo run --locked --bin system_summary -- --seed 42 --system-id 1
+```
+
+The generator and ECS integration are in the library, so domain tests run without starting Bevy's renderer:
+
+```powershell
+cargo test --locked
+```
+
+The default `cargo run --release --locked` command above still opens the M1.0 smoke-test window.
+Only run that GUI command when a visual check is intended.
+
 Commit `Cargo.lock` with the application so these commands use the resolved dependency graph.
 
 ## Version-matched references

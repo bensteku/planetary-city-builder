@@ -1,0 +1,12 @@
+System 1 | seed 42 | generator v1
+Bodies: 10 (1 star, 6 planets, 3 moons)
+system-1/star  star  mass=0.9444 M☉  radius=0.9553 R☉
+system-1/planet-0  rocky-planet  parent=system-1/star  mass=0.0972 M⊕  radius=0.5060 R⊕  orbit=0.5880 AU  period=0.4639 yr
+system-1/planet-1  gas-giant  parent=system-1/star  mass=35.2085 M⊕  radius=6.8358 R⊕  orbit=1.1490 AU  period=1.2674 yr
+system-1/planet-2  rocky-planet  parent=system-1/star  mass=3.6657 M⊕  radius=1.4234 R⊕  orbit=2.0391 AU  period=2.9962 yr
+system-1/planet-2/moon-0  rocky-moon  parent=system-1/planet-2  mass=0.0259 M⊕  radius=0.3005 R⊕  orbit=185296 km  period=4.7818 d
+system-1/planet-3  rocky-planet  parent=system-1/star  mass=2.6621 M⊕  radius=1.5887 R⊕  orbit=4.4341 AU  period=9.6077 yr
+system-1/planet-3/moon-0  icy-moon  parent=system-1/planet-3  mass=0.0015 M⊕  radius=0.1210 R⊕  orbit=334918 km  period=13.6794 d
+system-1/planet-4  gas-giant  parent=system-1/star  mass=137.3990 M⊕  radius=8.4450 R⊕  orbit=8.0774 AU  period=23.6173 yr
+system-1/planet-4/moon-0  icy-moon  parent=system-1/planet-4  mass=0.0495 M⊕  radius=0.4344 R⊕  orbit=1833112 km  period=24.3843 d
+system-1/planet-5  gas-giant  parent=system-1/star  mass=18.3546 M⊕  radius=4.1266 R⊕  orbit=16.0968 AU  period=66.4534 yr
