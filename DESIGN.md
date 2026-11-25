@@ -118,6 +118,8 @@ Visual people, local cars and delivery vehicles are sampled or spawned to repres
 
 The cost of the simulation should scale predominantly with the number of meaningful economic entities, geographic regions, commodities, network edges and tracked services, not directly with the population or number of visible agents. Off-screen cities continue to operate; they may use reduced update frequency and aggregated batches, but camera visibility must not change economic rules. If a lower-frequency approximation is introduced, test its error and preserve consistency when returning to normal detail.
 
+Notwithstanding the above, it may be introduced as a feature that the player can select any single visual representation of the statistical processes, e.g. a car, which will in that instant be turned into an agent with a plausible agenda, such that the player can follow around selected pedestrians, cars, planes, rockets etc.
+
 ### 4.2 Temporal resolution and transport boundaries
 
 | Scope | Authoritative model | Presentation |
