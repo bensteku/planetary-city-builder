@@ -2,7 +2,7 @@ use std::fmt;
 
 use bevy::prelude::Component;
 
-pub const GENERATION_VERSION: u32 = 1;
+pub const GENERATION_VERSION: u32 = 2;
 
 pub const ASTRONOMICAL_UNIT_M: f64 = 149_597_870_700.0;
 pub const SOLAR_MASS_KG: f64 = 1.988_47e30;
@@ -167,12 +167,14 @@ pub struct GenerationConfig {
     pub moon_count: CountRange,
     pub star_mass_kg: ValueRange,
     pub planet_orbit_radius_m: ValueRange,
+    pub planet_eccentricity: ValueRange,
     pub rocky_planet_radius_m: ValueRange,
     pub rocky_planet_density_kg_m3: ValueRange,
     pub gas_giant_radius_m: ValueRange,
     pub gas_giant_density_kg_m3: ValueRange,
     pub moon_radius_m: ValueRange,
     pub moon_density_kg_m3: ValueRange,
+    pub moon_eccentricity: ValueRange,
     pub gas_giant_probability: f64,
     pub icy_moon_probability: f64,
 }
@@ -187,12 +189,14 @@ impl Default for GenerationConfig {
                 0.3 * ASTRONOMICAL_UNIT_M,
                 30.0 * ASTRONOMICAL_UNIT_M,
             ),
+            planet_eccentricity: ValueRange::new(0.01, 0.07),
             rocky_planet_radius_m: ValueRange::new(0.5 * EARTH_RADIUS_M, 2.0 * EARTH_RADIUS_M),
             rocky_planet_density_kg_m3: ValueRange::new(3_000.0, 8_000.0),
             gas_giant_radius_m: ValueRange::new(4.0 * EARTH_RADIUS_M, 12.0 * EARTH_RADIUS_M),
             gas_giant_density_kg_m3: ValueRange::new(500.0, 2_500.0),
             moon_radius_m: ValueRange::new(0.1 * EARTH_RADIUS_M, 0.45 * EARTH_RADIUS_M),
             moon_density_kg_m3: ValueRange::new(2_000.0, 5_500.0),
+            moon_eccentricity: ValueRange::new(0.01, 0.07),
             gas_giant_probability: 0.25,
             icy_moon_probability: 0.4,
         }
@@ -217,6 +221,9 @@ pub enum GenerationConfigError {
     InvalidProbability {
         name: &'static str,
     },
+    InvalidEccentricityRange {
+        name: &'static str,
+    },
     PlanetsRequiredForMoons,
     PlanetOrbitsCannotMeetSpacing,
 }
@@ -239,6 +246,10 @@ impl fmt::Display for GenerationConfigError {
             Self::InvalidProbability { name } => {
                 write!(formatter, "{name} probability must be finite and in [0, 1]")
             }
+            Self::InvalidEccentricityRange { name } => write!(
+                formatter,
+                "{name} eccentricity range must be finite, ordered, and within [0, 1)"
+            ),
             Self::PlanetsRequiredForMoons => {
                 write!(
                     formatter,
@@ -266,12 +277,14 @@ impl GenerationConfig {
 
         validate_value_range("star mass", self.star_mass_kg)?;
         validate_value_range("planet orbit", self.planet_orbit_radius_m)?;
+        validate_eccentricity_range("planet", self.planet_eccentricity)?;
         validate_value_range("rocky planet radius", self.rocky_planet_radius_m)?;
         validate_value_range("rocky planet density", self.rocky_planet_density_kg_m3)?;
         validate_value_range("gas giant radius", self.gas_giant_radius_m)?;
         validate_value_range("gas giant density", self.gas_giant_density_kg_m3)?;
         validate_value_range("moon radius", self.moon_radius_m)?;
         validate_value_range("moon density", self.moon_density_kg_m3)?;
+        validate_eccentricity_range("moon", self.moon_eccentricity)?;
         validate_probability("gas giant", self.gas_giant_probability)?;
         validate_probability("icy moon", self.icy_moon_probability)?;
 
@@ -280,7 +293,11 @@ impl GenerationConfig {
                 - self.planet_orbit_radius_m.min.ln())
                 / (f64::from(self.planet_count.max) + 1.0);
             let smallest_jittered_gap = 0.8 * log_step;
-            if smallest_jittered_gap < MIN_PLANET_SPACING_RATIO.ln() {
+            let required_axis_ratio = MIN_PLANET_SPACING_RATIO
+                * (1.0 + self.planet_eccentricity.max)
+                / (1.0 - self.planet_eccentricity.max);
+            if !required_axis_ratio.is_finite() || smallest_jittered_gap < required_axis_ratio.ln()
+            {
                 return Err(GenerationConfigError::PlanetOrbitsCannotMeetSpacing);
             }
         }
@@ -329,6 +346,21 @@ fn validate_value_range(
 fn validate_probability(name: &'static str, probability: f64) -> Result<(), GenerationConfigError> {
     if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
         return Err(GenerationConfigError::InvalidProbability { name });
+    }
+    Ok(())
+}
+
+fn validate_eccentricity_range(
+    name: &'static str,
+    range: ValueRange,
+) -> Result<(), GenerationConfigError> {
+    if !range.min.is_finite()
+        || !range.max.is_finite()
+        || range.min < 0.0
+        || range.min > range.max
+        || range.max >= 1.0
+    {
+        return Err(GenerationConfigError::InvalidEccentricityRange { name });
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 # Planetary City-Builder
 
-M1.0 engine smoke test using Rust 1.100.0 and Bevy 0.20.1.
+M1.2 analytic orbital-system scene using Rust 1.100.0 and Bevy 0.20.1.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ $env:RUST_LOG = "bevy_diagnostic=info"
 cargo run --release --locked
 ```
 
-The application opens a window with a lit sphere against a dark background. Close the window to exit. The log filter enables frame-time and FPS output even when the shell has a more restrictive `RUST_LOG` setting. These are smoke-test diagnostics, not a performance benchmark.
+The GUI application opens a seeded star system with moving planets and moons and their elliptical orbit paths. Distances are compressed and body sizes exaggerated for legibility; physical values remain available in the headless system summary. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
 
 ## Checks
 
@@ -27,7 +27,6 @@ cargo fmt --check
 cargo check --locked
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
-cargo run --release --locked
 ```
 
 ## M1.1 headless system generation
@@ -38,14 +37,13 @@ Generate and print the deterministic default system without opening a window:
 cargo run --locked --bin system_summary -- --seed 42 --system-id 1
 ```
 
-The generator and ECS integration are in the library, so domain tests run without starting Bevy's renderer:
+The generator, analytic orbit evaluator, clock, and ECS integration are in the library, so domain tests run without starting Bevy's renderer:
 
 ```powershell
 cargo test --locked
 ```
 
-The default `cargo run --release --locked` command above still opens the M1.0 smoke-test window.
-Only run that GUI command when a visual check is intended.
+Run `cargo run --release --locked` separately when you intend to open and inspect the GUI scene.
 
 Commit `Cargo.lock` with the application so these commands use the resolved dependency graph.
 
@@ -53,4 +51,6 @@ Commit `Cargo.lock` with the application so these commands use the resolved depe
 
 - [Bevy 0.20.1 API and feature profiles](https://docs.rs/bevy/0.20.1/bevy/)
 - [Bevy 0.20.1 simple 3D scene example](https://github.com/bevyengine/bevy/blob/v0.20.1/examples/3d/3d_scene.rs)
+- [Bevy 0.20.1 Gizmos API](https://docs.rs/bevy/0.20.1/bevy/gizmos/prelude/struct.Gizmos.html)
+- [Bevy 0.20.1 Time API](https://docs.rs/bevy/0.20.1/bevy/prelude/struct.Time.html)
 - [Bevy Windows setup](https://bevy.org/learn/quick-start/getting-started/setup/)

@@ -2,6 +2,7 @@
 name = "planetary-city-builder"
 version = "0.1.0"
 edition = "2024"
+default-run = "planetary-city-builder"
 
 [dependencies]
 bevy = { version = "=0.20.1", default-features = false, features = ["3d"] }

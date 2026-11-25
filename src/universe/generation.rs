@@ -29,6 +29,10 @@ enum GenerationStage {
     MoonPhysical = 10,
     MoonOrbitAxis = 11,
     MoonOrbitPhase = 12,
+    PlanetOrbitShape = 13,
+    PlanetOrbitOrientation = 14,
+    MoonOrbitShape = 15,
+    MoonOrbitOrientation = 16,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +127,10 @@ pub fn generate_system(
         let mass_kg = mass_from_radius_and_density(radius_m, density_kg_m3);
         ensure_positive_finite("planet mass", mass_kg)?;
 
+        let mut shape_rng = rng_for(seed, path, GenerationStage::PlanetOrbitShape);
+        let eccentricity = sample_range(&mut shape_rng, config.planet_eccentricity);
+        let mut orientation_rng = rng_for(seed, path, GenerationStage::PlanetOrbitOrientation);
+        let argument_of_periapsis_rad = orientation_rng.random_range(0.0..std::f64::consts::TAU);
         let mut orbit_rng = rng_for(seed, path, GenerationStage::PlanetOrbitPhase);
         planets.push(BodyRecord {
             id: BodyId::planet(id, index),
@@ -132,6 +140,8 @@ pub fn generate_system(
             radius_m,
             orbit: Some(orbit_elements(
                 orbit_radius_m,
+                eccentricity,
+                argument_of_periapsis_rad,
                 orbit_rng.random_range(0.0..std::f64::consts::TAU),
             )),
         });
@@ -143,7 +153,11 @@ pub fn generate_system(
         .collect();
     let moon_capacities: Vec<u8> = moon_bounds
         .iter()
-        .map(|bounds| bounds.map_or(0, moon_capacity))
+        .map(|bounds| {
+            bounds.map_or(0, |bounds| {
+                moon_capacity(bounds, config.moon_eccentricity.max)
+            })
+        })
         .collect();
     let available_moons: u8 = moon_capacities
         .iter()
@@ -192,6 +206,11 @@ pub fn generate_system(
             let density_kg_m3 = sample_range(&mut physical_rng, config.moon_density_kg_m3);
             let mass_kg = mass_from_radius_and_density(radius_m, density_kg_m3);
             ensure_positive_finite("moon mass", mass_kg)?;
+            let mut shape_rng = rng_for(seed, path, GenerationStage::MoonOrbitShape);
+            let eccentricity = sample_range(&mut shape_rng, config.moon_eccentricity);
+            let mut orientation_rng = rng_for(seed, path, GenerationStage::MoonOrbitOrientation);
+            let argument_of_periapsis_rad =
+                orientation_rng.random_range(0.0..std::f64::consts::TAU);
             let mut axis_rng = rng_for(seed, path, GenerationStage::MoonOrbitAxis);
             let moon_axis_m = moon_orbit_axis(bounds, count, moon_index, &mut axis_rng);
             let mut orbit_rng = rng_for(seed, path, GenerationStage::MoonOrbitPhase);
@@ -204,6 +223,8 @@ pub fn generate_system(
                 radius_m,
                 orbit: Some(orbit_elements(
                     moon_axis_m,
+                    eccentricity,
+                    argument_of_periapsis_rad,
                     orbit_rng.random_range(0.0..std::f64::consts::TAU),
                 )),
             });
@@ -278,20 +299,26 @@ fn stable_moon_orbit_bounds(
     star_mass_kg: f64,
     config: &GenerationConfig,
 ) -> Option<MoonOrbitBounds> {
-    let planet_axis_m = planet.orbit?.semi_major_axis_m;
-    let hill_radius_m = planet_axis_m * (planet.mass_kg / (3.0 * star_mass_kg)).cbrt();
-    let inner_m =
+    let planet_orbit = planet.orbit?;
+    let planet_periapsis_m = planet_orbit.semi_major_axis_m * (1.0 - planet_orbit.eccentricity);
+    let hill_radius_m = planet_periapsis_m * (planet.mass_kg / (3.0 * star_mass_kg)).cbrt();
+    let physical_inner_m =
         (MOON_ROCHE_FACTOR * planet.radius_m).max(MOON_CLEARANCE_FACTOR * config.moon_radius_m.max);
-    let outer_m = MOON_STABLE_HILL_FRACTION * hill_radius_m;
-    (outer_m > inner_m).then_some(MoonOrbitBounds { inner_m, outer_m })
+    let physical_outer_m = MOON_STABLE_HILL_FRACTION * hill_radius_m;
+    let inner_m = physical_inner_m / (1.0 - config.moon_eccentricity.max);
+    let outer_m = physical_outer_m / (1.0 + config.moon_eccentricity.max);
+    (inner_m.is_finite() && outer_m.is_finite() && outer_m > inner_m)
+        .then_some(MoonOrbitBounds { inner_m, outer_m })
 }
 
-fn moon_capacity(bounds: MoonOrbitBounds) -> u8 {
+fn moon_capacity(bounds: MoonOrbitBounds, max_eccentricity: f64) -> u8 {
     let log_span = bounds.outer_m.ln() - bounds.inner_m.ln();
+    let minimum_axis_ratio =
+        MOON_SPACING_RATIO * (1.0 + max_eccentricity) / (1.0 - max_eccentricity);
     (1..=MAX_MOONS_PER_PLANET)
         .take_while(|count| {
             let log_step = log_span / (f64::from(*count) + 1.0);
-            0.8 * log_step >= MOON_SPACING_RATIO.ln()
+            0.8 * log_step >= minimum_axis_ratio.ln()
         })
         .last()
         .unwrap_or(0)
@@ -338,13 +365,18 @@ fn moon_orbit_axis(
     (log_min + (f64::from(moon_index) + 1.0 + jitter) * log_step).exp()
 }
 
-fn orbit_elements(semi_major_axis_m: f64, mean_anomaly_at_epoch_rad: f64) -> OrbitElements {
+fn orbit_elements(
+    semi_major_axis_m: f64,
+    eccentricity: f64,
+    argument_of_periapsis_rad: f64,
+    mean_anomaly_at_epoch_rad: f64,
+) -> OrbitElements {
     OrbitElements {
         semi_major_axis_m,
-        eccentricity: 0.0,
+        eccentricity,
         inclination_rad: 0.0,
         longitude_ascending_node_rad: 0.0,
-        argument_of_periapsis_rad: 0.0,
+        argument_of_periapsis_rad,
         mean_anomaly_at_epoch_rad,
     }
 }

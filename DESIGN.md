@@ -174,7 +174,7 @@ The first milestone implements only the relevant subset of astronomy and simple 
 
 Use generation-time established orbits with cheap runtime position evaluation. A fixed Keplerian ellipse with analytical/semi-analytical phase evaluation is a strong initial candidate. Circular orbits are acceptable in the earliest rendering spike. For generated scenarios, aim for plausible ordering, sizes, periods and non-intersecting orbital envelopes within defined assumptions, not a proof of long-term gravitational stability.
 
-No N-body integration, continuous gravitational field simulation or general rigid-body physics is required. Physical radius, mass, gravity and distances should be distinct from exaggerated display scale or camera coordinates. Use an explicit game/sandbox time and configurable presentation time scale, not real wall-clock time as a source of world truth.
+No runtime N-body integration, continuous gravitational field simulation or general rigid-body physics is required. One-time generation may use more involved orbital fitting or simulation, even N-body methods, when that produces stable parameters that are cheap to evaluate at runtime. Physical radius, mass, gravity and distances should be distinct from exaggerated display scale or camera coordinates. Use an explicit game/sandbox time and configurable presentation time scale, not real wall-clock time as a source of world truth.
 
 Multiple stars and moons belong in the intended parameter model. Begin with a single primary star and at least one moon if necessary; extend to a deliberately simplified binary or multi-star configuration only after single-star generation works. Barycentric mechanics and astrophysical stability of multi-star systems are not required for the prototype, and unsupported configurations must be rejected or clearly labeled rather than claimed realistic.
 
@@ -389,7 +389,7 @@ The steps below are intentionally small and independently reviewable. Codex shou
 
 - Choose stable identifiers, generation configuration, body types, physical parameters, parent relations and a seed-derivation strategy. Store physical units explicitly (SI or a clearly documented canonical unit system).
 - Implement small deterministic generation routines as testable functions; integrate generated body records into ECS. Start with one primary star and planets, then include moons. Derive random streams independently for each body or generation stage. No need for a galaxy-wide registry implementation yet.
-- Generate plausible orbital ranges and sensible radius/mass/period bounds; validate invalid or impossible inputs and avoid infinite rejection loops. Use simple bounded algorithms. Allow known test fixtures and explicit seed input.
+- Generate plausible orbital ranges, bounded nonzero eccentricities and sensible radius/mass/period bounds; validate invalid or impossible inputs and avoid infinite rejection loops. Keep neighboring periapsis/apoapsis envelopes separated under the chosen spacing rule. Use simple bounded algorithms. Allow known test fixtures and explicit seed input.
 - Add a headless generation entry point or tests that require no window/GPU. Produce a readable system summary for diagnosis; this need not be a full save format.
 
 **Acceptance:** Same seed/config/version yields the same ordered canonical body data and IDs across repeated runs in the supported build; a different seed changes the result; bodies respect declared bounds and parent relationships. Test zero/edge/extreme settings where supported. Present generation output for owner review.
@@ -398,7 +398,7 @@ The steps below are intentionally small and independently reviewable. Codex shou
 
 **Objective:** Turn the authoritative model into a legible stellar-system scene.
 
-- Define sandbox time and an analytic orbit evaluator; start with circles if appropriate and add eccentric ellipses as an explicit subtask. Test units, phase, period, parent-relative moon positions and repeatability. Do not integrate trajectories incrementally per frame.
+- Define sandbox time and an analytic Keplerian ellipse evaluator. Solve orbital phase from mean anomaly and evaluate positions analytically; do not integrate trajectories incrementally per frame or add N-body forces. Test units, periapsis/apoapsis, phase, period, parent-relative moon positions and repeatability.
 - Establish a documented mapping from physical parameters to display positions/radii. True stellar distances and visible body sizes are difficult to combine; an exaggerated strategic view is acceptable. Keep the model values unchanged. Orbit paths and rendered body positions must agree in display space.
 - Spawn Bevy render proxies with reusable sphere geometry and materials, star representation, orbit lines and optional labels. Keep proxy lifetimes separate from domain IDs. Distinguish actual physical data in inspection text from presentation exaggerations.
 - Use camera-relative or domain-local coordinates as needed; do not build a universal precision framework in this step. Avoid unbounded far/near clipping ranges; investigate depth artifacts if they occur.

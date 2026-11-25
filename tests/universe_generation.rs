@@ -92,6 +92,7 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
             BodyPath::Planet { index } => {
                 assert_eq!(body.parent, Some(star.id));
                 assert_eq!(body.id, BodyId::planet(system.id, index));
+                assert!(config.planet_eccentricity.contains(orbit.eccentricity));
                 let radius_range = match body.kind {
                     BodyKind::RockyPlanet => config.rocky_planet_radius_m,
                     BodyKind::GasGiant => config.gas_giant_radius_m,
@@ -122,21 +123,29 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                     }
                 );
                 assert!(body.radius_m <= config.moon_radius_m.max);
+                assert!(body.radius_m >= config.moon_radius_m.min);
                 assert!(config.moon_density_kg_m3.contains(density_kg_m3));
-                let hill_radius_m = parent.orbit.unwrap().semi_major_axis_m
+                assert!(config.moon_eccentricity.contains(orbit.eccentricity));
+                let planet_orbit = parent.orbit.unwrap();
+                let hill_radius_m = planet_orbit.semi_major_axis_m
+                    * (1.0 - planet_orbit.eccentricity)
                     * (parent.mass_kg / (3.0 * star.mass_kg)).cbrt();
                 let inner_m = (2.5 * parent.radius_m).max(3.0 * config.moon_radius_m.max);
-                assert!(orbit.semi_major_axis_m >= inner_m);
-                assert!(orbit.semi_major_axis_m <= 0.3 * hill_radius_m);
+                assert!(orbit.semi_major_axis_m * (1.0 - orbit.eccentricity) >= inner_m);
+                assert!(
+                    orbit.semi_major_axis_m * (1.0 + orbit.eccentricity) <= 0.3 * hill_radius_m
+                );
             }
             BodyPath::Star => panic!("system has one star"),
         }
     }
 
     for adjacent in planets.windows(2) {
-        let inner = adjacent[0].orbit.unwrap().semi_major_axis_m;
-        let outer = adjacent[1].orbit.unwrap().semi_major_axis_m;
-        assert!(outer / inner >= MIN_PLANET_SPACING_RATIO);
+        let inner = adjacent[0].orbit.unwrap();
+        let outer = adjacent[1].orbit.unwrap();
+        let inner_apoapsis = inner.semi_major_axis_m * (1.0 + inner.eccentricity);
+        let outer_periapsis = outer.semi_major_axis_m * (1.0 - outer.eccentricity);
+        assert!(outer_periapsis / inner_apoapsis >= MIN_PLANET_SPACING_RATIO);
     }
     for planet in planets {
         let moons: Vec<_> = system
@@ -148,9 +157,11 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
             .collect();
         assert!(moons.len() <= usize::from(MAX_MOONS_PER_PLANET));
         for adjacent in moons.windows(2) {
-            let inner = adjacent[0].orbit.unwrap().semi_major_axis_m;
-            let outer = adjacent[1].orbit.unwrap().semi_major_axis_m;
-            assert!(outer / inner >= MOON_SPACING_RATIO);
+            let inner = adjacent[0].orbit.unwrap();
+            let outer = adjacent[1].orbit.unwrap();
+            let inner_apoapsis = inner.semi_major_axis_m * (1.0 + inner.eccentricity);
+            let outer_periapsis = outer.semi_major_axis_m * (1.0 - outer.eccentricity);
+            assert!(outer_periapsis / inner_apoapsis >= MOON_SPACING_RATIO);
         }
     }
 
@@ -213,6 +224,15 @@ fn invalid_or_unbounded_configurations_are_rejected_without_sampling_loops() {
     assert!(matches!(
         invalid_probability.validate(),
         Err(GenerationConfigError::InvalidProbability { .. })
+    ));
+
+    let parabolic_orbit = GenerationConfig {
+        planet_eccentricity: ValueRange::new(0.0, 1.0),
+        ..GenerationConfig::default()
+    };
+    assert!(matches!(
+        parabolic_orbit.validate(),
+        Err(GenerationConfigError::InvalidEccentricityRange { .. })
     ));
 
     let narrow_planet_orbit = GenerationConfig {

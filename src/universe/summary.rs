@@ -84,14 +84,16 @@ fn format_orbiting_body(
         let period_s = orbit.period_s(parent_body.mass_kg, body.mass_kg);
         if is_planet {
             line.push_str(&format!(
-                "  orbit={:.4} AU  period={:.4} yr",
+                "  orbit={:.4} AU  e={:.3}  period={:.4} yr",
                 orbit.semi_major_axis_m / ASTRONOMICAL_UNIT_M,
+                orbit.eccentricity,
                 period_s / (SECONDS_PER_DAY * DAYS_PER_YEAR)
             ));
         } else {
             line.push_str(&format!(
-                "  orbit={:.0} km  period={:.4} d",
+                "  orbit={:.0} km  e={:.3}  period={:.4} d",
                 orbit.semi_major_axis_m / 1_000.0,
+                orbit.eccentricity,
                 period_s / SECONDS_PER_DAY
             ));
         }
