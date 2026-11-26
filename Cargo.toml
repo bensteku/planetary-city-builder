@@ -8,3 +8,9 @@ default-run = "planetary-city-builder"
 bevy = { version = "=0.20.1", default-features = false, features = ["3d"] }
 rand = { version = "=0.10.4", default-features = false }
 rand_chacha = { version = "=0.10.0", default-features = false }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+
+[features]
+default = []
+dev-control = ["bevy/bevy_remote"]

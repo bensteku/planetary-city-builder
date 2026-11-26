@@ -284,7 +284,21 @@ Authoritative model and generation → derived spatial/economic views → presen
 
 Different work runs at different frequencies: camera and visual presentation per frame; orbital position evaluation as needed; streaming decisions at an appropriate cadence; economic and urban growth later on their own simulation schedules. Parallelize independent numerical kernels and generation work when justified. Avoid holding world/resource locks across expensive work or doing per-frame full-world scans when work can be limited to changed or relevant state.
 
-### 8.4 Initial code organization (PROVISIONAL)
+### 8.4 Shared action and scripting interface (DECIDED)
+
+Every important player-level action must be available through ordinary in-game controls, offline scripts/scenarios, and a live development command interface. These are different input channels for the same typed actions: they must enter the same validation, state-transition and command-application implementation. A script-only shortcut that directly mutates ECS state does not verify the real player action and is not an acceptable substitute.
+
+The shared interface represents meaningful game actions, not every internal Bevy operation or implementation detail. Initial camera actions include pan, orbit, zoom, focus/select, return to overview and scale-mode changes. As the game grows, extend the same contract to generation settings and regeneration, system/body navigation, terrain edits, road and utility placement, construction, simulation controls, and other important player actions. Provide corresponding read-only state queries so a scenario can inspect results, including camera state, selected stable IDs and relevant world state.
+
+Commands should target stable domain identifiers rather than persistent ECS entity handles. Validate arguments and preconditions at the command boundary, return structured success/error results, and apply state changes at an explicit update or simulation boundary. The offline runner, live development interface and normal controls must preserve command ordering and call the same implementation. Simulation effects use explicit game time; rendering and camera scenarios record the frame/time inputs needed to reproduce their result.
+
+Offline scenarios should run without a graphics device when they exercise only generation or authoritative world logic. Visual scenarios use the normal renderer with controlled seed, settings, viewport and command sequence, then capture images alongside enough run metadata to reproduce them. The live control channel sends commands into the running application; it must not mutate the Bevy world from an I/O thread or expose arbitrary code execution. Keep that channel local and development-only unless a later product requirement justifies otherwise.
+
+Begin with serializable typed commands and a small versioned scenario format. Do not build a custom scripting language until concrete scenario needs exceed what data-driven command sequences can express.
+
+**M1 transport decision:** use Bevy Remote Protocol's JSON-RPC HTTP transport for development control, behind the opt-in `dev-control` Cargo feature and `--control-http` run argument. Bind to loopback. Replace Bevy's generic ECS methods on both main and render worlds with a small `game.*` allowlist; never expose arbitrary component/resource mutation through the game control surface. Version the game payload independently of BRP. Normal controls, single live commands and scenario steps enter the same bounded main-world action queue and executor. Scenarios are ordered JSON action lists with optional frame waits; explicit sandbox-time setting and pause/resume actions plus read-only inspection support repeatable visual captures. The first scenario runner is rendered and window-backed; a headless scenario runner remains a separate future capability for commands that do not require presentation.
+
+### 8.5 Initial code organization (PROVISIONAL)
 
 Favor a small project, with modules rather than speculative micro-crates. Separate headless logic from rendering and UI in dependency direction. The following is a conceptual starting point, not a mandatory scaffolding checklist:
 
@@ -300,7 +314,7 @@ src/
   universe/         # domain IDs, body definitions, time, generation
   navigation/       # selection, camera, presentation scale/transition state
   presentation/     # render proxies, procedural materials, visual assets
-  sandbox/          # development controls and diagnostics
+  sandbox/          # scenarios, command adapters and diagnostics as needed
 tests/             # integration tests / deterministic fixtures (as needed)
 benches/           # reproducible workloads (as needed)
 docs/              # decisions and current milestone notes (as needed)
@@ -323,6 +337,7 @@ Measure optimized builds, on identified hardware and settings. Use frame-time pe
 | Workload | Purpose |
 |---|---|
 | Seeded system generation and repeated regeneration | Determinism, generation latency, allocation/resource lifetime |
+| Offline scenarios and live command execution | Same action semantics across input channels; ordered results and reproducible state snapshots |
 | Analytical orbits over varied elapsed times | Numeric stability, parent relationships, no integration drift |
 | System and planetary camera traversal | Frame pacing, precision, resource churn |
 | Terrain tiles across LODs and face boundaries (M3) | Spatial consistency, generation latency, no cracks |
@@ -346,6 +361,8 @@ The following ordering is agreed. These are visible capability gates, not time e
 | **M5 — Habitable world generation** | Continental geography, water, climate, winds/biomes and related global generation | Varied, coherent, repeatable habitable worlds; large-scale features remain consistent across representations |
 | **M6 — Atmospheric surface transitions** | Extend descent through atmosphere and clouds; vegetation and local environmental/weather effects as needed | Smooth-looking orbit-to-surface transitions on atmospheric and habitable worlds |
 | **M7 — City-building foundations** | Spatial model and surface renderer prepared for roads, networks, zoning, objects, terrain adaptation and dense persistent geometry | Placeholder infrastructure and objects can be placed, streamed and recovered; coordinate and edit contracts withstand stress tests |
+
+Scriptability is cross-cutting, not a separate gameplay milestone. Introduce it with M1 navigation actions and scenarios, then extend the same action contract as generation, editing, construction, simulation and travel features are implemented. Every important player-level action must be available through the game UI, offline scenarios and the live development channel.
 
 M3 may be split into smaller landing, streaming and persistence experiments. M7 is groundwork, not full Cities: Skylines-style gameplay. After these, define a separate playable colony slice with a small resource chain, zoning and infrastructure, then test a second settlement and timed trade. No commitment to a particular later milestone order yet.
 
@@ -412,10 +429,11 @@ The steps below are intentionally small and independently reviewable. Codex shou
 **Objective:** Reproduce the basic Mass Effect-like interaction before investing in planetary shaders.
 
 - Provide system camera pan/orbit and zoom as appropriate, body selection and a clear way to return from a close-up. Define explicit camera/navigation states (e.g. overview, focusing, body view, returning), with cancel or safe retarget behavior.
+- Represent these navigation actions in the shared command interface. Route normal input, offline scenarios and live development commands through the same navigation implementation. Include state queries sufficient to verify targets, scale mode, transitions and selected stable IDs.
 - Animate focus and distance in a stable target-relative frame. At close range, use appropriate local scale, near/far settings and lighting. Swap or blend representations if useful; true continuous geometry is not required.
 - Ensure input, time changes, rapid selection, regeneration and transition interruption cannot leave invalid references or a stuck camera. Keep UI simple and developer-friendly.
 
-**Acceptance:** Select at least a rocky planet, gas giant and moon, obtain a readable orbital close-up, then return to overview. Repeated and interrupted transitions work without persistent jitter or target loss. Review the feel and framing with the owner; don't assume a numerical test settles visual quality.
+**Acceptance:** Select at least a rocky planet, gas giant and moon, obtain a readable orbital close-up, then return to overview. Repeated and interrupted transitions work without persistent jitter or target loss. A scripted scenario can reproduce the same navigation sequence through the shared command implementation and produce inspectable state plus a rendered capture. Review the feel and framing with the owner; don't assume a numerical test settles visual quality.
 
 ### M1.4 — Procedural planet appearance
 

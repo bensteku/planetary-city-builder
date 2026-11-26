@@ -26,6 +26,7 @@ impl Default for SandboxClock {
 pub enum SandboxClockError {
     InvalidRealDelta,
     InvalidTimeScale,
+    InvalidElapsedTime,
     ElapsedTimeOverflow,
 }
 
@@ -39,6 +40,12 @@ impl fmt::Display for SandboxClockError {
                 formatter,
                 "sandbox time scale must be finite and nonnegative"
             ),
+            Self::InvalidElapsedTime => {
+                write!(
+                    formatter,
+                    "sandbox elapsed time must be finite and nonnegative"
+                )
+            }
             Self::ElapsedTimeOverflow => write!(formatter, "sandbox elapsed time overflowed"),
         }
     }
@@ -64,6 +71,14 @@ impl SandboxClock {
             return Err(SandboxClockError::InvalidTimeScale);
         }
         self.time_scale = time_scale;
+        Ok(())
+    }
+
+    pub fn set_elapsed_seconds(&mut self, elapsed_seconds: f64) -> Result<(), SandboxClockError> {
+        if !elapsed_seconds.is_finite() || elapsed_seconds < 0.0 {
+            return Err(SandboxClockError::InvalidElapsedTime);
+        }
+        self.elapsed_seconds = elapsed_seconds;
         Ok(())
     }
 

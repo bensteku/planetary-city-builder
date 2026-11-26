@@ -1,4 +1,5 @@
 use bevy::prelude::{Resource, Vec3};
+use serde::{Deserialize, Serialize};
 
 use crate::universe::{
     ASTRONOMICAL_UNIT_M, BodyKind, EARTH_RADIUS_M, OrbitalPosition, SOLAR_RADIUS_M,
@@ -10,17 +11,140 @@ const MOON_ORBIT_REFERENCE_DISTANCE_M: f64 = 100_000_000.0;
 const MOON_ORBIT_LOG_SCALE: f64 = 0.35;
 const MOON_ORBIT_CLEARANCE: f64 = 0.2;
 
-/// Maps physical records to a deliberately exaggerated strategic system view.
+/// Chooses which display-space scale profile the system scene uses.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleMode {
+    #[default]
+    Adaptive,
+    Presentation,
+    Physical,
+}
+
+/// Maps physical records to presentation or physical display space.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct DisplayScale;
+pub struct DisplayScale {
+    mode: ScaleMode,
+    blend: f32,
+}
 
 impl Default for DisplayScale {
     fn default() -> Self {
-        Self
+        Self {
+            mode: ScaleMode::Adaptive,
+            blend: 0.0,
+        }
     }
 }
 
 impl DisplayScale {
+    pub const METERS_PER_DISPLAY_UNIT: f64 = 10_000_000_000.0;
+    pub const PHYSICAL_RADIUS_MULTIPLIER: f64 = 1.05;
+    pub const MAJOR_BODY_MAX_VIEW_FRACTION: f32 = 0.30;
+    pub const MINOR_BODY_MAX_VIEW_FRACTION: f32 = 0.85;
+
+    const ADAPTIVE_ZOOM_WAYPOINTS: [(f32, f32); 10] = [
+        (180.0, 0.0),
+        (130.0, 0.01),
+        (95.0, 0.03),
+        (70.0, 0.07),
+        (52.0, 0.14),
+        (38.0, 0.25),
+        (28.0, 0.40),
+        (22.0, 0.58),
+        (18.0, 0.76),
+        (16.0, 0.90),
+    ];
+
+    pub fn mode(self) -> ScaleMode {
+        self.mode
+    }
+
+    pub fn blend(self) -> f32 {
+        self.blend
+    }
+
+    /// Preserve body size near the view center while the rest of the scene moves toward scale.
+    pub fn body_radius_blend(
+        self,
+        body_position: Vec3,
+        camera_position: Vec3,
+        view_direction: Vec3,
+        tan_half_fov: f32,
+    ) -> f32 {
+        if self.mode != ScaleMode::Adaptive || self.blend <= 0.0 {
+            return self.blend;
+        }
+        let view_direction = view_direction.try_normalize().unwrap_or(Vec3::NEG_Y);
+        let to_body = body_position - camera_position;
+        let depth = to_body.dot(view_direction);
+        if depth <= 0.0 || !depth.is_finite() {
+            return self.blend;
+        }
+
+        let perpendicular_distance = (to_body - view_direction * depth).length();
+        let normalized_screen_offset = perpendicular_distance / (depth * tan_half_fov);
+        let locality = 1.0 - smoothstep((normalized_screen_offset - 0.08) / (0.35 - 0.08));
+        self.blend * (1.0 - locality)
+    }
+
+    /// Scale used to frame a body as it becomes the focus of navigation.
+    pub fn focus_radius_blend(self) -> f32 {
+        if self.mode == ScaleMode::Physical {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    pub fn cycle_mode(&mut self) -> ScaleMode {
+        self.mode = match self.mode {
+            ScaleMode::Adaptive => ScaleMode::Presentation,
+            ScaleMode::Presentation => ScaleMode::Physical,
+            ScaleMode::Physical => ScaleMode::Adaptive,
+        };
+        self.mode
+    }
+
+    pub(crate) fn set_mode(&mut self, mode: ScaleMode) {
+        self.mode = mode;
+    }
+
+    /// Smooth the render-only scale toward the profile selected by camera zoom or mode.
+    pub fn advance(&mut self, delta_seconds: f32, camera_distance: f32) {
+        let target = match self.mode {
+            ScaleMode::Adaptive => Self::adaptive_blend(camera_distance),
+            ScaleMode::Presentation => 0.0,
+            ScaleMode::Physical => 1.0,
+        };
+        let amount = 1.0 - (-8.0 * delta_seconds.max(0.0)).exp();
+        self.blend += (target - self.blend) * amount;
+        if (target - self.blend).abs() < 1.0e-5 {
+            self.blend = target;
+        }
+    }
+
+    /// Map current presentation-space camera distance to physical-scale blend.
+    pub fn adaptive_blend(camera_distance: f32) -> f32 {
+        if camera_distance >= Self::ADAPTIVE_ZOOM_WAYPOINTS[0].0 {
+            return 0.0;
+        }
+        if camera_distance <= Self::ADAPTIVE_ZOOM_WAYPOINTS[9].0 {
+            return Self::ADAPTIVE_ZOOM_WAYPOINTS[9].1;
+        }
+
+        for pair in Self::ADAPTIVE_ZOOM_WAYPOINTS.windows(2) {
+            let (far_distance, far_blend) = pair[0];
+            let (near_distance, near_blend) = pair[1];
+            if camera_distance <= far_distance && camera_distance >= near_distance {
+                let amount =
+                    (far_distance / camera_distance).ln() / (far_distance / near_distance).ln();
+                return far_blend + (near_blend - far_blend) * smoothstep(amount);
+            }
+        }
+        0.0
+    }
+
     /// Maps a parent-relative offset to display space while preserving its direction.
     ///
     /// Planet lanes use `14 × ln(1 + r / 0.3 AU)`. Moon lanes are parent-relative and
@@ -64,6 +188,38 @@ impl DisplayScale {
         )
     }
 
+    /// Blend the established presentation mapping with a shared linear physical mapping.
+    pub fn map_orbital_offset_blended(
+        self,
+        physical_offset_m: OrbitalPosition,
+        body_kind: BodyKind,
+        parent_presentation_radius: f32,
+        body_presentation_radius: f32,
+        blend: f32,
+    ) -> Vec3 {
+        if blend <= 0.0 {
+            return self.map_orbital_offset(
+                physical_offset_m,
+                body_kind,
+                parent_presentation_radius,
+                body_presentation_radius,
+            );
+        }
+
+        let presentation = self.map_orbital_offset(
+            physical_offset_m,
+            body_kind,
+            parent_presentation_radius,
+            body_presentation_radius,
+        );
+        let physical = Vec3::new(
+            (physical_offset_m.x_m / Self::METERS_PER_DISPLAY_UNIT) as f32,
+            (physical_offset_m.y_m / Self::METERS_PER_DISPLAY_UNIT) as f32,
+            (physical_offset_m.z_m / Self::METERS_PER_DISPLAY_UNIT) as f32,
+        );
+        presentation.lerp(physical, blend.clamp(0.0, 1.0))
+    }
+
     /// Exaggerates body size by class, keeping moons visually distinct from planets.
     pub fn map_body_radius(self, physical_radius_m: f64, kind: BodyKind) -> f32 {
         if !physical_radius_m.is_finite() || physical_radius_m < 0.0 {
@@ -80,6 +236,48 @@ impl DisplayScale {
         };
         scaled_radius as f32
     }
+
+    pub fn map_body_radius_blended(
+        self,
+        physical_radius_m: f64,
+        kind: BodyKind,
+        blend: f32,
+    ) -> f32 {
+        if blend <= 0.0 {
+            return self.map_body_radius(physical_radius_m, kind);
+        }
+        let presentation = self.map_body_radius(physical_radius_m, kind);
+        let physical = (physical_radius_m / Self::METERS_PER_DISPLAY_UNIT
+            * Self::PHYSICAL_RADIUS_MULTIPLIER) as f32;
+        let amount = blend.clamp(0.0, 1.0);
+        (presentation.ln() + (physical.ln() - presentation.ln()) * amount).exp()
+    }
+
+    /// Maximum viewport-height fraction allowed for a zoom target of this physical size.
+    pub fn max_zoom_view_fraction(self, kind: BodyKind, physical_radius_m: f64) -> f32 {
+        if matches!(kind, BodyKind::Star | BodyKind::GasGiant) {
+            return Self::MAJOR_BODY_MAX_VIEW_FRACTION;
+        }
+
+        let small_radius_m = 0.2 * EARTH_RADIUS_M;
+        if physical_radius_m <= small_radius_m {
+            return Self::MINOR_BODY_MAX_VIEW_FRACTION;
+        }
+        if physical_radius_m >= EARTH_RADIUS_M {
+            return Self::MAJOR_BODY_MAX_VIEW_FRACTION;
+        }
+
+        let size_amount =
+            ((physical_radius_m - small_radius_m) / (EARTH_RADIUS_M - small_radius_m)) as f32;
+        Self::MINOR_BODY_MAX_VIEW_FRACTION
+            + (Self::MAJOR_BODY_MAX_VIEW_FRACTION - Self::MINOR_BODY_MAX_VIEW_FRACTION)
+                * smoothstep(size_amount)
+    }
+}
+
+fn smoothstep(amount: f32) -> f32 {
+    let amount = amount.clamp(0.0, 1.0);
+    amount * amount * (3.0 - 2.0 * amount)
 }
 
 #[cfg(test)]
@@ -89,7 +287,7 @@ mod tests {
 
     #[test]
     fn planetary_distance_mapping_is_monotonic_and_preserves_direction() {
-        let scale = DisplayScale;
+        let scale = DisplayScale::default();
         let near = scale.map_orbital_offset(
             OrbitalPosition {
                 x_m: ASTRONOMICAL_UNIT_M,
@@ -128,7 +326,7 @@ mod tests {
 
     #[test]
     fn moon_mapping_clears_parent_and_remains_parent_relative() {
-        let scale = DisplayScale;
+        let scale = DisplayScale::default();
         let parent_radius = 0.5;
         let moon_radius = 0.12;
         let mapped = scale.map_orbital_offset(
@@ -148,7 +346,7 @@ mod tests {
 
     #[test]
     fn body_sizes_are_class_appropriate_and_do_not_mutate_physical_values() {
-        let scale = DisplayScale;
+        let scale = DisplayScale::default();
         let earth_radius_m = EARTH_RADIUS_M;
         let rocky = scale.map_body_radius(earth_radius_m, BodyKind::RockyPlanet);
         let gas = scale.map_body_radius(8.0 * earth_radius_m, BodyKind::GasGiant);
@@ -177,7 +375,7 @@ mod tests {
         let path = orbit
             .position_at_mean_anomaly(std::f64::consts::FRAC_PI_2)
             .unwrap();
-        let scale = DisplayScale;
+        let scale = DisplayScale::default();
         let animated_display = scale.map_orbital_offset(animated, BodyKind::RockyPlanet, 0.0, 0.4);
         let path_display = scale.map_orbital_offset(path, BodyKind::RockyPlanet, 0.0, 0.4);
 

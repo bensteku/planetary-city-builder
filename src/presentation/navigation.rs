@@ -4,12 +4,15 @@ use crate::universe::BodyId;
 
 const ORBIT_PITCH_LIMIT_RAD: f32 = 1.45;
 const OVERVIEW_MIN_DISTANCE: f32 = 10.0;
-const MAX_CAMERA_DISTANCE: f32 = 500.0;
-const MAX_OVERVIEW_PAN_DISTANCE: f32 = 100.0;
+const MAX_CAMERA_DISTANCE: f32 = 2_000.0;
+const CAMERA_COLLISION_RADIUS_MARGIN: f32 = 1.02;
+const CAMERA_COLLISION_MIN_MARGIN: f32 = 1.0e-5;
 const MAX_FOCUS_PAN_DISTANCE: f32 = 10.0;
 const FOCUS_TRANSITION_SECONDS: f32 = 0.75;
-const MOUSE_ROTATION_TURNS_PER_VIEWPORT: f32 = 0.5;
+const MOUSE_ROTATION_TURNS_PER_VIEWPORT: f32 = 0.25;
 const MOUSE_ZOOM_LOG_STEP: f32 = 0.18;
+// A full-viewport drag moves the target by 5% of the vertical view span.
+const PAN_SPEED_FACTOR: f32 = 0.05;
 const DEFAULT_SYSTEM_ELEVATION_RAD: f32 = std::f32::consts::FRAC_PI_6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,7 +70,8 @@ impl CameraPose {
             return Vec3::ZERO;
         }
         let world_units_per_pixel =
-            2.0 * self.distance * (std::f32::consts::FRAC_PI_4 * 0.5).tan() / viewport_height;
+            PAN_SPEED_FACTOR * 2.0 * self.distance * (std::f32::consts::FRAC_PI_4 * 0.5).tan()
+                / viewport_height;
         let (right, up) = self.screen_axes();
         let translation = -right * delta_pixels.x * world_units_per_pixel
             + up * delta_pixels.y * world_units_per_pixel;
@@ -77,7 +81,7 @@ impl CameraPose {
 
     fn zoom(&mut self, scroll_steps: f32, minimum_distance: f32) {
         self.distance = (self.distance * (-scroll_steps * MOUSE_ZOOM_LOG_STEP).exp())
-            .clamp(minimum_distance.max(0.05), MAX_CAMERA_DISTANCE);
+            .clamp(minimum_distance.max(1.0e-5), MAX_CAMERA_DISTANCE);
     }
 
     fn screen_axes(self) -> (Vec3, Vec3) {
@@ -128,6 +132,7 @@ pub(crate) struct NavigationState {
     pub(crate) pose: CameraPose,
     focus: Option<FocusTarget>,
     overview_pose: Option<CameraPose>,
+    overview_target_fraction: Vec3,
     transition: Option<CameraTransition>,
     pub(crate) left_dragged: bool,
     pub(crate) left_drag_accumulated: Vec2,
@@ -142,6 +147,7 @@ impl Default for NavigationState {
             pose: CameraPose::overview_default(),
             focus: None,
             overview_pose: None,
+            overview_target_fraction: Vec3::ZERO,
             transition: None,
             left_dragged: false,
             left_drag_accumulated: Vec2::ZERO,
@@ -304,32 +310,104 @@ impl NavigationState {
         delta_pixels: Vec2,
         viewport_height: f32,
         anchor_position: Option<Vec3>,
+        overview_pan_radius: f32,
+        obstacles: impl Iterator<Item = PickCandidate> + Clone,
     ) {
         self.cancel_transition_for_input(anchor_position);
+        let old_camera_position = self.pose.transform().translation;
         let old_target = self.pose.target;
         self.pose.pan(delta_pixels, viewport_height);
         if let Some(mut target) = self.focus {
+            let max_focus_pan_distance = (self.pose.distance * 0.25).min(MAX_FOCUS_PAN_DISTANCE);
             target.target_offset = (target.target_offset + self.pose.target - old_target)
-                .clamp_length_max(MAX_FOCUS_PAN_DISTANCE);
+                .clamp_length_max(max_focus_pan_distance);
             if let Some(anchor_position) = anchor_position {
                 self.pose.target = anchor_position + target.target_offset;
             }
             self.focus = Some(target);
         } else {
-            self.pose.target = self.pose.target.clamp_length_max(MAX_OVERVIEW_PAN_DISTANCE);
+            self.pose.target = self
+                .pose
+                .target
+                .clamp_length_max(overview_pan_radius.max(0.0));
+        }
+
+        let requested_delta = self.pose.transform().translation - old_camera_position;
+        let allowed_delta = move_camera_with_slide(old_camera_position, requested_delta, obstacles);
+        let correction = allowed_delta - requested_delta;
+        self.pose.target += correction;
+        if let Some(mut target) = self.focus {
+            target.target_offset += correction;
+            self.focus = Some(target);
+        } else {
+            self.pose.target = self
+                .pose
+                .target
+                .clamp_length_max(overview_pan_radius.max(0.0));
+            self.update_overview_target_fraction(overview_pan_radius);
         }
     }
 
-    pub(crate) fn zoom(&mut self, scroll_steps: f32, anchor_position: Option<Vec3>) {
+    pub(crate) fn zoom(
+        &mut self,
+        scroll_steps: f32,
+        anchor_position: Option<Vec3>,
+        overview_minimum_distance: f32,
+        obstacles: impl Iterator<Item = PickCandidate> + Clone,
+    ) {
         self.cancel_transition_for_input(anchor_position);
         let minimum_distance = match self.mode {
-            NavigationMode::Overview => OVERVIEW_MIN_DISTANCE,
+            NavigationMode::Overview => overview_minimum_distance,
             NavigationMode::Focused => self
                 .focus
                 .map_or(OVERVIEW_MIN_DISTANCE, |target| target.minimum_distance),
-            NavigationMode::Focusing | NavigationMode::Returning => OVERVIEW_MIN_DISTANCE,
+            NavigationMode::Focusing | NavigationMode::Returning => overview_minimum_distance,
         };
+        let old_distance = self.pose.distance;
+        let old_camera_position = self.pose.transform().translation;
         self.pose.zoom(scroll_steps, minimum_distance);
+        let requested_delta = self.pose.transform().translation - old_camera_position;
+        let allowed_delta = clip_camera_motion(old_camera_position, requested_delta, obstacles);
+        let requested_length = requested_delta.length();
+        if requested_length > 0.0 {
+            let allowed_fraction =
+                (allowed_delta.dot(requested_delta) / requested_length.powi(2)).clamp(0.0, 1.0);
+            self.pose.distance =
+                old_distance + (self.pose.distance - old_distance) * allowed_fraction;
+        }
+    }
+
+    pub(crate) fn update_overview_target_for_system(&mut self, system_radius: f32) {
+        if !system_radius.is_finite() {
+            return;
+        }
+        let target = self.overview_target_fraction * system_radius.max(0.0);
+        match self.mode {
+            NavigationMode::Overview => self.pose.target = target,
+            NavigationMode::Returning => {
+                if let Some(mut overview_pose) = self.overview_pose {
+                    overview_pose.target = target;
+                    self.overview_pose = Some(overview_pose);
+                }
+                if let Some(mut transition) = self.transition
+                    && let TransitionDestination::Overview(mut pose) = transition.destination
+                {
+                    pose.target = target;
+                    transition.destination = TransitionDestination::Overview(pose);
+                    self.transition = Some(transition);
+                }
+            }
+            NavigationMode::Focusing | NavigationMode::Focused => {}
+        }
+    }
+
+    fn update_overview_target_fraction(&mut self, system_radius: f32) {
+        if system_radius.is_finite() && system_radius > 0.0 {
+            self.overview_target_fraction =
+                (self.pose.target / system_radius).clamp_length_max(1.0);
+        } else {
+            self.overview_target_fraction = Vec3::ZERO;
+        }
     }
 
     fn cancel_transition_for_input(&mut self, anchor_position: Option<Vec3>) {
@@ -368,6 +446,82 @@ pub(crate) struct PickCandidate {
     pub(crate) body_id: BodyId,
     pub(crate) center: Vec3,
     pub(crate) radius: f32,
+}
+
+fn collision_radius(body_radius: f32) -> f32 {
+    (body_radius * CAMERA_COLLISION_RADIUS_MARGIN).max(body_radius + CAMERA_COLLISION_MIN_MARGIN)
+}
+
+fn first_sphere_hit(
+    origin: Vec3,
+    delta: Vec3,
+    candidates: impl Iterator<Item = PickCandidate>,
+) -> Option<(f32, Vec3, f32)> {
+    let a = delta.length_squared();
+    if a <= 1.0e-12 {
+        return None;
+    }
+
+    candidates
+        .filter_map(|candidate| {
+            if !candidate.radius.is_finite() || candidate.radius <= 0.0 {
+                return None;
+            }
+            let radius = collision_radius(candidate.radius);
+            let offset = origin - candidate.center;
+            let c = offset.length_squared() - radius * radius;
+            let b = offset.dot(delta);
+            if b >= 0.0 {
+                return None;
+            }
+            let discriminant = b * b - a * c;
+            if discriminant < 0.0 {
+                return None;
+            }
+            let fraction = (-b - discriminant.sqrt()) / a;
+            (0.0..=1.0)
+                .contains(&fraction)
+                .then_some((fraction, candidate.center, radius))
+        })
+        .min_by(|left, right| left.0.total_cmp(&right.0))
+}
+
+/// Stop camera dolly motion at the first body surface along the path.
+fn clip_camera_motion(
+    origin: Vec3,
+    delta: Vec3,
+    candidates: impl Iterator<Item = PickCandidate> + Clone,
+) -> Vec3 {
+    let Some((fraction, _, _)) = first_sphere_hit(origin, delta, candidates) else {
+        return delta;
+    };
+    let backoff = (1.0e-4 / delta.length()).min(fraction);
+    delta * (fraction - backoff).max(0.0)
+}
+
+/// Resolve a pan against body spheres and slide the remaining movement along surfaces.
+fn move_camera_with_slide(
+    mut position: Vec3,
+    mut remaining: Vec3,
+    candidates: impl Iterator<Item = PickCandidate> + Clone,
+) -> Vec3 {
+    for _ in 0..4 {
+        let Some((fraction, center, _)) = first_sphere_hit(position, remaining, candidates.clone())
+        else {
+            return position + remaining;
+        };
+        let backoff = (1.0e-4 / remaining.length()).min(fraction);
+        let safe_fraction = (fraction - backoff).max(0.0);
+        position += remaining * safe_fraction;
+        remaining *= 1.0 - safe_fraction;
+        let normal = (position - center).try_normalize().unwrap_or(Vec3::Z);
+        let inward_amount = remaining.dot(normal).min(0.0);
+        remaining -= normal * inward_amount;
+        if remaining.length_squared() <= 1.0e-12 {
+            break;
+        }
+    }
+    position
 }
 
 /// Select exact ray intersections first, then use a small screen-space target expansion.

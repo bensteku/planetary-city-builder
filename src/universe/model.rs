@@ -1,6 +1,7 @@
-use std::fmt;
+use std::{fmt, str::FromStr};
 
 use bevy::prelude::Component;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const GENERATION_VERSION: u32 = 3;
 
@@ -75,6 +76,79 @@ impl fmt::Display for BodyId {
                 self.system.0
             ),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ParseBodyIdError;
+
+impl fmt::Display for ParseBodyIdError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("invalid body id; expected system-N/star, system-N/planet-N, or system-N/planet-N/moon-N")
+    }
+}
+
+impl std::error::Error for ParseBodyIdError {}
+
+impl FromStr for BodyId {
+    type Err = ParseBodyIdError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let mut parts = value.split('/');
+        let system = parts
+            .next()
+            .and_then(|part| part.strip_prefix("system-"))
+            .and_then(|number| number.parse::<u64>().ok())
+            .map(SystemId)
+            .ok_or(ParseBodyIdError)?;
+        let path = parts.next().ok_or(ParseBodyIdError)?;
+
+        let body_id = if path == "star" {
+            Self::star(system)
+        } else if let Some(planet_index) = path
+            .strip_prefix("planet-")
+            .and_then(|number| number.parse::<u8>().ok())
+        {
+            match parts.next() {
+                None => Self::planet(system, planet_index),
+                Some(moon) => {
+                    let moon_index = moon
+                        .strip_prefix("moon-")
+                        .and_then(|number| number.parse::<u8>().ok())
+                        .ok_or(ParseBodyIdError)?;
+                    if parts.next().is_some() {
+                        return Err(ParseBodyIdError);
+                    }
+                    Self::moon(system, planet_index, moon_index)
+                }
+            }
+        } else {
+            return Err(ParseBodyIdError);
+        };
+
+        if parts.next().is_some() {
+            return Err(ParseBodyIdError);
+        }
+        Ok(body_id)
+    }
+}
+
+impl Serialize for BodyId {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for BodyId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        value.parse().map_err(serde::de::Error::custom)
     }
 }
 

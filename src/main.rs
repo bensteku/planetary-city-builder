@@ -8,6 +8,13 @@ use planetary_city_builder::{
 };
 
 fn main() {
+    let control_http = match parse_args() {
+        Ok(control_http) => control_http,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
     let generated_system = generate_system(SystemId(1), 42, &GenerationConfig::default())
         .expect("the default system configuration is valid");
 
@@ -28,5 +35,36 @@ fn main() {
 
     install_generated_system(app.world_mut(), generated_system)
         .expect("install the generated system into the app world");
-    app.add_plugins(SystemScenePlugin).run();
+    app.add_plugins(SystemScenePlugin);
+
+    #[cfg(feature = "dev-control")]
+    if control_http {
+        planetary_city_builder::presentation::install_http_control(&mut app);
+    }
+
+    #[cfg(not(feature = "dev-control"))]
+    if control_http {
+        unreachable!("the argument parser rejects --control-http without dev-control");
+    }
+
+    app.run();
+}
+
+fn parse_args() -> Result<bool, String> {
+    let mut control_http = false;
+    for argument in std::env::args().skip(1) {
+        match argument.as_str() {
+            "--control-http" => control_http = true,
+            _ => return Err(format!("unknown argument: {argument}")),
+        }
+    }
+
+    #[cfg(not(feature = "dev-control"))]
+    if control_http {
+        return Err(
+            "--control-http requires a build with `--features dev-control` (HTTP binds to 127.0.0.1:15702)".to_owned(),
+        );
+    }
+
+    Ok(control_http)
 }

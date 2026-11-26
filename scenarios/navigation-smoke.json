@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "scenario_id": "navigation-smoke",
+  "steps": [
+    {
+      "action": {"type": "pause_time"}
+    },
+    {
+      "action": {"type": "set_simulation_time", "elapsed_seconds": 0.0}
+    },
+    {
+      "wait_frames_before": 1,
+      "action": {"type": "set_scale_mode", "mode": "presentation"}
+    },
+    {
+      "wait_frames_before": 1,
+      "action": {"type": "focus_body", "body_id": "system-1/planet-0"}
+    },
+    {
+      "wait_frames_before": 50,
+      "action": {"type": "orbit_camera", "delta_physical_px": [-120.0, 28.0]}
+    },
+    {
+      "wait_frames_before": 1,
+      "action": {"type": "zoom_camera", "wheel_steps": 5.0}
+    }
+  ]
+}

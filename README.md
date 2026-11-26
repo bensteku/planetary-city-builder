@@ -1,6 +1,6 @@
 # Planetary City-Builder
 
-M1.3 interactive orbital-system scene using Rust 1.100.0 and Bevy 0.20.1.
+M1.3 orbital-system scene with a preliminary adaptive display-scale spike, using Rust 1.100.0 and Bevy 0.20.1.
 
 ## Requirements
 
@@ -26,8 +26,21 @@ The GUI application opens a seeded star system with moving planets and moons and
 - Left-drag horizontally to change azimuth around the system's ecliptic normal; drag vertically to change elevation above or below the ecliptic.
 - Right-drag to pan.
 - Use the mouse wheel to zoom.
+- Press `S` to cycle adaptive, presentation and physical scales. Adaptive scale blends with zoom distance whether or not a body is selected, keeps slight exaggeration at closest zoom, and applies more gradual transitions.
+- Press Space to pause or resume sandbox time.
 - Press Escape to return to the saved system overview. In overview, Escape clears the selection.
 - A moon close-up frames the moon with its parent and orbital path.
+- Camera zoom stops at body surfaces, and panning slides along them. Panning is bounded by the current system extent. Zoom limits are based on body size: Pluto-sized worlds may fill most of the view, while large bodies stay smaller.
+
+### Development command API
+
+The local HTTP control interface is opt-in and uses the same typed action executor as the normal controls:
+
+```powershell
+cargo run --features dev-control -- --control-http
+```
+
+It binds to `127.0.0.1:15702` and exposes only the game-specific command, status, inspection, scenario and screenshot methods. See [docs/command-control.md](docs/command-control.md) for the versioned JSON API and [scenarios/navigation-smoke.json](scenarios/navigation-smoke.json) for a runnable camera scenario.
 
 ## Checks
 
