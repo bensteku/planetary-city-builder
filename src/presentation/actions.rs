@@ -23,6 +23,7 @@ const MAX_SCENARIO_STEPS: usize = 128;
 const MAX_SCENARIO_WAIT_FRAMES: u16 = 3_600;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
 const MAX_ZOOM_STEPS: f32 = 1_000.0;
+const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -54,17 +55,33 @@ pub(crate) struct ScenarioStep {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum GameAction {
-    OrbitCamera { delta_physical_px: [f32; 2] },
-    PanCamera { delta_physical_px: [f32; 2] },
-    ZoomCamera { wheel_steps: f32 },
-    FocusBody { body_id: BodyId },
+    OrbitCamera {
+        delta_physical_px: [f32; 2],
+    },
+    PanCamera {
+        delta_physical_px: [f32; 2],
+    },
+    ZoomCamera {
+        wheel_steps: f32,
+    },
+    FocusBody {
+        body_id: BodyId,
+    },
     ReturnToOverview,
     ClearSelection,
     CycleScaleMode,
-    SetScaleMode { mode: ScaleMode },
+    SetScaleMode {
+        mode: ScaleMode,
+    },
     PauseTime,
     ResumeTime,
-    SetSimulationTime { elapsed_seconds: f64 },
+    SetSimulationTime {
+        elapsed_seconds: f64,
+    },
+    SetAmbientLight {
+        color_srgb: [f32; 3],
+        brightness: f32,
+    },
 }
 
 impl GameAction {
@@ -96,6 +113,20 @@ impl GameAction {
             | Self::SetScaleMode { .. }
             | Self::PauseTime
             | Self::ResumeTime => Ok(()),
+            Self::SetAmbientLight {
+                color_srgb,
+                brightness,
+            } if color_srgb
+                .into_iter()
+                .all(|component| component.is_finite() && (0.0..=1.0).contains(&component))
+                && brightness.is_finite()
+                && (0.0..=MAX_AMBIENT_BRIGHTNESS).contains(&brightness) =>
+            {
+                Ok(())
+            }
+            Self::SetAmbientLight { .. } => Err(format!(
+                "ambient color components must be in 0..=1 and brightness must be in 0..={MAX_AMBIENT_BRIGHTNESS}"
+            )),
             Self::SetSimulationTime { elapsed_seconds }
                 if elapsed_seconds.is_finite() && elapsed_seconds >= 0.0 =>
             {

@@ -72,6 +72,59 @@ if (-not $completed) {
     throw 'Timed out waiting for scenario actions to complete.'
 }
 
+$cameraTransitionDeadline = [DateTime]::UtcNow.AddSeconds(5)
+do {
+    $scene = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 1 }
+    if ($scene.navigation.mode -notin @('focusing', 'returning')) {
+        break
+    }
+    Start-Sleep -Milliseconds 50
+} while ([DateTime]::UtcNow -lt $cameraTransitionDeadline)
+if ($scene.navigation.mode -in @('focusing', 'returning')) {
+    throw "Camera remained in '$($scene.navigation.mode)' mode; skipping screenshot."
+}
+
+$camera = $scene.navigation.camera
+$cameraTransform = $camera.world_transform
+if ($null -eq $cameraTransform) {
+    throw 'game.inspect returned no system-camera transform; skipping screenshot.'
+}
+$selectedBody = @($scene.bodies | Where-Object { $_.id -eq $scene.navigation.selected_body_id }) |
+    Select-Object -First 1
+if ($null -ne $selectedBody) {
+    $bodyX = [double]$selectedBody.display_position[0]
+    $bodyY = [double]$selectedBody.display_position[1]
+    $bodyZ = [double]$selectedBody.display_position[2]
+    $cameraX = [double]$cameraTransform.position[0]
+    $cameraY = [double]$cameraTransform.position[1]
+    $cameraZ = [double]$cameraTransform.position[2]
+    $offsetX = $bodyX - $cameraX
+    $offsetY = $bodyY - $cameraY
+    $offsetZ = $bodyZ - $cameraZ
+    $distance = [Math]::Sqrt($offsetX * $offsetX + $offsetY * $offsetY + $offsetZ * $offsetZ)
+    $forwardDot = $offsetX * [double]$cameraTransform.forward[0] +
+        $offsetY * [double]$cameraTransform.forward[1] +
+        $offsetZ * [double]$cameraTransform.forward[2]
+    $forwardCosine = if ($distance -gt 0.0) { $forwardDot / $distance } else { 1.0 }
+    Write-Host ("Camera check: mode={0}, position=[{1:N3},{2:N3},{3:N3}], rotation_xyzw=[{4:N4},{5:N4},{6:N4},{7:N4}], target=[{8:N3},{9:N3},{10:N3}], selected={11}, body_position=[{12:N3},{13:N3},{14:N3}], distance={15:N3}, forward_cosine={16:N4}" -f `
+        $scene.navigation.mode, `
+        $cameraTransform.position[0], $cameraTransform.position[1], $cameraTransform.position[2], `
+        $cameraTransform.rotation_xyzw[0], $cameraTransform.rotation_xyzw[1], `
+        $cameraTransform.rotation_xyzw[2], $cameraTransform.rotation_xyzw[3], `
+        $camera.target[0], $camera.target[1], $camera.target[2], `
+        $selectedBody.id, $bodyX, $bodyY, $bodyZ, $distance, $forwardCosine)
+    if ($forwardDot -le 0.0) {
+        throw "Selected body $($selectedBody.id) is behind the camera forward direction; skipping screenshot."
+    }
+} else {
+    Write-Host ("Camera check: mode={0}, position=[{1:N3},{2:N3},{3:N3}], rotation_xyzw=[{4:N4},{5:N4},{6:N4},{7:N4}], target=[{8:N3},{9:N3},{10:N3}], no selected body." -f `
+        $scene.navigation.mode, `
+        $cameraTransform.position[0], $cameraTransform.position[1], $cameraTransform.position[2], `
+        $cameraTransform.rotation_xyzw[0], $cameraTransform.rotation_xyzw[1], `
+        $cameraTransform.rotation_xyzw[2], $cameraTransform.rotation_xyzw[3], `
+        $camera.target[0], $camera.target[1], $camera.target[2])
+}
+
 if ([string]::IsNullOrWhiteSpace($CaptureFileName)) {
     $CaptureFileName = "$($scenario.scenario_id).png"
 }

@@ -22,6 +22,10 @@
     },
     {
       "wait_frames_before": 1,
+      "action": {"type": "pan_camera", "delta_physical_px": [12.0, -6.0]}
+    },
+    {
+      "wait_frames_before": 1,
       "action": {"type": "zoom_camera", "wheel_steps": 5.0}
     }
   ]

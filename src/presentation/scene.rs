@@ -1,12 +1,20 @@
+use bevy::camera::Exposure;
 use bevy::ecs::system::SystemParam;
+use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::{
     input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
+    material::OpaqueRendererMethod,
+    pbr::{ExtendedMaterial, MaterialExtension},
+    render::render_resource::AsBindGroup,
+    shader::ShaderRef,
     window::PrimaryWindow,
 };
 
 use crate::universe::OrbitElements;
-use crate::universe::{BodyId, BodyKind, BodyRecord, OrbitalPosition, SandboxClock};
+use crate::universe::{
+    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyRecord, OrbitalPosition, SOLAR_MASS_KG, SandboxClock,
+};
 
 use super::actions::{ActionQueue, GameAction, MAX_ACTIONS_PER_FRAME};
 use super::navigation::{
@@ -15,14 +23,25 @@ use super::navigation::{
 use super::{DisplayScale, ScaleMode};
 
 const ORBIT_LINE_SEGMENTS: usize = 64;
+const SOLAR_ILLUMINANCE_AT_ONE_AU_LUX: f64 = 127_000.0;
+const SOLAR_LUMINOSITY_MASS_EXPONENT: f64 = 3.5;
+const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
+const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
+const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
+
+type SolarMappedMaterial = ExtendedMaterial<StandardMaterial, SolarMappedLighting>;
 
 pub struct SystemScenePlugin;
 
 impl Plugin for SystemScenePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.25, 0.30, 0.42),
-            brightness: 0.8,
+            color: Color::srgb(
+                DEFAULT_AMBIENT_COLOR_SRGB[0],
+                DEFAULT_AMBIENT_COLOR_SRGB[1],
+                DEFAULT_AMBIENT_COLOR_SRGB[2],
+            ),
+            brightness: DEFAULT_AMBIENT_BRIGHTNESS,
             ..default()
         })
         .init_resource::<SandboxClock>()
@@ -30,6 +49,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<NavigationState>()
         .init_resource::<ActionQueue>()
         .init_resource::<PresentationState>()
+        .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
         .add_systems(Startup, spawn_system_scene)
         .add_systems(
             Update,
@@ -47,7 +67,7 @@ impl Plugin for SystemScenePlugin {
 }
 
 #[derive(Component)]
-struct SystemCamera;
+pub(super) struct SystemCamera;
 
 #[derive(Component)]
 struct SelectionIndicator;
@@ -85,7 +105,7 @@ type MutableSelectionIndicator<'w, 's> = Single<
     (With<SelectionIndicator>, Without<SystemCamera>),
 >;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct PresentationBody {
     pub(super) body_id: BodyId,
     pub(super) kind: BodyKind,
@@ -93,6 +113,8 @@ pub(super) struct PresentationBody {
     pub(super) domain_entity: Entity,
     pub(super) proxy_entity: Entity,
     pub(super) parent_index: Option<usize>,
+    material: Handle<SolarMappedMaterial>,
+    physical_radius_m: f64,
 }
 
 #[derive(Resource, Default)]
@@ -100,6 +122,7 @@ pub(super) struct PresentationState {
     pub(super) bodies: Vec<PresentationBody>,
     pub(super) display_positions: Vec<Vec3>,
     pub(super) display_radii: Vec<f32>,
+    physical_positions_m: Vec<DVec3>,
     orbit_bounds: Vec<f32>,
     system_pan_radius: f32,
 }
@@ -107,24 +130,13 @@ pub(super) struct PresentationState {
 fn spawn_system_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<SolarMappedMaterial>>,
     mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
     body_records: Query<(Entity, &BodyRecord)>,
     display_scale: Res<DisplayScale>,
     mut presentation: ResMut<PresentationState>,
 ) {
     let sphere_mesh = meshes.add(Sphere::new(1.0).mesh().ico(4).expect("valid icosphere"));
-    let material_handles = BodyMaterials {
-        star: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.65, 0.24),
-            emissive: LinearRgba::rgb(4.0, 1.7, 0.45),
-            ..default()
-        }),
-        rocky_planet: materials.add(Color::srgb(0.21, 0.48, 0.76)),
-        gas_giant: materials.add(Color::srgb(0.78, 0.47, 0.25)),
-        rocky_moon: materials.add(Color::srgb(0.57, 0.59, 0.63)),
-        icy_moon: materials.add(Color::srgb(0.62, 0.82, 0.91)),
-    };
 
     let mut records: Vec<_> = body_records
         .iter()
@@ -135,16 +147,24 @@ fn spawn_system_scene(
                 record.parent,
                 record.kind,
                 record.radius_m,
+                record.mass_kg,
             )
         })
         .collect();
     records.sort_by_key(|record| record.1);
+    let star_mass_kg = records
+        .iter()
+        .find(|record| record.3 == BodyKind::Star)
+        .map(|record| record.5)
+        .unwrap_or(SOLAR_MASS_KG);
+    let star_luminous_power_lm = solar_luminous_power_lm(star_mass_kg);
     presentation.bodies.reserve(records.len());
     presentation.display_positions.reserve(records.len());
     presentation.display_radii.reserve(records.len());
+    presentation.physical_positions_m.reserve(records.len());
     presentation.orbit_bounds.reserve(records.len());
 
-    for (domain_entity, body_id, parent_id, kind, radius_m) in records {
+    for (domain_entity, body_id, parent_id, kind, radius_m, _mass_kg) in records {
         let parent_index = parent_id.and_then(|parent| {
             presentation
                 .bodies
@@ -152,12 +172,18 @@ fn spawn_system_scene(
                 .position(|body| body.body_id == parent)
         });
         let presentation_radius = display_scale.map_body_radius(radius_m, kind);
+        let material = materials.add(SolarMappedMaterial {
+            base: body_material_for_kind(kind),
+            extension: SolarMappedLighting {
+                position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
+            },
+        });
         let proxy_entity = commands
             .spawn((
                 Name::new(format!("visual proxy for {body_id}")),
                 RenderProxy { body_id },
                 Mesh3d(sphere_mesh.clone()),
-                MeshMaterial3d(material_handles.for_kind(kind).clone()),
+                MeshMaterial3d(material.clone()),
                 Transform::from_scale(Vec3::splat(presentation_radius)),
             ))
             .id();
@@ -168,6 +194,8 @@ fn spawn_system_scene(
             domain_entity,
             proxy_entity,
             parent_index,
+            material,
+            physical_radius_m: radius_m,
         });
     }
 
@@ -196,13 +224,14 @@ fn spawn_system_scene(
 
     commands.spawn((
         Camera3d::default(),
+        Exposure::SUNLIGHT,
         CameraPose::overview_default().transform(),
         SystemCamera,
     ));
     commands.spawn((
         PointLight {
-            color: Color::srgb(1.0, 0.83, 0.62),
-            intensity: 5_000_000.0,
+            color: Color::WHITE,
+            intensity: star_luminous_power_lm,
             range: 1_024.0,
             shadow_maps_enabled: false,
             ..default()
@@ -370,6 +399,7 @@ struct GameActionExecution<'w, 's> {
     navigation: ResMut<'w, NavigationState>,
     display_scale: ResMut<'w, DisplayScale>,
     clock: ResMut<'w, SandboxClock>,
+    ambient_light: ResMut<'w, GlobalAmbientLight>,
     actions: ResMut<'w, ActionQueue>,
     presentation: Res<'w, PresentationState>,
     body_records: Query<'w, 's, &'static BodyRecord>,
@@ -383,6 +413,7 @@ fn process_game_actions(context: GameActionExecution) {
         mut navigation,
         mut display_scale,
         mut clock,
+        mut ambient_light,
         mut actions,
         presentation,
         body_records,
@@ -403,6 +434,7 @@ fn process_game_actions(context: GameActionExecution) {
             &mut navigation,
             &mut display_scale,
             &mut clock,
+            &mut ambient_light,
             camera,
             projection,
             logical_viewport,
@@ -429,6 +461,7 @@ fn apply_game_action(
     navigation: &mut NavigationState,
     display_scale: &mut DisplayScale,
     clock: &mut SandboxClock,
+    ambient_light: &mut GlobalAmbientLight,
     camera: &Camera,
     projection: &Projection,
     logical_viewport: Vec2,
@@ -510,6 +543,11 @@ fn apply_game_action(
                 *display_scale,
                 presentation,
                 body_records,
+                FocusFrame {
+                    elapsed_seconds: clock.elapsed_seconds(),
+                    viewport_size: physical_viewport,
+                    vertical_fov_rad: vertical_fov(projection),
+                },
             )
             .ok_or_else(|| format!("body {body_id} does not exist in the current scene"))?;
             navigation.start_focus(focus_target);
@@ -518,13 +556,44 @@ fn apply_game_action(
         GameAction::ClearSelection => navigation.clear_selection(),
         GameAction::CycleScaleMode => {
             info!("scale mode: {:?}", display_scale.cycle_mode());
+            retarget_focused_body_for_scale_mode(
+                navigation,
+                *display_scale,
+                presentation,
+                body_records,
+                FocusFrame {
+                    elapsed_seconds: clock.elapsed_seconds(),
+                    viewport_size: physical_viewport,
+                    vertical_fov_rad: vertical_fov(projection),
+                },
+            );
         }
-        GameAction::SetScaleMode { mode } => display_scale.set_mode(mode),
+        GameAction::SetScaleMode { mode } => {
+            display_scale.set_mode(mode);
+            retarget_focused_body_for_scale_mode(
+                navigation,
+                *display_scale,
+                presentation,
+                body_records,
+                FocusFrame {
+                    elapsed_seconds: clock.elapsed_seconds(),
+                    viewport_size: physical_viewport,
+                    vertical_fov_rad: vertical_fov(projection),
+                },
+            );
+        }
         GameAction::PauseTime => clock.set_paused(true),
         GameAction::ResumeTime => clock.set_paused(false),
         GameAction::SetSimulationTime { elapsed_seconds } => clock
             .set_elapsed_seconds(elapsed_seconds)
             .map_err(|error| error.to_string())?,
+        GameAction::SetAmbientLight {
+            color_srgb,
+            brightness,
+        } => {
+            ambient_light.color = Color::srgb(color_srgb[0], color_srgb[1], color_srgb[2]);
+            ambient_light.brightness = brightness;
+        }
     }
     Ok(())
 }
@@ -579,7 +648,7 @@ fn update_navigation_camera(
         **indicator_visibility = Visibility::Hidden;
         return;
     };
-    let selected_body = presentation.bodies[selected_index];
+    let selected_body = &presentation.bodies[selected_index];
     if body_records.get(selected_body.domain_entity).is_err() {
         if navigation.mode == NavigationMode::Overview {
             navigation.clear_selection();
@@ -637,13 +706,54 @@ fn display_position_for_body(
     presentation.display_positions.get(index).copied()
 }
 
+#[derive(Clone, Copy)]
+struct FocusFrame {
+    elapsed_seconds: f64,
+    viewport_size: Vec2,
+    vertical_fov_rad: f32,
+}
+
+fn retarget_focused_body_for_scale_mode(
+    navigation: &mut NavigationState,
+    display_scale: DisplayScale,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+    frame: FocusFrame,
+) {
+    if !matches!(
+        navigation.mode,
+        NavigationMode::Focusing | NavigationMode::Focused
+    ) {
+        return;
+    }
+    let Some(body_id) = navigation.selected_body else {
+        return;
+    };
+    if let Some(target) = focus_target_for_body(
+        body_id,
+        navigation.pose,
+        display_scale,
+        presentation,
+        body_records,
+        frame,
+    ) {
+        navigation.start_focus(target);
+    }
+}
+
 fn focus_target_for_body(
     body_id: BodyId,
     current_pose: CameraPose,
     display_scale: DisplayScale,
     presentation: &PresentationState,
     body_records: &Query<&BodyRecord>,
+    frame: FocusFrame,
 ) -> Option<FocusTarget> {
+    let FocusFrame {
+        elapsed_seconds,
+        viewport_size,
+        vertical_fov_rad,
+    } = frame;
     let body_index = presentation
         .bodies
         .iter()
@@ -656,10 +766,10 @@ fn focus_target_for_body(
         display_scale.focus_radius_blend(),
     );
     let max_view_fraction = display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
-    let tangent_half_fov = (std::f32::consts::FRAC_PI_4 * 0.5).tan();
+    let tangent_half_fov = (vertical_fov_rad * 0.5).tan();
     let minimum_distance = focal_body_radius / (max_view_fraction * tangent_half_fov);
 
-    let (anchor_body_id, frame_radius, framing_fraction, yaw_rad, pitch_rad) = match body.kind {
+    let (anchor_body_id, distance, yaw_rad, pitch_rad) = match body.kind {
         BodyKind::RockyMoon | BodyKind::IcyMoon => {
             let parent_body_id = body.parent?;
             let parent_index = presentation
@@ -668,60 +778,78 @@ fn focus_target_for_body(
                 .position(|parent| parent.body_id == parent_body_id)?;
             let parent_link = presentation.bodies.get(parent_index)?;
             let parent = body_records.get(parent_link.domain_entity).ok()?;
-            let parent_position = *presentation.display_positions.get(parent_index)?;
-            let moon_position = *presentation.display_positions.get(body_index)?;
             let orbit = body.orbit?;
             let orbit_blend = if display_scale.mode() == ScaleMode::Physical {
                 1.0
             } else {
                 0.0
             };
-            let apoapsis = OrbitalPosition {
-                x_m: orbit.semi_major_axis_m * (1.0 + orbit.eccentricity),
-                y_m: 0.0,
-                z_m: 0.0,
-            };
+            let parent_relative_orbit = orbit
+                .position_at_seconds(parent.mass_kg, body.mass_kg, elapsed_seconds)
+                .ok()?;
+            let parent_to_moon = display_scale.map_orbital_offset_blended(
+                parent_relative_orbit,
+                body.kind,
+                parent_link.presentation_radius,
+                body_link.presentation_radius,
+                orbit_blend,
+            );
             let parent_radius = display_scale.map_body_radius_blended(
                 parent.radius_m,
                 parent.kind,
                 display_scale.focus_radius_blend(),
             );
-            let moon_orbit_extent = display_scale
-                .map_orbital_offset_blended(
-                    apoapsis,
-                    body.kind,
-                    parent_link.presentation_radius,
-                    body_link.presentation_radius,
-                    orbit_blend,
-                )
-                .length();
-            let radial = (moon_position - parent_position)
-                .try_normalize()
-                .unwrap_or(Vec3::X);
+            let radial = parent_to_moon.try_normalize().unwrap_or(Vec3::X);
             let side = Vec3::new(-radial.y, radial.x, 0.0)
                 .try_normalize()
                 .unwrap_or(Vec3::Y);
             let camera_offset_direction = (radial + side).try_normalize().unwrap_or(radial);
+            let yaw_rad = camera_offset_direction.x.atan2(-camera_offset_direction.y);
+            let pitch_rad = camera_offset_direction.z.asin();
+            let view_pose = CameraPose {
+                target: Vec3::ZERO,
+                yaw_rad,
+                pitch_rad,
+                distance: 1.0,
+            };
+            let (screen_right, screen_up) = view_pose.screen_axes();
+
+            // Keep the parent visible while framing the moon itself. The parent offset is
+            // projected into the camera plane, so this stays correct for inclined orbits.
+            let parent_from_moon = -parent_to_moon;
+            let parent_forward_depth = parent_from_moon.dot(-camera_offset_direction);
+            let parent_horizontal_offset = parent_from_moon.dot(screen_right).abs();
+            let parent_vertical_offset = parent_from_moon.dot(screen_up).abs();
+            let half_width_tangent = tangent_half_fov
+                * if viewport_size.y > 0.0 {
+                    viewport_size.x / viewport_size.y
+                } else {
+                    1.0
+                };
+            let required_parent_depth = ((parent_vertical_offset + parent_radius)
+                / (max_view_fraction * tangent_half_fov))
+                .max(
+                    (parent_horizontal_offset + parent_radius)
+                        / (max_view_fraction * half_width_tangent),
+                );
+            let distance = (required_parent_depth - parent_forward_depth)
+                .max(minimum_distance)
+                .clamp(1.0e-5, 2_000.0);
+
+            (body_id, distance, yaw_rad, pitch_rad)
+        }
+        BodyKind::Star | BodyKind::RockyPlanet | BodyKind::GasGiant => {
+            let distance = (focal_body_radius / (max_view_fraction * tangent_half_fov))
+                .max(minimum_distance)
+                .clamp(1.0e-5, 2_000.0);
             (
                 body_id,
-                (moon_orbit_extent + parent_radius + focal_body_radius).max(focal_body_radius),
-                max_view_fraction,
-                camera_offset_direction.x.atan2(-camera_offset_direction.y),
-                camera_offset_direction.z.asin(),
+                distance,
+                current_pose.yaw_rad,
+                current_pose.pitch_rad,
             )
         }
-        BodyKind::Star | BodyKind::RockyPlanet | BodyKind::GasGiant => (
-            body_id,
-            focal_body_radius,
-            max_view_fraction,
-            current_pose.yaw_rad,
-            current_pose.pitch_rad,
-        ),
     };
-
-    let distance = (frame_radius / (framing_fraction * tangent_half_fov))
-        .max(minimum_distance)
-        .clamp(1.0e-5, 2_000.0);
 
     Some(FocusTarget {
         body_id,
@@ -741,17 +869,20 @@ fn vertical_fov(projection: &Projection) -> f32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn animate_system_scene(
     clock: Res<SandboxClock>,
     display_scale: Res<DisplayScale>,
     navigation: Res<NavigationState>,
     mut presentation: ResMut<PresentationState>,
+    mut materials: ResMut<Assets<SolarMappedMaterial>>,
     body_records: Query<&BodyRecord>,
     mut render_proxies: Query<(&RenderProxy, &mut Transform), Without<Gizmo>>,
     mut gizmos: Gizmos,
 ) {
     presentation.display_positions.clear();
     presentation.display_radii.clear();
+    presentation.physical_positions_m.clear();
     presentation.orbit_bounds.clear();
     presentation.system_pan_radius = 0.0;
     let camera_position = navigation.pose.transform().translation;
@@ -777,13 +908,20 @@ fn animate_system_scene(
     });
 
     for index in 0..presentation.bodies.len() {
-        let body_link = presentation.bodies[index];
+        let body_link = presentation.bodies[index].clone();
         let parent_display_position = body_link
             .parent_index
             .and_then(|parent_index| presentation.display_positions.get(parent_index).copied())
             .unwrap_or(Vec3::ZERO);
+        let parent_physical_position_m = body_link
+            .parent_index
+            .and_then(|parent_index| presentation.physical_positions_m.get(parent_index).copied())
+            .unwrap_or(DVec3::ZERO);
         let Ok(body) = body_records.get(body_link.domain_entity) else {
             presentation.display_positions.push(parent_display_position);
+            presentation
+                .physical_positions_m
+                .push(parent_physical_position_m);
             presentation
                 .display_radii
                 .push(body_link.presentation_radius);
@@ -808,16 +946,16 @@ fn animate_system_scene(
             display_scale.blend()
         };
 
-        let display_position =
+        let (display_position, physical_position_m) =
             if let (Some(parent_index), Some(orbit)) = (body_link.parent_index, body.orbit) {
-                let parent = presentation.bodies[parent_index];
+                let parent = &presentation.bodies[parent_index];
                 if let Ok(parent_body) = body_records.get(parent.domain_entity) {
                     match orbit.position_at_seconds(
                         parent_body.mass_kg,
                         body.mass_kg,
                         clock.elapsed_seconds(),
                     ) {
-                        Ok(local_position_m) => {
+                        Ok(local_position_m) => (
                             parent_display_position
                                 + display_scale.map_orbital_offset_blended(
                                     local_position_m,
@@ -825,21 +963,27 @@ fn animate_system_scene(
                                     parent.presentation_radius,
                                     body_link.presentation_radius,
                                     body_orbit_blend,
-                                )
-                        }
+                                ),
+                            parent_physical_position_m
+                                + DVec3::new(
+                                    local_position_m.x_m,
+                                    local_position_m.y_m,
+                                    local_position_m.z_m,
+                                ),
+                        ),
                         Err(error) => {
                             error!(
                                 "could not evaluate orbit for {}: {error}",
                                 body_link.body_id
                             );
-                            parent_display_position
+                            (parent_display_position, parent_physical_position_m)
                         }
                     }
                 } else {
-                    parent_display_position
+                    (parent_display_position, parent_physical_position_m)
                 }
             } else {
-                Vec3::ZERO
+                (Vec3::ZERO, DVec3::ZERO)
             };
         let holds_adaptive_context = display_scale.mode() == ScaleMode::Adaptive
             && (focused_body_id == Some(body_link.body_id)
@@ -860,6 +1004,27 @@ fn animate_system_scene(
             display_scale.map_body_radius_blended(body.radius_m, body_link.kind, radius_blend);
         presentation.display_positions.push(display_position);
         presentation.display_radii.push(display_radius);
+        presentation.physical_positions_m.push(physical_position_m);
+
+        let physical_center =
+            (physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT).as_vec3();
+        let physical_radius =
+            (body_link.physical_radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32;
+        let physical_per_display_unit = physical_radius / display_radius;
+        let physical_offset = physical_center - display_position * physical_per_display_unit;
+        let position_transform = Vec4::new(
+            physical_per_display_unit,
+            physical_offset.x,
+            physical_offset.y,
+            physical_offset.z,
+        );
+        if materials
+            .get(&body_link.material)
+            .is_some_and(|material| material.extension.position_transform != position_transform)
+            && let Some(mut material) = materials.get_mut(&body_link.material)
+        {
+            material.extension.position_transform = position_transform;
+        }
 
         let parent_bound = body_link
             .parent_index
@@ -926,24 +1091,44 @@ fn animate_system_scene(
     }
 }
 
-struct BodyMaterials {
-    star: Handle<StandardMaterial>,
-    rocky_planet: Handle<StandardMaterial>,
-    gas_giant: Handle<StandardMaterial>,
-    rocky_moon: Handle<StandardMaterial>,
-    icy_moon: Handle<StandardMaterial>,
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+struct SolarMappedLighting {
+    #[uniform(100)]
+    position_transform: Vec4,
 }
 
-impl BodyMaterials {
-    fn for_kind(&self, kind: BodyKind) -> &Handle<StandardMaterial> {
-        match kind {
-            BodyKind::Star => &self.star,
-            BodyKind::RockyPlanet => &self.rocky_planet,
-            BodyKind::GasGiant => &self.gas_giant,
-            BodyKind::RockyMoon => &self.rocky_moon,
-            BodyKind::IcyMoon => &self.icy_moon,
-        }
+impl MaterialExtension for SolarMappedLighting {
+    fn fragment_shader() -> ShaderRef {
+        SOLAR_MAPPED_SHADER_PATH.into()
     }
+}
+
+fn body_material_for_kind(kind: BodyKind) -> StandardMaterial {
+    let mut material = match kind {
+        BodyKind::Star => StandardMaterial {
+            base_color: Color::srgb(1.0, 0.65, 0.24),
+            emissive: LinearRgba::rgb(4.0, 1.7, 0.45),
+            ..default()
+        },
+        BodyKind::RockyPlanet => StandardMaterial::from(Color::srgb(0.21, 0.48, 0.76)),
+        BodyKind::GasGiant => StandardMaterial::from(Color::srgb(0.78, 0.47, 0.25)),
+        BodyKind::RockyMoon => StandardMaterial::from(Color::srgb(0.57, 0.59, 0.63)),
+        BodyKind::IcyMoon => StandardMaterial::from(Color::srgb(0.62, 0.82, 0.91)),
+    };
+    // The lighting extension operates on physicalized positions in its forward fragment shader.
+    material.opaque_render_method = OpaqueRendererMethod::Forward;
+    material
+}
+
+fn solar_luminous_power_lm(star_mass_kg: f64) -> f32 {
+    let luminosity_ratio = (star_mass_kg / SOLAR_MASS_KG).powf(SOLAR_LUMINOSITY_MASS_EXPONENT);
+    let astronomical_unit_display_units =
+        ASTRONOMICAL_UNIT_M / DisplayScale::METERS_PER_DISPLAY_UNIT;
+    (SOLAR_ILLUMINANCE_AT_ONE_AU_LUX
+        * 4.0
+        * std::f64::consts::PI
+        * astronomical_unit_display_units.powi(2)
+        * luminosity_ratio) as f32
 }
 
 fn orbit_path_points(

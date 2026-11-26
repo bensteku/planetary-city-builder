@@ -9,10 +9,10 @@ const CAMERA_COLLISION_RADIUS_MARGIN: f32 = 1.02;
 const CAMERA_COLLISION_MIN_MARGIN: f32 = 1.0e-5;
 const MAX_FOCUS_PAN_DISTANCE: f32 = 10.0;
 const FOCUS_TRANSITION_SECONDS: f32 = 0.75;
-const MOUSE_ROTATION_TURNS_PER_VIEWPORT: f32 = 0.25;
+const MOUSE_ROTATION_TURNS_PER_VIEWPORT: f32 = 1.0;
 const MOUSE_ZOOM_LOG_STEP: f32 = 0.18;
-// A full-viewport drag moves the target by 5% of the vertical view span.
-const PAN_SPEED_FACTOR: f32 = 0.05;
+// A full-height drag moves the target by half the vertical view span.
+const PAN_SPEED_FACTOR: f32 = 0.5;
 const DEFAULT_SYSTEM_ELEVATION_RAD: f32 = std::f32::consts::FRAC_PI_6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,7 +84,7 @@ impl CameraPose {
             .clamp(minimum_distance.max(1.0e-5), MAX_CAMERA_DISTANCE);
     }
 
-    fn screen_axes(self) -> (Vec3, Vec3) {
+    pub(crate) fn screen_axes(self) -> (Vec3, Vec3) {
         let (sin_yaw, cos_yaw) = self.yaw_rad.sin_cos();
         let (sin_pitch, cos_pitch) = self.pitch_rad.sin_cos();
         let right = Vec3::new(cos_yaw, sin_yaw, 0.0);
@@ -161,9 +161,7 @@ impl NavigationState {
         if matches!(
             self.mode,
             NavigationMode::Focusing | NavigationMode::Focused
-        ) && self
-            .focus
-            .is_some_and(|current| current.body_id == target.body_id)
+        ) && self.focus.is_some_and(|current| current == target)
         {
             return;
         }
@@ -332,9 +330,11 @@ impl NavigationState {
                 .clamp_length_max(overview_pan_radius.max(0.0));
         }
 
-        let requested_delta = self.pose.transform().translation - old_camera_position;
-        let allowed_delta = move_camera_with_slide(old_camera_position, requested_delta, obstacles);
-        let correction = allowed_delta - requested_delta;
+        let requested_camera_position = self.pose.transform().translation;
+        let requested_delta = requested_camera_position - old_camera_position;
+        let allowed_camera_position =
+            move_camera_with_slide(old_camera_position, requested_delta, obstacles);
+        let correction = allowed_camera_position - requested_camera_position;
         self.pose.target += correction;
         if let Some(mut target) = self.focus {
             target.target_offset += correction;
@@ -684,6 +684,34 @@ mod tests {
         let translation = pose.pan(Vec2::new(20.0, -10.0), 720.0);
         assert_ne!(translation, Vec3::ZERO);
         assert_eq!(pose.target, translation);
+    }
+
+    #[test]
+    fn focused_pan_uses_camera_displacement_not_absolute_position_as_correction() {
+        let anchor = Vec3::new(50.0, -40.0, 10.0);
+        let mut navigation = NavigationState::default();
+        navigation.start_focus(FocusTarget {
+            target_offset: Vec3::ZERO,
+            ..focus_target(0, 4.0)
+        });
+        navigation.advance(1.0, Some(anchor));
+        let target_before = navigation.pose.target;
+        let camera_before = navigation.pose.transform().translation;
+
+        navigation.pan(
+            Vec2::new(12.0, -6.0),
+            1_080.0,
+            Some(anchor),
+            100.0,
+            std::iter::empty(),
+        );
+
+        let target_delta = navigation.pose.target - target_before;
+        let camera_delta = navigation.pose.transform().translation - camera_before;
+        assert!(target_delta.is_finite());
+        assert!(target_delta.length() > 0.0);
+        assert!(target_delta.length() < 0.01);
+        assert!(camera_delta.abs_diff_eq(target_delta, 1.0e-5));
     }
 
     #[test]

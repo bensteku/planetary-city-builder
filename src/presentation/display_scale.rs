@@ -40,8 +40,10 @@ impl Default for DisplayScale {
 impl DisplayScale {
     pub const METERS_PER_DISPLAY_UNIT: f64 = 10_000_000_000.0;
     pub const PHYSICAL_RADIUS_MULTIPLIER: f64 = 1.05;
-    pub const MAJOR_BODY_MAX_VIEW_FRACTION: f32 = 0.30;
+    pub const STAR_MAX_VIEW_FRACTION: f32 = 0.30;
+    pub const MAJOR_PLANET_MAX_VIEW_FRACTION: f32 = 0.75;
     pub const MINOR_BODY_MAX_VIEW_FRACTION: f32 = 0.85;
+    const ADAPTIVE_MOON_RADIUS_FACTOR: f32 = 0.80;
 
     const ADAPTIVE_ZOOM_WAYPOINTS: [(f32, f32); 10] = [
         (180.0, 0.0),
@@ -243,10 +245,15 @@ impl DisplayScale {
         kind: BodyKind,
         blend: f32,
     ) -> f32 {
-        if blend <= 0.0 {
-            return self.map_body_radius(physical_radius_m, kind);
+        let mut presentation = self.map_body_radius(physical_radius_m, kind);
+        if self.mode == ScaleMode::Adaptive
+            && matches!(kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+        {
+            presentation *= Self::ADAPTIVE_MOON_RADIUS_FACTOR;
         }
-        let presentation = self.map_body_radius(physical_radius_m, kind);
+        if blend <= 0.0 {
+            return presentation;
+        }
         let physical = (physical_radius_m / Self::METERS_PER_DISPLAY_UNIT
             * Self::PHYSICAL_RADIUS_MULTIPLIER) as f32;
         let amount = blend.clamp(0.0, 1.0);
@@ -255,8 +262,11 @@ impl DisplayScale {
 
     /// Maximum viewport-height fraction allowed for a zoom target of this physical size.
     pub fn max_zoom_view_fraction(self, kind: BodyKind, physical_radius_m: f64) -> f32 {
-        if matches!(kind, BodyKind::Star | BodyKind::GasGiant) {
-            return Self::MAJOR_BODY_MAX_VIEW_FRACTION;
+        if kind == BodyKind::Star {
+            return Self::STAR_MAX_VIEW_FRACTION;
+        }
+        if matches!(kind, BodyKind::GasGiant) {
+            return Self::MAJOR_PLANET_MAX_VIEW_FRACTION;
         }
 
         let small_radius_m = 0.2 * EARTH_RADIUS_M;
@@ -264,13 +274,13 @@ impl DisplayScale {
             return Self::MINOR_BODY_MAX_VIEW_FRACTION;
         }
         if physical_radius_m >= EARTH_RADIUS_M {
-            return Self::MAJOR_BODY_MAX_VIEW_FRACTION;
+            return Self::MAJOR_PLANET_MAX_VIEW_FRACTION;
         }
 
         let size_amount =
             ((physical_radius_m - small_radius_m) / (EARTH_RADIUS_M - small_radius_m)) as f32;
         Self::MINOR_BODY_MAX_VIEW_FRACTION
-            + (Self::MAJOR_BODY_MAX_VIEW_FRACTION - Self::MINOR_BODY_MAX_VIEW_FRACTION)
+            + (Self::MAJOR_PLANET_MAX_VIEW_FRACTION - Self::MINOR_BODY_MAX_VIEW_FRACTION)
                 * smoothstep(size_amount)
     }
 }

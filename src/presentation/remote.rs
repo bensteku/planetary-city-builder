@@ -3,7 +3,7 @@ use std::path::{Component, Path, PathBuf};
 use bevy::{
     app::App,
     ecs::system::In,
-    prelude::{With, World},
+    prelude::{Transform, With, World},
     remote::{
         RemoteMethods, RemotePlugin,
         http::{DEFAULT_ADDR, DEFAULT_PORT, RemoteHttpPlugin},
@@ -20,7 +20,7 @@ use super::{
     DisplayScale,
     actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest},
     navigation::{NavigationMode, NavigationState},
-    scene::PresentationState,
+    scene::{PresentationState, SystemCamera},
 };
 
 const GAME_METHODS: [&str; 6] = [
@@ -111,7 +111,8 @@ fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpEr
         "actions": [
             "orbit_camera", "pan_camera", "zoom_camera", "focus_body",
             "return_to_overview", "clear_selection", "cycle_scale_mode",
-            "set_scale_mode", "pause_time", "resume_time", "set_simulation_time"
+            "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
+            "set_ambient_light"
         ]
     }))
 }
@@ -234,10 +235,15 @@ fn inspect_scene(
             [size.x, size.y]
         })
     };
+    let camera_transform = {
+        let mut cameras = world.query_filtered::<&Transform, With<SystemCamera>>();
+        cameras.iter(world).next().copied()
+    };
     let navigation = world.resource::<NavigationState>();
     let display_scale = world.resource::<DisplayScale>();
     let clock = world.resource::<SandboxClock>();
     let queue = world.resource::<ActionQueue>();
+    let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
     let presentation = world.resource::<PresentationState>();
     let bodies: Vec<_> = presentation
         .bodies
@@ -264,7 +270,13 @@ fn inspect_scene(
                 "target": [navigation.pose.target.x, navigation.pose.target.y, navigation.pose.target.z],
                 "yaw_rad": navigation.pose.yaw_rad,
                 "pitch_rad": navigation.pose.pitch_rad,
-                "distance": navigation.pose.distance
+                "distance": navigation.pose.distance,
+                "world_transform": camera_transform.map(|transform| json!({
+                    "position": transform.translation.to_array(),
+                    "rotation_xyzw": transform.rotation.to_array(),
+                    "forward": transform.forward().as_vec3().to_array(),
+                    "up": transform.up().as_vec3().to_array()
+                }))
             },
             "viewport_physical_px": viewport
         },
@@ -276,6 +288,14 @@ fn inspect_scene(
             "elapsed_seconds": clock.elapsed_seconds(),
             "time_scale": clock.time_scale(),
             "paused": clock.is_paused()
+        },
+        "ambient_light": {
+            "color_srgb": [
+                ambient_light.color.to_srgba().red,
+                ambient_light.color.to_srgba().green,
+                ambient_light.color.to_srgba().blue
+            ],
+            "brightness": ambient_light.brightness
         },
         "commands": {"pending": queue.pending_count()},
         "bodies": bodies

@@ -19,7 +19,7 @@ Each request uses this shape:
 }
 ```
 
-The `params` and result payloads use schema version `1`. `game.describe` returns the current method and action names. `game.inspect` is read-only and returns camera/navigation state, display scaling, simulation clock state, queued command count, and current body IDs with display-space positions and radii.
+The `params` and result payloads use schema version `1`. `game.describe` returns the current method and action names. `game.inspect` is read-only and returns camera/navigation state, the actual ECS camera position/quaternion/forward/up vectors, display scaling, simulation clock state, ambient light color and brightness, queued command count, and current body IDs with display-space positions and radii.
 
 ## Actions
 
@@ -46,8 +46,25 @@ Supported action types are:
 - `pause_time`
 - `resume_time`
 - `set_simulation_time`: `elapsed_seconds` is a finite, nonnegative sandbox time in seconds; use this before pausing to reproduce an orbital phase.
+- `set_ambient_light`: `color_srgb` has three finite components in `0..=1`; `brightness` is finite in `0..=10000`.
+
+For example, set a subdued cool fill without changing the solar light:
+
+```json
+{
+  "schema_version": 1,
+  "request_id": "set-night-fill-01",
+  "action": {
+    "type": "set_ambient_light",
+    "color_srgb": [0.20, 0.25, 0.36],
+    "brightness": 0.8
+  }
+}
+```
 
 The action is validated, queued, then applied by the same executor used by mouse and keyboard controls. `completed` means the action was applied; camera focus transitions can continue afterward. Receipts start with `status: "queued"`; poll `game.command_status` for completion or rejection:
+
+Focusing a moon frames the moon and its parent together, using the current orbital position and camera viewport. The moon remains the camera anchor while it moves.
 
 ```json
 {"schema_version": 1, "request_id": "focus-earth-01"}
@@ -72,7 +89,7 @@ Run the included example and save a screenshot:
 scripts\run-scene-scenario.ps1 -ScenarioPath scenarios\navigation-smoke.json
 ```
 
-The runner assigns a unique scenario ID, waits for every action result, pauses the simulation as requested by the scenario, and asks Bevy to save a PNG under `captures/`. The example resets elapsed time to zero before pausing, so its orbital phase is reproducible across runs. `wait_frames_before` is useful for letting camera focus transitions finish before the next action. It counts app updates, so its elapsed wall time depends on frame rate.
+The runner assigns a unique scenario ID and waits for every action result. Before requesting a PNG, it also waits up to five seconds for any camera focus/return transition to finish, reports the actual camera position and rotation alongside its target and the selected body's display-space position, and checks whether that body is in front of the camera. This distinguishes a camera pose that points away from the scene from a rendering issue, and avoids inspecting a focus transition as though it were the final pose. The example pauses the simulation and resets elapsed time to zero, so its orbital phase is reproducible across runs. `wait_frames_before` is useful for letting camera focus transitions finish before the next action. It counts app updates, so its elapsed wall time depends on frame rate.
 
 ## Screenshot capture
 
