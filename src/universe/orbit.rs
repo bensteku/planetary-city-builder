@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::model::{BodyId, BodyRecord, OrbitElements};
+use super::model::{BodyId, BodyRecord, OrbitElements, OrbitalFrameId, OrbitalFrameRecord};
 
 const TAU: f64 = std::f64::consts::TAU;
 const NEWTON_ITERATIONS: usize = 12;
@@ -71,21 +71,26 @@ impl OrbitElements {
         orbiting_mass_kg: f64,
         time_s: f64,
     ) -> Result<OrbitalPosition, OrbitEvaluationError> {
+        self.position_at_seconds_with_total_mass(parent_mass_kg + orbiting_mass_kg, time_s)
+    }
+
+    /// Evaluate relative to a barycenter frame whose mass already includes the orbiting child.
+    pub fn position_at_seconds_with_total_mass(
+        self,
+        total_mass_kg: f64,
+        time_s: f64,
+    ) -> Result<OrbitalPosition, OrbitEvaluationError> {
         if !time_s.is_finite() {
             return Err(OrbitEvaluationError::InvalidTime);
         }
-        if !parent_mass_kg.is_finite()
-            || parent_mass_kg <= 0.0
-            || !orbiting_mass_kg.is_finite()
-            || orbiting_mass_kg <= 0.0
-        {
+        if !total_mass_kg.is_finite() || total_mass_kg <= 0.0 {
             return Err(OrbitEvaluationError::InvalidMass);
         }
         if !valid_elements(self) {
             return Err(OrbitEvaluationError::InvalidElements);
         }
 
-        let period_s = self.period_s(parent_mass_kg, orbiting_mass_kg);
+        let period_s = self.period_with_total_mass_s(total_mass_kg);
         if !period_s.is_finite() || period_s <= 0.0 {
             return Err(OrbitEvaluationError::InvalidPeriod);
         }
@@ -140,8 +145,12 @@ impl OrbitElements {
 pub enum SystemPositionError {
     InvalidTime,
     DuplicateBodyId(BodyId),
+    DuplicateFrameId(OrbitalFrameId),
     MissingParent(BodyId),
+    MissingFrame(BodyId),
     ParentMustPrecedeChild(BodyId),
+    FrameParentMustPrecedeChild(OrbitalFrameId),
+    InvalidParentRelation(BodyId),
     Orbit(OrbitEvaluationError),
 }
 
@@ -150,9 +159,23 @@ impl fmt::Display for SystemPositionError {
         match self {
             Self::InvalidTime => write!(formatter, "sandbox time must be finite"),
             Self::DuplicateBodyId(id) => write!(formatter, "duplicate body ID {id}"),
+            Self::DuplicateFrameId(id) => write!(formatter, "duplicate orbital frame ID {id}"),
             Self::MissingParent(id) => write!(formatter, "body {id} has no generated parent"),
+            Self::MissingFrame(id) => write!(formatter, "body {id} has no generated orbital frame"),
             Self::ParentMustPrecedeChild(id) => {
                 write!(formatter, "parent of {id} must precede it in the body list")
+            }
+            Self::FrameParentMustPrecedeChild(id) => {
+                write!(
+                    formatter,
+                    "parent frame of {id} must precede it in the frame list"
+                )
+            }
+            Self::InvalidParentRelation(id) => {
+                write!(
+                    formatter,
+                    "body {id} has an invalid or ambiguous parent relation"
+                )
             }
             Self::Orbit(error) => error.fmt(formatter),
         }
@@ -170,6 +193,13 @@ impl From<OrbitEvaluationError> for SystemPositionError {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemBodyPosition {
     pub body_id: BodyId,
+    pub local_position_m: OrbitalPosition,
+    pub system_position_m: OrbitalPosition,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SystemFramePosition {
+    pub frame_id: OrbitalFrameId,
     pub local_position_m: OrbitalPosition,
     pub system_position_m: OrbitalPosition,
 }
@@ -227,15 +257,117 @@ pub fn evaluate_system_positions(
     Ok(())
 }
 
+/// Evaluate bodies and structural barycenter frames in their canonical parent-before-child order.
+/// This is the headless counterpart of the live scene evaluator.
+pub fn evaluate_system_positions_with_frames(
+    bodies: &[BodyRecord],
+    frames: &[OrbitalFrameRecord],
+    time_s: f64,
+    body_output: &mut Vec<SystemBodyPosition>,
+    frame_output: &mut Vec<SystemFramePosition>,
+) -> Result<(), SystemPositionError> {
+    if !time_s.is_finite() {
+        return Err(SystemPositionError::InvalidTime);
+    }
+    body_output.clear();
+    frame_output.clear();
+    body_output.reserve(bodies.len());
+    frame_output.reserve(frames.len());
+
+    for (frame_index, frame) in frames.iter().enumerate() {
+        if frames[..frame_index]
+            .iter()
+            .any(|previous| previous.id == frame.id)
+        {
+            return Err(SystemPositionError::DuplicateFrameId(frame.id));
+        }
+        let (local_position_m, system_position_m) = match (frame.parent_frame, frame.orbit) {
+            (None, None) => (OrbitalPosition::ZERO, OrbitalPosition::ZERO),
+            (None, Some(_)) => {
+                return Err(SystemPositionError::FrameParentMustPrecedeChild(frame.id));
+            }
+            (Some(parent_id), Some(orbit)) => {
+                let Some(parent_index) = frames[..frame_index]
+                    .iter()
+                    .position(|candidate| candidate.id == parent_id)
+                else {
+                    return Err(SystemPositionError::FrameParentMustPrecedeChild(frame.id));
+                };
+                let local = orbit
+                    .position_at_seconds_with_total_mass(frames[parent_index].mass_kg, time_s)?;
+                (local, frame_output[parent_index].system_position_m + local)
+            }
+            (Some(_), None) => {
+                return Err(SystemPositionError::FrameParentMustPrecedeChild(frame.id));
+            }
+        };
+        frame_output.push(SystemFramePosition {
+            frame_id: frame.id,
+            local_position_m,
+            system_position_m,
+        });
+    }
+
+    for (body_index, body) in bodies.iter().enumerate() {
+        if bodies[..body_index]
+            .iter()
+            .any(|previous| previous.id == body.id)
+        {
+            return Err(SystemPositionError::DuplicateBodyId(body.id));
+        }
+        let (local_position_m, system_position_m) =
+            match (body.parent, body.parent_frame, body.orbit) {
+                (None, None, None) => (OrbitalPosition::ZERO, OrbitalPosition::ZERO),
+                (Some(parent_id), None, Some(orbit)) => {
+                    let Some(parent_index) = bodies[..body_index]
+                        .iter()
+                        .position(|candidate| candidate.id == parent_id)
+                    else {
+                        if bodies[body_index + 1..]
+                            .iter()
+                            .any(|candidate| candidate.id == parent_id)
+                        {
+                            return Err(SystemPositionError::ParentMustPrecedeChild(body.id));
+                        }
+                        return Err(SystemPositionError::MissingParent(body.id));
+                    };
+                    let parent = &bodies[parent_index];
+                    let local = orbit.position_at_seconds(parent.mass_kg, body.mass_kg, time_s)?;
+                    (local, body_output[parent_index].system_position_m + local)
+                }
+                (None, Some(frame_id), Some(orbit)) => {
+                    let Some(frame_index) = frames.iter().position(|frame| frame.id == frame_id)
+                    else {
+                        return Err(SystemPositionError::MissingFrame(body.id));
+                    };
+                    let parent_mass_kg = frames[frame_index].mass_kg
+                        + if body.kind == super::model::BodyKind::Star {
+                            0.0
+                        } else {
+                            body.mass_kg
+                        };
+                    let local =
+                        orbit.position_at_seconds_with_total_mass(parent_mass_kg, time_s)?;
+                    (local, frame_output[frame_index].system_position_m + local)
+                }
+                (Some(_), Some(_), _)
+                | (Some(_), None, None)
+                | (None, Some(_), None)
+                | (None, None, Some(_)) => {
+                    return Err(SystemPositionError::InvalidParentRelation(body.id));
+                }
+            };
+        body_output.push(SystemBodyPosition {
+            body_id: body.id,
+            local_position_m,
+            system_position_m,
+        });
+    }
+    Ok(())
+}
+
 fn valid_elements(orbit: OrbitElements) -> bool {
-    orbit.semi_major_axis_m.is_finite()
-        && orbit.semi_major_axis_m > 0.0
-        && orbit.eccentricity.is_finite()
-        && (0.0..1.0).contains(&orbit.eccentricity)
-        && orbit.inclination_rad.is_finite()
-        && orbit.longitude_ascending_node_rad.is_finite()
-        && orbit.argument_of_periapsis_rad.is_finite()
-        && orbit.mean_anomaly_at_epoch_rad.is_finite()
+    orbit.is_valid()
 }
 
 fn solve_eccentric_anomaly(mean_anomaly_rad: f64, eccentricity: f64) -> f64 {
@@ -298,6 +430,7 @@ mod tests {
             longitude_ascending_node_rad: 0.0,
             argument_of_periapsis_rad: 0.0,
             mean_anomaly_at_epoch_rad: 0.0,
+            mean_motion_override_rad_s: None,
         }
     }
 
@@ -360,17 +493,32 @@ mod tests {
             BodyRecord {
                 id: star_id,
                 parent: None,
+                parent_frame: None,
                 kind: BodyKind::Star,
                 mass_kg: 10.0,
                 radius_m: 1.0,
+                luminosity_w: Some(1.0),
+                luminosity_is_override: false,
+                radius_is_override: false,
+                mass_is_override: false,
+                spin: crate::universe::model::SpinState::default(),
+                spin_is_override: false,
                 orbit: None,
+                orbit_is_override: false,
             },
             BodyRecord {
                 id: planet_id,
                 parent: Some(star_id),
+                parent_frame: None,
                 kind: BodyKind::RockyPlanet,
                 mass_kg: 1.0,
                 radius_m: 0.5,
+                luminosity_w: None,
+                luminosity_is_override: false,
+                radius_is_override: false,
+                mass_is_override: false,
+                spin: crate::universe::model::SpinState::default(),
+                spin_is_override: false,
                 orbit: Some(OrbitElements {
                     semi_major_axis_m: 10.0,
                     eccentricity: 0.2,
@@ -378,14 +526,23 @@ mod tests {
                     longitude_ascending_node_rad: 0.0,
                     argument_of_periapsis_rad: 0.0,
                     mean_anomaly_at_epoch_rad: 0.0,
+                    mean_motion_override_rad_s: None,
                 }),
+                orbit_is_override: false,
             },
             BodyRecord {
                 id: moon_id,
                 parent: Some(planet_id),
+                parent_frame: None,
                 kind: BodyKind::RockyMoon,
                 mass_kg: 0.01,
                 radius_m: 0.1,
+                luminosity_w: None,
+                luminosity_is_override: false,
+                radius_is_override: false,
+                mass_is_override: false,
+                spin: crate::universe::model::SpinState::default(),
+                spin_is_override: false,
                 orbit: Some(OrbitElements {
                     semi_major_axis_m: 1.0,
                     eccentricity: 0.1,
@@ -393,7 +550,9 @@ mod tests {
                     longitude_ascending_node_rad: 0.0,
                     argument_of_periapsis_rad: 0.0,
                     mean_anomaly_at_epoch_rad: 0.0,
+                    mean_motion_override_rad_s: None,
                 }),
+                orbit_is_override: false,
             },
         ];
         let mut positions = Vec::new();

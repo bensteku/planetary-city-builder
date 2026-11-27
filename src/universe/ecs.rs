@@ -1,7 +1,9 @@
 use bevy::prelude::{Entity, Resource, World};
 use std::fmt;
 
-use super::model::{BodyId, GeneratedSystem, GenerationConfig, SystemId};
+use super::model::{
+    BodyId, GeneratedSystem, GenerationConfig, OrbitalFrameId, ResolvedGenerationConfig, SystemId,
+};
 
 /// Generation provenance kept separately from Bevy's transient entity IDs.
 #[derive(Resource, Clone, Debug, PartialEq)]
@@ -10,6 +12,8 @@ pub struct GeneratedSystemMetadata {
     pub seed: u64,
     pub generator_version: u32,
     pub config: GenerationConfig,
+    pub resolved_config: ResolvedGenerationConfig,
+    pub frame_ids: Vec<OrbitalFrameId>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -54,7 +58,12 @@ pub fn install_generated_system(
         seed: system.seed,
         generator_version: system.generator_version,
         config: system.config,
+        resolved_config: system.resolved_config,
+        frame_ids: system.frames.iter().map(|frame| frame.id).collect(),
     };
+    for frame in system.frames {
+        world.spawn(frame);
+    }
     let entities = system
         .bodies
         .into_iter()

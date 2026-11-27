@@ -7,6 +7,9 @@ use crate::universe::{
 
 const PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = 0.3 * ASTRONOMICAL_UNIT_M;
 const PLANET_ORBIT_LOG_SCALE: f64 = 14.0;
+const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = ASTRONOMICAL_UNIT_M;
+const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE: f64 = 20.5;
+const ADAPTIVE_PLANET_ORBIT_EXPONENT: f64 = 0.43;
 const MOON_ORBIT_REFERENCE_DISTANCE_M: f64 = 100_000_000.0;
 const MOON_ORBIT_LOG_SCALE: f64 = 0.35;
 const MOON_ORBIT_CLEARANCE: f64 = 0.2;
@@ -149,9 +152,10 @@ impl DisplayScale {
 
     /// Maps a parent-relative offset to display space while preserving its direction.
     ///
-    /// Planet lanes use `14 × ln(1 + r / 0.3 AU)`. Moon lanes are parent-relative and
-    /// start beyond the displayed parent and moon radii, with a small clearance. The same
-    /// mapping is used for orbit paths and animated body positions.
+    /// Adaptive planetary lanes use a compact `20.5 × (r / 1 AU)^0.43` mapping, which keeps
+    /// the overview compact while giving distant orbits more separation. Presentation mode
+    /// uses `14 × ln(1 + r / 0.3 AU)`. Moon lanes remain parent-relative and start beyond
+    /// the displayed parent and moon radii. Orbit paths and animated positions share a map.
     pub fn map_orbital_offset(
         self,
         physical_offset_m: OrbitalPosition,
@@ -173,7 +177,14 @@ impl DisplayScale {
         let display_distance = match body_kind {
             BodyKind::Star => 0.0,
             BodyKind::RockyPlanet | BodyKind::GasGiant => {
-                PLANET_ORBIT_LOG_SCALE * (distance_m / PLANET_ORBIT_REFERENCE_DISTANCE_M).ln_1p()
+                if self.mode == ScaleMode::Adaptive {
+                    ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE
+                        * (distance_m / ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M)
+                            .powf(ADAPTIVE_PLANET_ORBIT_EXPONENT)
+                } else {
+                    PLANET_ORBIT_LOG_SCALE
+                        * (distance_m / PLANET_ORBIT_REFERENCE_DISTANCE_M).ln_1p()
+                }
             }
             BodyKind::RockyMoon | BodyKind::IcyMoon => {
                 f64::from(parent_display_radius)
@@ -377,6 +388,7 @@ mod tests {
             longitude_ascending_node_rad: 0.0,
             argument_of_periapsis_rad: 0.4,
             mean_anomaly_at_epoch_rad: 0.0,
+            mean_motion_override_rad_s: None,
         };
         let period_s = orbit.period_s(1.0e20, 1.0e15);
         let animated = orbit

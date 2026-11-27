@@ -5,12 +5,15 @@ use std::collections::VecDeque;
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 
-use crate::universe::BodyId;
+use crate::universe::{
+    BodyId, GenerationConfig, MAX_BODY_MASS_KG, MAX_BODY_RADIUS_M, MIN_BODY_RADIUS_M,
+    OrbitElements, OrbitalFrameId, SpinState,
+};
 
 use super::ScaleMode;
 
 #[cfg(feature = "dev-control")]
-pub(crate) const ACTION_SCHEMA_VERSION: u32 = 1;
+pub(crate) const ACTION_SCHEMA_VERSION: u32 = 2;
 #[cfg(feature = "dev-control")]
 const MAX_REQUEST_ID_BYTES: usize = 128;
 const MAX_QUEUED_ACTIONS: usize = 256;
@@ -82,6 +85,38 @@ pub(crate) enum GameAction {
         color_srgb: [f32; 3],
         brightness: f32,
     },
+    SetBodyMass {
+        body_id: BodyId,
+        mass_kg: f64,
+    },
+    SetBodyRadius {
+        body_id: BodyId,
+        radius_m: f64,
+    },
+    SetStarLuminosity {
+        body_id: BodyId,
+        luminosity_w: f64,
+    },
+    SetBodySpin {
+        body_id: BodyId,
+        spin: SpinState,
+    },
+    SetBodyOrbit {
+        body_id: BodyId,
+        orbit: OrbitElements,
+    },
+    SetFrameOrbit {
+        frame_id: OrbitalFrameId,
+        orbit: OrbitElements,
+    },
+    SetFramePairOrbit {
+        frame_id: OrbitalFrameId,
+        orbit: OrbitElements,
+    },
+    RegenerateSystem {
+        seed: u64,
+        config: GenerationConfig,
+    },
 }
 
 impl GameAction {
@@ -135,6 +170,50 @@ impl GameAction {
             Self::SetSimulationTime { .. } => {
                 Err("elapsed_seconds must be finite and nonnegative".to_owned())
             }
+            Self::SetBodyMass { mass_kg, .. }
+                if mass_kg.is_finite() && mass_kg > 0.0 && mass_kg <= MAX_BODY_MASS_KG =>
+            {
+                Ok(())
+            }
+            Self::SetBodyMass { .. } => Err(format!(
+                "mass_kg must be positive and at most {MAX_BODY_MASS_KG}"
+            )),
+            Self::SetBodyRadius { radius_m, .. }
+                if radius_m.is_finite()
+                    && (MIN_BODY_RADIUS_M..=MAX_BODY_RADIUS_M).contains(&radius_m) =>
+            {
+                Ok(())
+            }
+            Self::SetBodyRadius { .. } => Err(format!(
+                "radius_m must be between {MIN_BODY_RADIUS_M} and {MAX_BODY_RADIUS_M} meters"
+            )),
+            Self::SetStarLuminosity { luminosity_w, .. }
+                if luminosity_w.is_finite() && luminosity_w > 0.0 =>
+            {
+                Ok(())
+            }
+            Self::SetStarLuminosity { .. } => {
+                Err("luminosity_w must be finite and positive".to_owned())
+            }
+            Self::SetBodySpin { spin, .. } if spin.is_valid() => Ok(()),
+            Self::SetBodySpin { .. } => {
+                Err("spin pole must be a unit vector and rotation values must be finite".to_owned())
+            }
+            Self::SetBodyOrbit { orbit, .. } if orbit.is_valid() => Ok(()),
+            Self::SetBodyOrbit { .. } => {
+                Err("orbit elements are outside supported bounds".to_owned())
+            }
+            Self::SetFrameOrbit { orbit, .. } if orbit.is_valid() => Ok(()),
+            Self::SetFrameOrbit { .. } => {
+                Err("orbit elements are outside supported bounds".to_owned())
+            }
+            Self::SetFramePairOrbit { orbit, .. } if orbit.is_valid() => Ok(()),
+            Self::SetFramePairOrbit { .. } => {
+                Err("orbit elements are outside supported bounds".to_owned())
+            }
+            Self::RegenerateSystem { config, .. } => config
+                .validate()
+                .map_err(|error| format!("invalid generation config: {error}")),
         }
     }
 }

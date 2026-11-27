@@ -10,13 +10,17 @@ pub use generation::{GenerationError, generate_system};
 pub use model::{
     ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, CountRange, EARTH_MASS_KG,
     EARTH_RADIUS_M, GENERATION_VERSION, GRAVITATIONAL_CONSTANT, GeneratedSystem, GenerationConfig,
-    GenerationConfigError, MAX_MOONS_PER_PLANET, MAX_MOONS_PER_SYSTEM, MAX_PLANETS,
-    MIN_PLANET_SPACING_RATIO, MOON_SPACING_RATIO, OrbitElements, SOLAR_MASS_KG, SOLAR_RADIUS_M,
-    SystemId, ValueRange,
+    GenerationConfigError, GenerationOverrides, GenerationProfileWeights,
+    MAX_AUTHORED_ORBITAL_RATE_RAD_S, MAX_BODY_MASS_KG, MAX_BODY_RADIUS_M, MAX_MOONS_PER_PLANET,
+    MAX_MOONS_PER_SYSTEM, MAX_ORBIT_SEMI_MAJOR_AXIS_M, MAX_PLANETS, MAX_SPIN_RATE_RAD_S, MAX_STARS,
+    MIN_AUTHORED_ORBITAL_RATE_RAD_S, MIN_BODY_RADIUS_M, MIN_ORBIT_SEMI_MAJOR_AXIS_M,
+    MIN_PLANET_SPACING_RATIO, MOON_SPACING_RATIO, OrbitElements, OrbitalFrameId,
+    OrbitalFrameRecord, ResolvedGenerationConfig, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG,
+    SOLAR_RADIUS_M, SpinState, SystemId, ValueRange,
 };
 pub use orbit::{
-    OrbitEvaluationError, OrbitalPosition, SystemBodyPosition, SystemPositionError,
-    evaluate_system_positions,
+    OrbitEvaluationError, OrbitalPosition, SystemBodyPosition, SystemFramePosition,
+    SystemPositionError, evaluate_system_positions, evaluate_system_positions_with_frames,
 };
 pub use summary::format_system_summary;
 pub use time::{DEFAULT_SANDBOX_TIME_SCALE, SandboxClock, SandboxClockError};

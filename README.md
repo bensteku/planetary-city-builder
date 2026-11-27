@@ -1,6 +1,6 @@
 # Planetary City-Builder
 
-M1.3 orbital-system scene with a preliminary adaptive display-scale spike, using Rust 1.100.0 and Bevy 0.20.1.
+M1.4 physical-system and generation sandbox, using Rust 1.100.0 and Bevy 0.20.1. Procedural surface appearance remains the next milestone.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ $env:RUST_LOG = "bevy_diagnostic=info"
 cargo run --release --locked
 ```
 
-The GUI application opens a seeded star system with moving planets and moons and their elliptical orbit paths. Default planet inclinations are randomized between 0 and 2 degrees relative to the system ecliptic; the range is configurable through `GenerationConfig`. Distances are compressed and body sizes exaggerated for legibility; physical values remain available in the headless system summary. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
+The GUI application opens a seeded analytic system with elliptical planetary and moon orbits. Generation uses blendable Solar-System-informed profiles and can produce hierarchical multiple-star systems. Every body has a deterministic spin pole, signed angular speed and epoch phase. Distances are compressed and body sizes exaggerated for legibility; physical values remain available through the headless summary and the development inspect API. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
 
 ### M1.3 controls
 
@@ -40,7 +40,7 @@ The local HTTP control interface is opt-in and uses the same typed action execut
 cargo run --features dev-control -- --control-http
 ```
 
-It binds to `127.0.0.1:15702` and exposes only the game-specific command, status, inspection, scenario and screenshot methods. See [docs/command-control.md](docs/command-control.md) for the versioned JSON API and [scenarios/navigation-smoke.json](scenarios/navigation-smoke.json) for a runnable camera scenario.
+It binds to `127.0.0.1:15702` and exposes only the game-specific command, status, inspection, scenario and screenshot methods. Schema version 2 includes typed edits for body mass, radius, stellar luminosity, spin and body/frame orbits, plus seeded regeneration with profile weights and overrides. See [docs/command-control.md](docs/command-control.md) for the JSON API and [scenarios/navigation-smoke.json](scenarios/navigation-smoke.json) for a runnable camera scenario.
 
 ## Checks
 
@@ -51,15 +51,15 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-## M1.1 headless system generation
+## Headless system inspection
 
-Generate and print the deterministic default system without opening a window:
+Generate and print deterministic physical parameters without opening a window:
 
 ```powershell
 cargo run --locked --bin system_summary -- --seed 42 --system-id 1
 ```
 
-The generator, analytic orbit evaluator, clock, and ECS integration are in the library, so domain tests run without starting Bevy's renderer:
+The generator, analytic orbit and spin evaluators, clock, and ECS integration are in the library, so model operations do not require Bevy's renderer:
 
 ```powershell
 cargo test --locked

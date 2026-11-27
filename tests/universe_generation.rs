@@ -1,13 +1,20 @@
 use bevy::prelude::World;
 use planetary_city_builder::universe::{
     BodyId, BodyKind, BodyPath, BodyRecord, CountRange, GeneratedSystemMetadata, GenerationConfig,
-    GenerationConfigError, InstallError, MAX_MOONS_PER_PLANET, MAX_MOONS_PER_SYSTEM, MAX_PLANETS,
-    MIN_PLANET_SPACING_RATIO, MOON_SPACING_RATIO, SystemId, ValueRange, format_system_summary,
-    generate_system, install_generated_system,
+    GenerationConfigError, GenerationOverrides, InstallError, MAX_MOONS_PER_PLANET,
+    MAX_MOONS_PER_SYSTEM, MAX_PLANETS, MIN_PLANET_SPACING_RATIO, MOON_SPACING_RATIO, SystemId,
+    ValueRange, format_system_summary, generate_system, install_generated_system,
 };
 
 fn generated(seed: u64) -> planetary_city_builder::universe::GeneratedSystem {
     generate_system(SystemId(1), seed, &GenerationConfig::default()).expect("default config")
+}
+
+fn with_overrides(overrides: GenerationOverrides) -> GenerationConfig {
+    GenerationConfig {
+        overrides,
+        ..GenerationConfig::default()
+    }
 }
 
 #[test]
@@ -24,7 +31,10 @@ fn different_seed_changes_the_generated_model() {
 fn configured_planet_inclination_is_generated_and_inherited_by_moons() {
     let inclination_rad = 5.0_f64.to_radians();
     let config = GenerationConfig {
-        planet_inclination_rad: ValueRange::new(inclination_rad, inclination_rad),
+        overrides: GenerationOverrides {
+            planet_inclination_rad: Some(ValueRange::new(inclination_rad, inclination_rad)),
+            ..Default::default()
+        },
         ..GenerationConfig::default()
     };
     let system = generate_system(SystemId(7), 42, &config).expect("configured inclination");
@@ -41,7 +51,10 @@ fn default_generation_succeeds_within_bounds_for_many_seeds() {
         let system = generated(seed);
         assert_eq!(system.bodies[0].kind, BodyKind::Star);
         assert!(
-            system.bodies.len() <= 1 + usize::from(MAX_PLANETS) + usize::from(MAX_MOONS_PER_SYSTEM)
+            system.bodies.len()
+                <= usize::from(planetary_city_builder::universe::MAX_STARS)
+                    + usize::from(MAX_PLANETS)
+                    + usize::from(MAX_MOONS_PER_SYSTEM)
         );
         assert!(
             system
@@ -55,14 +68,19 @@ fn default_generation_succeeds_within_bounds_for_many_seeds() {
 #[test]
 fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
     let config = GenerationConfig::default();
-    assert_eq!(config.planet_inclination_rad.min, 0.0);
-    assert!((config.planet_inclination_rad.max.to_degrees() - 2.0).abs() < 1.0e-12);
+    let settings = config.resolve().expect("default profile settings");
+    assert_eq!(settings.planet_inclination_rad.min, 0.0);
+    assert!((settings.planet_inclination_rad.max.to_degrees() - 2.0).abs() < 1.0e-12);
     let system = generated(42);
-    let star = &system.bodies[0];
+    let star = system
+        .bodies
+        .iter()
+        .find(|body| body.id == BodyId::star(system.id))
+        .expect("primary star exists");
     assert_eq!(star.id, BodyId::star(system.id));
     assert_eq!(star.kind, BodyKind::Star);
     assert_eq!(star.parent, None);
-    assert_eq!(star.orbit, None);
+    assert_eq!(star.parent_frame.is_some(), star.orbit.is_some());
 
     let planets: Vec<_> = system
         .bodies
@@ -75,31 +93,50 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
         .filter(|body| matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
         .collect();
     assert!(
-        (usize::from(config.planet_count.min)..=usize::from(config.planet_count.max))
+        (usize::from(settings.planet_count.min)..=usize::from(settings.planet_count.max))
             .contains(&planets.len())
     );
     assert!(
-        (usize::from(config.moon_count.min)..=usize::from(config.moon_count.max))
+        (usize::from(settings.moon_count.min)..=usize::from(settings.moon_count.max))
             .contains(&moons.len())
     );
     assert!(planets.len() <= usize::from(MAX_PLANETS));
     assert!(moons.len() <= usize::from(MAX_MOONS_PER_SYSTEM));
 
-    for (body_index, body) in system.bodies.iter().enumerate().skip(1) {
+    let total_star_mass_kg: f64 = system
+        .bodies
+        .iter()
+        .filter(|body| body.kind == BodyKind::Star)
+        .map(|body| body.mass_kg)
+        .sum();
+    for (body_index, body) in system.bodies.iter().enumerate() {
         assert!(body.mass_kg.is_finite() && body.mass_kg > 0.0);
         assert!(body.radius_m.is_finite() && body.radius_m > 0.0);
+        assert!(body.spin.is_valid());
+        if body.kind == BodyKind::Star && body.parent.is_none() && body.parent_frame.is_none() {
+            assert_eq!(body.orbit, None);
+            continue;
+        }
         let orbit = body.orbit.expect("non-star body has an orbit");
         assert!(orbit.semi_major_axis_m.is_finite() && orbit.semi_major_axis_m > 0.0);
-        let parent = system
-            .bodies
-            .iter()
-            .position(|parent| Some(parent.id) == body.parent)
-            .expect("non-star body has a parent");
-        assert!(
-            parent < body_index,
-            "parents precede children in canonical order"
-        );
-        let period_s = orbit.period_s(system.bodies[parent].mass_kg, body.mass_kg);
+        assert_ne!(body.parent.is_some(), body.parent_frame.is_some());
+        let period_s = if let Some(parent_id) = body.parent {
+            let parent_index = system
+                .bodies
+                .iter()
+                .position(|parent| parent.id == parent_id)
+                .expect("body parent exists");
+            assert!(parent_index < body_index, "parents precede children");
+            orbit.period_s(system.bodies[parent_index].mass_kg, body.mass_kg)
+        } else {
+            let frame_id = body.parent_frame.expect("body has an orbital frame");
+            let frame = system
+                .frames
+                .iter()
+                .find(|frame| frame.id == frame_id)
+                .expect("orbital frame parent exists");
+            orbit.period_with_total_mass_s(frame.mass_kg)
+        };
         assert!(period_s.is_finite() && period_s > 0.0);
 
         let density_kg_m3 =
@@ -107,24 +144,24 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
 
         match body.id.path {
             BodyPath::Planet { index } => {
-                assert_eq!(body.parent, Some(star.id));
+                assert!(body.parent == Some(star.id) || body.parent_frame.is_some());
                 assert_eq!(body.id, BodyId::planet(system.id, index));
-                assert!(config.planet_eccentricity.contains(orbit.eccentricity));
+                assert!(settings.planet_eccentricity.contains(orbit.eccentricity));
                 assert!(
-                    config
+                    settings
                         .planet_inclination_rad
                         .contains(orbit.inclination_rad)
                 );
                 let radius_range = match body.kind {
-                    BodyKind::RockyPlanet => config.rocky_planet_radius_m,
-                    BodyKind::GasGiant => config.gas_giant_radius_m,
+                    BodyKind::RockyPlanet => settings.rocky_planet_radius_m,
+                    BodyKind::GasGiant => settings.gas_giant_radius_m,
                     _ => panic!("planet path has a non-planet kind"),
                 };
                 assert!(radius_range.contains(body.radius_m));
                 let density_range = if body.kind == BodyKind::RockyPlanet {
-                    config.rocky_planet_density_kg_m3
+                    settings.rocky_planet_density_kg_m3
                 } else {
-                    config.gas_giant_density_kg_m3
+                    settings.gas_giant_density_kg_m3
                 };
                 assert!(density_range.contains(density_kg_m3));
             }
@@ -144,10 +181,10 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                         index: planet_index
                     }
                 );
-                assert!(body.radius_m <= config.moon_radius_m.max);
-                assert!(body.radius_m >= config.moon_radius_m.min);
-                assert!(config.moon_density_kg_m3.contains(density_kg_m3));
-                assert!(config.moon_eccentricity.contains(orbit.eccentricity));
+                assert!(body.radius_m <= settings.moon_radius_m.max);
+                assert!(body.radius_m >= settings.moon_radius_m.min);
+                assert!(settings.moon_density_kg_m3.contains(density_kg_m3));
+                assert!(settings.moon_eccentricity.contains(orbit.eccentricity));
                 let planet_orbit = parent.orbit.unwrap();
                 assert_eq!(orbit.inclination_rad, planet_orbit.inclination_rad);
                 assert_eq!(
@@ -156,14 +193,18 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                 );
                 let hill_radius_m = planet_orbit.semi_major_axis_m
                     * (1.0 - planet_orbit.eccentricity)
-                    * (parent.mass_kg / (3.0 * star.mass_kg)).cbrt();
-                let inner_m = (2.5 * parent.radius_m).max(3.0 * config.moon_radius_m.max);
+                    * (parent.mass_kg / (3.0 * total_star_mass_kg)).cbrt();
+                let inner_m = (2.5 * parent.radius_m).max(3.0 * settings.moon_radius_m.max);
                 assert!(orbit.semi_major_axis_m * (1.0 - orbit.eccentricity) >= inner_m);
                 assert!(
                     orbit.semi_major_axis_m * (1.0 + orbit.eccentricity) <= 0.3 * hill_radius_m
                 );
             }
-            BodyPath::Star => panic!("system has one star"),
+            BodyPath::Star => assert_eq!(body.kind, BodyKind::Star),
+            BodyPath::StarCompanion { .. } => {
+                assert_eq!(body.kind, BodyKind::Star);
+                assert!(body.parent_frame.is_some());
+            }
         }
     }
 
@@ -198,96 +239,106 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
             .iter()
             .filter(|body| matches!(body.id.path, BodyPath::Planet { .. }))
             .all(|planet| planet.orbit.unwrap().semi_major_axis_m
-                >= config.planet_orbit_radius_m.min
-                && planet.orbit.unwrap().semi_major_axis_m <= config.planet_orbit_radius_m.max)
+                >= settings.planet_orbit_radius_m.min
+                && planet.orbit.unwrap().semi_major_axis_m <= settings.planet_orbit_radius_m.max)
     );
 }
 
 #[test]
 fn invalid_or_unbounded_configurations_are_rejected_without_sampling_loops() {
-    let empty_config = GenerationConfig {
-        planet_count: CountRange::new(0, 0),
-        moon_count: CountRange::new(0, 0),
-        ..GenerationConfig::default()
-    };
+    let empty_config = with_overrides(GenerationOverrides {
+        star_count: Some(CountRange::new(1, 1)),
+        planet_count: Some(CountRange::new(0, 0)),
+        moon_count: Some(CountRange::new(0, 0)),
+        ..Default::default()
+    });
     let system = generate_system(SystemId(9), 12, &empty_config).expect("empty system config");
     assert_eq!(system.bodies.len(), 1);
 
-    let moons_without_planets = GenerationConfig {
-        planet_count: CountRange::new(0, 0),
-        moon_count: CountRange::new(1, 1),
-        ..GenerationConfig::default()
-    };
+    let moons_without_planets = with_overrides(GenerationOverrides {
+        planet_count: Some(CountRange::new(0, 0)),
+        moon_count: Some(CountRange::new(1, 1)),
+        ..Default::default()
+    });
     assert_eq!(
         moons_without_planets.validate(),
         Err(GenerationConfigError::PlanetsRequiredForMoons)
     );
 
-    let too_many_planets = GenerationConfig {
-        planet_count: CountRange::new(0, MAX_PLANETS + 1),
-        ..GenerationConfig::default()
-    };
+    let too_many_planets = with_overrides(GenerationOverrides {
+        planet_count: Some(CountRange::new(0, MAX_PLANETS + 1)),
+        ..Default::default()
+    });
     assert!(matches!(
         too_many_planets.validate(),
         Err(GenerationConfigError::CountExceedsLimit { .. })
     ));
 
-    let nan_range = GenerationConfig {
-        planet_orbit_radius_m: ValueRange::new(
+    let nan_range = with_overrides(GenerationOverrides {
+        planet_orbit_radius_m: Some(ValueRange::new(
             f64::NAN,
-            GenerationConfig::default().planet_orbit_radius_m.max,
-        ),
-        ..GenerationConfig::default()
-    };
+            GenerationConfig::default()
+                .resolve()
+                .expect("default config")
+                .planet_orbit_radius_m
+                .max,
+        )),
+        ..Default::default()
+    });
     assert!(matches!(
         nan_range.validate(),
         Err(GenerationConfigError::InvalidValueRange { .. })
     ));
 
-    let invalid_probability = GenerationConfig {
-        gas_giant_probability: 1.01,
-        ..GenerationConfig::default()
-    };
+    let invalid_probability = with_overrides(GenerationOverrides {
+        gas_giant_probability: Some(1.01),
+        ..Default::default()
+    });
     assert!(matches!(
         invalid_probability.validate(),
         Err(GenerationConfigError::InvalidProbability { .. })
     ));
 
-    let parabolic_orbit = GenerationConfig {
-        planet_eccentricity: ValueRange::new(0.0, 1.0),
-        ..GenerationConfig::default()
-    };
+    let parabolic_orbit = with_overrides(GenerationOverrides {
+        planet_eccentricity: Some(ValueRange::new(0.0, 1.0)),
+        ..Default::default()
+    });
     assert!(matches!(
         parabolic_orbit.validate(),
         Err(GenerationConfigError::InvalidEccentricityRange { .. })
     ));
 
-    let invalid_inclination = GenerationConfig {
-        planet_inclination_rad: ValueRange::new(0.0, std::f64::consts::PI + 0.01),
-        ..GenerationConfig::default()
-    };
+    let invalid_inclination = with_overrides(GenerationOverrides {
+        planet_inclination_rad: Some(ValueRange::new(0.0, std::f64::consts::PI + 0.01)),
+        ..Default::default()
+    });
     assert_eq!(
         invalid_inclination.validate(),
         Err(GenerationConfigError::InvalidInclinationRange)
     );
 
-    let narrow_planet_orbit = GenerationConfig {
-        planet_orbit_radius_m: ValueRange::new(
-            GenerationConfig::default().planet_orbit_radius_m.min,
-            GenerationConfig::default().planet_orbit_radius_m.min * 1.01,
-        ),
-        ..GenerationConfig::default()
-    };
+    let minimum_planet_orbit = GenerationConfig::default()
+        .resolve()
+        .expect("default config")
+        .planet_orbit_radius_m
+        .min;
+    let narrow_planet_orbit = with_overrides(GenerationOverrides {
+        planet_orbit_radius_m: Some(ValueRange::new(
+            minimum_planet_orbit,
+            minimum_planet_orbit * 1.01,
+        )),
+        ..Default::default()
+    });
     assert_eq!(
         narrow_planet_orbit.validate(),
         Err(GenerationConfigError::PlanetOrbitsCannotMeetSpacing)
     );
 
-    let overflowed_planet_mass = GenerationConfig {
-        gas_giant_radius_m: ValueRange::new(1.0e120, 1.0e120),
-        gas_giant_probability: 1.0,
-        ..GenerationConfig::default()
-    };
+    let overflowed_planet_mass = with_overrides(GenerationOverrides {
+        gas_giant_radius_m: Some(ValueRange::new(1.0e120, 1.0e120)),
+        gas_giant_probability: Some(1.0),
+        ..Default::default()
+    });
     assert!(matches!(
         generate_system(SystemId(10), 42, &overflowed_planet_mass),
         Err(planetary_city_builder::universe::GenerationError::InvalidDerivedValue("planet mass"))

@@ -14,13 +14,13 @@ use bevy::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::universe::{BodyRecord, SandboxClock};
+use crate::universe::{BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock};
 
 use super::{
     DisplayScale,
     actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest},
     navigation::{NavigationMode, NavigationState},
-    scene::{PresentationState, SystemCamera},
+    scene::{PresentationState, RegenerationDiagnostics, SystemCamera},
 };
 
 const GAME_METHODS: [&str; 6] = [
@@ -98,7 +98,7 @@ fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpEr
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene and simulation state"
+                "result": "read-only scene, generation provenance, physical values, overrides, spin and orbit data"
             },
             "game.capture": {
                 "params": {
@@ -112,8 +112,32 @@ fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpEr
             "orbit_camera", "pan_camera", "zoom_camera", "focus_body",
             "return_to_overview", "clear_selection", "cycle_scale_mode",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
-            "set_ambient_light"
-        ]
+            "set_ambient_light", "set_body_mass", "set_body_radius",
+            "set_star_luminosity", "set_body_spin", "set_body_orbit",
+            "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system"
+        ],
+        "physical_units": {
+            "mass_kg": "kilograms",
+            "radius_m": "meters",
+            "luminosity_w": "watts",
+            "orbital_distances_m": "meters",
+            "angles_rad": "radians",
+            "spin.angular_speed_rad_s": "signed radians per second",
+            "spin.phase_at_epoch_rad": "radians at simulation time zero",
+            "spin.pole_system": "unit vector in the system reference frame"
+        },
+        "regenerate_system": {
+            "seed": "u64; deterministic with the same normalized config and generator version",
+            "config": "GenerationConfig with profile_weights and optional overrides"
+        },
+        "set_frame_pair_orbit": {
+            "frame_id": "orbital frame whose two direct members form a barycentric pair",
+            "orbit": "relative Kepler orbit of the pair; child barycentric orbits are derived from their masses"
+        },
+        "set_frame_orbit": {
+            "frame_id": "nested frame whose barycenter has a parent frame",
+            "orbit": "orbit of this frame's barycenter around its parent frame's barycenter; root frames have no such orbit"
+        }
     }))
 }
 
@@ -245,6 +269,8 @@ fn inspect_scene(
     let queue = world.resource::<ActionQueue>();
     let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
     let presentation = world.resource::<PresentationState>();
+    let metadata = world.resource::<GeneratedSystemMetadata>();
+    let regeneration = world.resource::<RegenerationDiagnostics>();
     let bodies: Vec<_> = presentation
         .bodies
         .iter()
@@ -254,9 +280,41 @@ fn inspect_scene(
             Some(json!({
                 "id": body.body_id,
                 "parent_id": record.parent,
+                "parent_frame_id": record.parent_frame,
                 "kind": record.kind.as_str(),
                 "display_position": presentation.display_positions.get(index).map(|position| [position.x, position.y, position.z]),
+                "physical_position_m": presentation.physical_positions_m.get(index).map(|position| position.to_array()),
                 "display_radius": presentation.display_radii.get(index),
+                "mass_kg": record.mass_kg,
+                "mass_is_override": record.mass_is_override,
+                "radius_m": record.radius_m,
+                "radius_is_override": record.radius_is_override,
+                "surface_gravity_m_s2": record.surface_gravity_m_s2(),
+                "luminosity_w": record.luminosity_w,
+                "luminosity_is_override": record.luminosity_is_override,
+                "spin": record.spin,
+                "spin_orientation_system_xyzw": record.spin.orientation_at_seconds(clock.elapsed_seconds()).map(|rotation| [rotation.x, rotation.y, rotation.z, rotation.w]),
+                "spin_is_override": record.spin_is_override,
+                "orbit": record.orbit,
+                "orbit_is_override": record.orbit_is_override,
+            }))
+        })
+        .collect();
+    let frames: Vec<_> = presentation
+        .frames
+        .iter()
+        .enumerate()
+        .filter_map(|(index, frame)| {
+            let record = world.get::<OrbitalFrameRecord>(frame.domain_entity)?;
+            Some(json!({
+                "id": record.id,
+                "parent_frame_id": record.parent_frame,
+                "mass_kg": record.mass_kg,
+                "relative_orbit": record.relative_orbit,
+                "relative_orbit_is_override": record.relative_orbit_is_override,
+                "orbit": record.orbit,
+                "orbit_is_override": record.orbit_is_override,
+                "physical_position_m": presentation.frame_physical_positions_m.get(index).map(|position| position.to_array()),
             }))
         })
         .collect();
@@ -298,6 +356,23 @@ fn inspect_scene(
             "brightness": ambient_light.brightness
         },
         "commands": {"pending": queue.pending_count()},
+        "system": {
+            "id": metadata.id,
+            "seed": metadata.seed,
+            "generator_version": metadata.generator_version,
+            "generation_config": metadata.config,
+            "effective_generation_config": metadata.resolved_config,
+        },
+        "regeneration_diagnostics": {
+            "generation_ms": regeneration.generation_ms,
+            "replacement_ms": regeneration.replacement_ms,
+            "previous_body_count": regeneration.previous_body_count,
+            "current_body_count": regeneration.current_body_count,
+            "previous_frame_count": regeneration.previous_frame_count,
+            "current_frame_count": regeneration.current_frame_count,
+            "reclaimed_material_count": regeneration.reclaimed_material_count
+        },
+        "orbital_frames": frames,
         "bodies": bodies
     }))
 }

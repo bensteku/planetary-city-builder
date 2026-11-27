@@ -19,7 +19,7 @@ Each request uses this shape:
 }
 ```
 
-The `params` and result payloads use schema version `1`. `game.describe` returns the current method and action names. `game.inspect` is read-only and returns camera/navigation state, the actual ECS camera position/quaternion/forward/up vectors, display scaling, simulation clock state, ambient light color and brightness, queued command count, and current body IDs with display-space positions and radii.
+The `params` and result payloads use schema version `2`. `game.describe` returns the current method and action names and physical units. `game.inspect` is read-only and returns camera/navigation state, the actual ECS camera transform, display scaling, simulation clock and ambient fill, generation provenance, normalized profile weights and effective generation ranges, orbital frames, physical and display-space body positions, editable values with source flags, analytic spin orientation, and recent regeneration timings/counts.
 
 ## Actions
 
@@ -27,7 +27,7 @@ Submit one action with `game.action`:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "request_id": "focus-earth-01",
   "action": {"type": "focus_body", "body_id": "system-1/planet-0"}
 }
@@ -47,12 +47,47 @@ Supported action types are:
 - `resume_time`
 - `set_simulation_time`: `elapsed_seconds` is a finite, nonnegative sandbox time in seconds; use this before pausing to reproduce an orbital phase.
 - `set_ambient_light`: `color_srgb` has three finite components in `0..=1`; `brightness` is finite in `0..=10000`.
+- `set_body_mass`: `body_id`, positive `mass_kg` up to `1e100`. Derived stellar radius/luminosity update unless authored; Kepler rates remain derived unless overridden.
+- `set_body_radius`: `body_id`, `radius_m` in `1e-20..=1e29`.
+- `set_star_luminosity`: `body_id`, positive `luminosity_w`; the renderer caps extreme light output while inspection preserves the authored physical value.
+- `set_body_spin`: `body_id`, `spin` with unit `pole_system` in system coordinates, signed `angular_speed_rad_s`, and `phase_at_epoch_rad`. Angular speed is signed radians per second; phase is radians at simulation time zero.
+- `set_body_orbit`: `body_id`, full `orbit` record in SI units and radians, including optional `mean_motion_override_rad_s`.
+- `set_frame_orbit`: `frame_id` as `{ "system": 1, "index": 1 }`, with the same orbit record. This sets a nested frame's barycenter path around its parent frame's barycenter; a root frame has no such path. Use `set_frame_pair_orbit` to edit a pair's relative separation and derive both component offsets together.
+- `set_frame_pair_orbit`: `frame_id` and an orbit record describing the relative Kepler orbit between that frame's two direct members. Their individual barycentric orbits are derived from their masses; this action edits the pair's separation and phase.
+- `regenerate_system`: `seed` and a full `GenerationConfig`; this replaces the current generated model, clears selection and resets the camera to overview. Sandbox time and scale mode are retained. Its command completes after replacement, and following scenario actions wait until the new system is installed.
+
+Generation settings are a `profile_weights` object (`solar_like`, `compact_rocky`, `giant_rich`, `multiple_star`) plus optional values in `overrides`. A profile is a probabilistic tendency; weights blend distributions before sampling. Override fields omitted or set to `null` use the profile blend. The current override field names are `star_count`, `planet_count`, `moon_count`, `star_mass_kg`, `star_radius_multiplier`, `star_luminosity_multiplier`, `planet_orbit_radius_m`, `planet_eccentricity`, `planet_inclination_rad`, `rocky_planet_radius_m`, `rocky_planet_density_kg_m3`, `gas_giant_radius_m`, `gas_giant_density_kg_m3`, `moon_radius_m`, `moon_density_kg_m3`, `moon_eccentricity`, `binary_separation_m`, `outer_companion_separation_m`, `star_spin_period_s`, `rocky_planet_spin_period_s`, `gas_giant_spin_period_s`, `body_spin_tilt_rad`, `gas_giant_probability`, and `icy_moon_probability`. Star radius and luminosity multipliers scale their mass-derived stellar-sequence values. Ranges use `{ "min": number, "max": number }`; counts use `{ "min": integer, "max": integer }`.
+
+For example, regenerate a deterministic hierarchical triple with a blended profile and explicit planetary count range:
+
+```json
+{
+  "schema_version": 2,
+  "request_id": "triple-42",
+  "action": {
+    "type": "regenerate_system",
+    "seed": 42,
+    "config": {
+      "profile_weights": {
+        "solar_like": 0.5,
+        "compact_rocky": 0.1,
+        "giant_rich": 0.1,
+        "multiple_star": 0.3
+      },
+      "overrides": {
+        "star_count": { "min": 3, "max": 3 },
+        "planet_count": { "min": 4, "max": 6 }
+      }
+    }
+  }
+}
+```
 
 For example, set a subdued cool fill without changing the solar light:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "request_id": "set-night-fill-01",
   "action": {
     "type": "set_ambient_light",
@@ -67,13 +102,13 @@ The action is validated, queued, then applied by the same executor used by mouse
 Focusing a moon frames the moon and its parent together, using the current orbital position and camera viewport. The moon remains the camera anchor while it moves.
 
 ```json
-{"schema_version": 1, "request_id": "focus-earth-01"}
+{"schema_version": 2, "request_id": "focus-earth-01"}
 ```
 
 For scenario polling, `request_ids` accepts up to 128 IDs and returns a result for each:
 
 ```json
-{"schema_version": 1, "request_ids": ["nav-smoke/step-0", "nav-smoke/step-1"]}
+{"schema_version": 2, "request_ids": ["nav-smoke/step-0", "nav-smoke/step-1"]}
 ```
 
 The queue and status history are bounded. A full queue or recently reused request ID is rejected. IDs can be reused after their result ages out of the retained history.
@@ -96,7 +131,7 @@ The runner assigns a unique scenario ID and waits for every action result. Befor
 Request a primary-window capture with `game.capture`:
 
 ```json
-{"schema_version": 1, "file_name": "system-overview.png"}
+{"schema_version": 2, "file_name": "system-overview.png"}
 ```
 
 The file name is restricted to a flat `.png` name and saved under `captures/`. The response means capture was scheduled; the PNG appears after Bevy completes the next render capture.
@@ -111,7 +146,7 @@ $request = @{
     id = 1
     method = 'game.action'
     params = @{
-        schema_version = 1
+        schema_version = 2
         request_id = 'freeze-scene-01'
         action = @{ type = 'pause_time' }
     }
@@ -123,4 +158,4 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:15702/' -Method Post `
 
 ## Limits
 
-This first schema covers the implemented system-view navigation, scale selection and sandbox-clock pause/resume controls. It deliberately does not offer arbitrary component access. As game domains gain player actions, they should add typed actions and read-only inspect data through this same surface. The renderer and window are still required for screenshots; simulation and action logic remain usable without a GUI.
+The schema exposes the M1.4 physical-model edits and seeded regeneration as typed actions while continuing to reject arbitrary component access. Edits, regeneration, mouse/keyboard input and scenarios pass through the same validation and action queue. The renderer and window are still required for screenshots; the generator, model evaluator and configuration validation remain usable headlessly.

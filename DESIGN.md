@@ -174,11 +174,13 @@ The first milestone implements only the relevant subset of astronomy and simple 
 
 ### 5.3 Orbits and time
 
-Use generation-time established orbits with cheap runtime position evaluation. A fixed Keplerian ellipse with analytical/semi-analytical phase evaluation is a strong initial candidate. Circular orbits are acceptable in the earliest rendering spike. For generated scenarios, aim for plausible ordering, sizes, periods and non-intersecting orbital envelopes within defined assumptions, not a proof of long-term gravitational stability.
+Use generation-time established orbits with cheap runtime position evaluation. Runtime orbital motion is a hierarchy of fixed Keplerian ellipses with analytical/semi-analytical phase evaluation; do not integrate gravitational interactions per frame. For generated scenarios, realistic profiles should favor plausible ordering, sizes, periods and non-intersecting orbital envelopes, but these are profile tendencies rather than universal hard limits. Generation may use more involved calculations to derive the runtime parameters.
 
 No runtime N-body integration, continuous gravitational field simulation or general rigid-body physics is required. One-time generation may use more involved orbital fitting or simulation, even N-body methods, when that produces stable parameters that are cheap to evaluate at runtime. Physical radius, mass, gravity and distances should be distinct from exaggerated display scale or camera coordinates. Use an explicit game/sandbox time and configurable presentation time scale, not real wall-clock time as a source of world truth.
 
-Multiple stars and moons belong in the intended parameter model. Begin with a single primary star and at least one moon if necessary; extend to a deliberately simplified binary or multi-star configuration only after single-star generation works. Barycentric mechanics and astrophysical stability of multi-star systems are not required for the prototype, and unsupported configurations must be rejected or clearly labeled rather than claimed realistic.
+The physical model must represent multiple stars and moons, including hierarchical systems such as a close binary with a more distant third star orbiting their shared barycenter. Use explicit orbital-frame/barycenter nodes where needed so analytic orbits compose through the hierarchy; these nodes need not be visible celestial bodies, but their mass and coordinate semantics must be explicit. The model is not a runtime N-body simulation and does not claim long-term stability. Every celestial body also has a spin pole, signed angular speed and phase at the simulation epoch. Define the pole in the system reference frame, phase about the body's local spin axis in radians at the declared epoch, and signed angular speed in radians per second. Evaluate orientation analytically from those values and sandbox time, including tilted and retrograde rotation.
+
+Keep physical values separate from profile preferences and display transforms. Realistic generation profiles should draw correlated stellar and orbital parameters from reference distributions (for example, stellar sequences and Solar-System-informed orbital ranges). A profile is a prior, not a locked system class: profiles may be blended, and explicit settings or ordinary random variation may yield unusual or unrealistic but representable systems. Structural validity and numerical safety are hard requirements; astrophysical plausibility is not. Generation may perform expensive calculations once to produce simple runtime parameters.
 
 ### 5.4 Determinism and evolution
 
@@ -354,7 +356,7 @@ The following ordering is agreed. These are visible capability gates, not time e
 
 | Milestone | Deliverable | Completion gate |
 |---|---|---|
-| **M1 — Stellar system sandbox** | Seeded, configurable system generation; simple rocky bodies and gas giants, moons, convincing orbits and planet close-ups | User can regenerate, inspect and navigate a visually credible system; same seed/settings reproduce the same model |
+| **M1 — Stellar system sandbox** | Seeded, configurable single- and multi-star systems; editable physical/orbital properties and spin; simple rocky bodies and gas giants, moons, convincing orbits and planet close-ups | User can regenerate, inspect, edit and navigate a visually credible system; same seed/settings reproduce the same model |
 | **M2 — Interstellar navigation** | Multiple seeded systems, galaxy/interstellar view and smooth system transitions | Select systems and navigate between them; stable identities and repeatable layouts; no visible dependence on unrelated generation order |
 | **M3 — Barren planetary surface** | Descent onto arbitrary solid-body locations, deterministic multiscale terrain, streaming, stable surface addressing; initial promoted-region editing spike | Surface agrees with orbital geography; leave and revisit without changes; terrain edits persist; bounded memory during traversal |
 | **M4 — Atmospheric planets** | Physics-guided atmospheric parameters and convincing orbital rendering | Distinct, plausible atmospheric appearances; no full real-time atmospheric simulation required |
@@ -370,14 +372,15 @@ M3 may be split into smaller landing, streaming and persistence experiments. M7 
 
 ### 11.1 Player-facing result
 
-Launch a desktop application into a visually pleasing stellar-system view. See a star, several distinct planets and at least one moon, recognizable orbits, and a dark space background. Inspect the system, select a celestial body and transition to an orbital close-up inspired by Mass Effect. Return to system view. Configure and regenerate systems with an explicit seed and generation parameters. The scene should run smoothly and remain responsive through repeated regeneration and camera transitions.
+Launch a desktop application into a visually pleasing stellar-system view. See a star, several distinct planets and at least one moon, recognizable orbits, and a dark space background. Inspect the system, select a celestial body and transition to an orbital close-up inspired by Mass Effect. Return to system view. Configure, inspect and edit generated physical properties through the developer sandbox; regenerate systems with an explicit seed and generation parameters. The scene should run smoothly and remain responsive through repeated regeneration and camera transitions.
 
 The demo is a developer sandbox, not the final game UI. Use simple original procedural visuals and modest controls. The aesthetic should already communicate convincing planetary scale, material differences, lighting and spatial relationships; scientific accuracy beyond the agreed approximation is not required.
 
 ### 11.2 In scope
 
-- Seeded star/system/body generation and validation; initial configuration for body counts, radii ranges, orbit ranges, moon settings and material/body-type weighting. Introduce multi-star settings as a later M1 substep if feasible, with documented limitations.
-- Stable celestial IDs and parent-relative orbit definitions; deterministic runtime phase evaluation.
+- Seeded generation of single-star, multi-star and multi-moon systems, including hierarchical orbital frames for dependent stars; stable IDs and deterministic analytic orbital evaluation.
+- Editable, inspectable physical values for stars, planets and moons, including mass, radius, stellar luminosity, orbital elements, spin pole, signed rotation rate and rotation phase. Realistic profiles and blends guide generation but do not prohibit unusual representable values.
+- Generation settings for profile weights/blends and supported parameter ranges, plus explicit overrides; seeded reproducibility and validation of structural/numerical invariants.
 - Procedural rocky surface coloration/craters or texture cues, and gas-giant banding; consistent material response and directional stellar illumination.
 - System navigation, body selection, focus/close-up, zoom-out/back transition; readable orbit lines, optional labels and inspection metadata.
 - Regeneration controls (at minimum a seed field and regenerate action; other controls may start as config-file or debug UI settings).
@@ -385,7 +388,7 @@ The demo is a developer sandbox, not the final game UI. Use simple original proc
 
 ### 11.3 Out of scope
 
-No galaxy map (M2), no landing or spherical terrain streaming (M3), no realistic atmosphere or habitable terrain (M4–M6), no city simulation, trade, economy, roads, terraforming, spacecraft control, advanced orbital transfers, multiplayer or general-purpose physics. A sphere with a procedural surface material is sufficient for M1; do not pretend it establishes the terrain solution for M3. No mandatory custom render graph, GPU compute pipeline, engine fork or asset marketplace dependency.
+No galaxy map (M2), no landing or spherical terrain streaming (M3), no realistic atmosphere or habitable terrain (M4–M6), no target share of habitable worlds or habitability classification in M1, no city simulation, trade, economy, roads, terraforming, spacecraft control, advanced orbital transfers, multiplayer, runtime N-body simulation or general-purpose physics. A sphere with a procedural surface material is sufficient for M1; do not pretend it establishes the terrain solution for M3. No mandatory custom render graph, GPU compute pipeline, engine fork or asset marketplace dependency.
 
 ## 12. M1: Broad implementation sequence for Codex
 
@@ -408,7 +411,7 @@ The steps below are intentionally small and independently reviewable. Codex shou
 
 - Choose stable identifiers, generation configuration, body types, physical parameters, parent relations and a seed-derivation strategy. Store physical units explicitly (SI or a clearly documented canonical unit system).
 - Implement small deterministic generation routines as testable functions; integrate generated body records into ECS. Start with one primary star and planets, then include moons. Derive random streams independently for each body or generation stage. No need for a galaxy-wide registry implementation yet.
-- Generate plausible orbital ranges, bounded nonzero eccentricities and sensible radius/mass/period bounds; validate invalid or impossible inputs and avoid infinite rejection loops. Keep neighboring periapsis/apoapsis envelopes separated under the chosen spacing rule. Use simple bounded algorithms. Allow known test fixtures and explicit seed input.
+- For the initial realistic profile, generate plausible orbital ranges, bounded nonzero eccentricities and sensible radius/mass/period bounds. Treat spacing rules as generation policy, not universal validity rules; validate malformed or runtime-unsafe input and avoid infinite rejection loops. Use simple bounded algorithms. Allow known test fixtures and explicit seed input.
 - Add a headless generation entry point or tests that require no window/GPU. Produce a readable system summary for diagnosis; this need not be a full save format.
 
 **Acceptance:** Same seed/config/version yields the same ordered canonical body data and IDs across repeated runs in the supported build; a different seed changes the result; bodies respect declared bounds and parent relationships. Test zero/edge/extreme settings where supported. Present generation output for owner review.
@@ -418,7 +421,7 @@ The steps below are intentionally small and independently reviewable. Codex shou
 **Objective:** Turn the authoritative model into a legible stellar-system scene.
 
 - Define sandbox time and an analytic Keplerian ellipse evaluator. Solve orbital phase from mean anomaly and evaluate positions analytically; do not integrate trajectories incrementally per frame or add N-body forces. Test units, periapsis/apoapsis, phase, period, parent-relative moon positions and repeatability.
-- Establish a documented mapping from physical parameters to display positions/radii. True stellar distances and visible body sizes are difficult to combine; an exaggerated strategic view is acceptable. Keep the model values unchanged. Orbit paths and rendered body positions must agree in display space.
+- Establish a documented mapping from physical parameters to display positions/radii. True stellar distances and visible body sizes are difficult to combine; an exaggerated strategic view is acceptable. In the fully zoomed-out adaptive view, compress orbital radii sublinearly while preserving more visible separation between inner and distant planets than a strongly logarithmic map. Keep model values unchanged. Orbit paths and rendered body positions must agree in display space.
 - Spawn Bevy render proxies with reusable sphere geometry and materials, star representation, orbit lines and optional labels. Keep proxy lifetimes separate from domain IDs. Distinguish actual physical data in inspection text from presentation exaggerations.
 - Use camera-relative or domain-local coordinates as needed; do not build a universal precision framework in this step. Avoid unbounded far/near clipping ranges; investigate depth artifacts if they occur.
 
@@ -435,27 +438,30 @@ The steps below are intentionally small and independently reviewable. Codex shou
 
 **Acceptance:** Select at least a rocky planet, gas giant and moon, obtain a readable orbital close-up, then return to overview. Repeated and interrupted transitions work without persistent jitter or target loss. A scripted scenario can reproduce the same navigation sequence through the shared command implementation and produce inspectable state plus a rendered capture. Review the feel and framing with the owner; don't assume a numerical test settles visual quality.
 
-### M1.4 — Procedural planet appearance
+### M1.4 — Editable physical system model and generation sandbox
 
-**Objective:** Make bodies look credible and individually recognizable without surface geometry or advanced atmosphere.
+**Objective:** Make generated systems richly configurable, inspectable and reproducible, and expose typed editing of their physical parameters before procedural appearance depends on those parameters.
 
-- Experiment with a reusable sphere mesh and seeded procedural surface data/shaders. A rocky-body palette can use multi-scale noise and simple cratering cues; gas giants can use latitude-oriented bands and noise distortions. Start with the simplest convincing method.
-- Evaluate whether texture baking, shader evaluation, or a mixture offers the best visual/cost trade-off. Avoid seams and obvious texture repetition; use body-local coordinates or a suitable mapping. Keep seed-derived visual parameters stable across close-up and overview.
-- Use plausible lighting, terminator and color variation. The star may need a deliberately nonphysical emissive presentation for usability. Shared sphere geometry and assets are preferred over per-body geometry unless justified.
+- Extend the authoritative model to support multiple stars and moons, including hierarchical systems such as a close binary with a more distant third star. Each two-child orbital frame stores their relative Keplerian orbit and derives the children’s offsets around its barycenter from their masses; frames can nest, with an inner pair’s total mass used at the outer level. Moons and ordinary planets may orbit a body or a barycenter frame. These frames are structural nodes and need not render as bodies. Compose parent-relative analytic Keplerian motion through the hierarchy. This is a generated orbital model, not runtime N-body physics.
+- Define the initial editable physical parameter set: body mass and radius; for stars, luminosity; for every celestial body, spin-pole orientation, signed angular speed and phase at the simulation epoch; and for each orbit, semimajor axis, eccentricity, orientation, mean anomaly at epoch and mean motion (with period derived from it). Use explicit system-reference-frame conventions; document orbital units (SI for distances/masses and radians for angles), spin phase in radians and angular speed in radians per second, and distinguish authored values from derived values. Realistic profiles may derive mean motion from masses and semimajor axis; an explicit override can retain an intentionally nonphysical rate. When a source value changes, recompute dependent values unless the user has explicitly overridden them. Runtime evaluates positions and orientations analytically from simulation time.
+- Add generation profiles as probabilistic tendencies built from parameter distributions and correlations. Include Solar-System-informed orbital ranges and stellar-sequence-informed mass/radius/luminosity combinations as realistic defaults. Blend profiles by combining their parameter distributions (interpolating numeric distribution parameters and categorical weights before sampling); do not average completed systems after generation. Random variation and explicit overrides may produce deliberately unusual systems. Do not encode profiles as mutually exclusive system classes or hard astrophysical boundaries.
+- Expose profile weights/blends, generation ranges and per-property overrides through the developer sandbox. Support typed edits to generated values through the existing shared action/command path used by ordinary controls, offline scenarios and live development commands. Scripts must not mutate ECS/domain state through a separate bypass. A polished end-user editor is not required.
+- Separate hard validation from plausibility guidance. Reject non-finite or structurally invalid data and values the runtime cannot represent safely (for example, invalid IDs/references, non-positive masses/radii or unsupported orbit parameters); report profile plausibility separately. Do not silently clamp a valid but unrealistic override merely because it violates a realistic profile. Keep generation bounded and deterministic, recording seed, normalized settings/profile weights, generator version and effective overrides in inspection output.
+- Handle regeneration and edits without stale references or unbounded resource growth. Define selection/camera behavior when regeneration removes or changes the selected body. Collect regeneration latency and resource diagnostics here; defer renderer-specific performance profiling until M1.5 appearance is integrated.
+
+**Acceptance:** Repeated generation with the same seed, normalized settings and generator version yields the same canonical body/orbit/spin data. Reference scenarios exercise a multi-moon system and a hierarchical multi-star system. Profile blends and explicit overrides can create outlier values without being silently rewritten; malformed or unsafe structure is rejected with useful diagnostics. Inspection exposes authored values, units, profile inputs and effective values. Scripted edits to luminosity, orbit and rotation use the same typed action path and are reflected in queried state; spin handles tilted axes, phase and retrograde rates consistently at fixed simulation times. No habitability quota or classification is introduced. Repeated regeneration remains bounded and leaves no stale domain references.
+
+### M1.5 — Procedural planet appearance
+
+**Objective:** Make bodies look credible and individually recognizable without surface geometry or advanced atmosphere, using the physical rotation model established in M1.4.
+
+- Experiment with a reusable sphere mesh and seeded procedural surface data/shaders. A rocky-body palette can use multi-scale noise and simple cratering cues; gas giants can use latitude-oriented bands and noise distortions. Align body-local features and equatorial bands to the body's spin pole and rotation frame. Start with the simplest convincing method.
+- Evaluate whether texture baking, shader evaluation, or a mixture offers the best visual/cost trade-off. Avoid seams and obvious texture repetition; use body-local coordinates or a suitable mapping. Keep seed-derived visual parameters stable across close-up and overview, and make visible rotation agree with analytic spin over sandbox time.
+- Use plausible lighting, terminator and color variation, with stellar luminosity available to the lighting model. The star may need a deliberately nonphysical emissive presentation for usability. Shared sphere geometry and assets are preferred over per-body geometry unless justified.
 - Keep M3 geography expectations explicit: an M1 visual shader is not an authoritative global heightfield. Future terrain generation may replace it. Do not implement hydrology, erosion, volumetric clouds or atmospheric scattering now.
+- Measure shader/texture costs and overall release-mode CPU/GPU frame time where available; record hardware, graphics settings, seeds and scenarios. Check regeneration/resource behavior with appearance assets present. Do not claim graphical performance from headless tests.
 
-**Acceptance:** Several deliberately chosen reference seeds show visibly distinct rocky and gas-giant bodies, with consistent reappearance on selection/regeneration. The owner reviews screenshots or a local run for visual quality. Record shader and texture costs, shortcomings and promising alternatives.
-
-### M1.5 — Parameter sandbox, robustness and performance pass
-
-**Objective:** Bring the pieces together into the first reusable prototype.
-
-- Expose seed, supported body counts, size/range/material parameters, moon controls and generation options through a lightweight sandbox interface or configuration. Use validation and bounded maxima; do not make a full user-facing planet editor.
-- Support repeated regeneration without leaking entities, materials, meshes, tasks or GPU resources. Define whether the camera resets, retains selection by stable ID or returns to overview; handle removal of selected bodies safely.
-- Add a default attractive seed and a few stress/edge seeds. If multi-star generation is added, constrain it to supported configurations and document assumptions; otherwise clearly mark it deferred and keep data model extension possible.
-- Measure release build CPU/GPU frame time where available, memory footprint and regeneration latency; test sustained navigation and repeated regeneration. Record hardware, graphics settings, seed and scenario. Inspect resource counts before/after cycles. Do not claim graphical performance from headless tests.
-
-**Acceptance:** The M1 minimum demo in §11 is runnable, documented and reproducible; all automated correctness tests pass; visual acceptance is obtained from the owner or explicitly remains pending; any frame-time spikes or resource growth are documented with reproduction steps. No unjustified persistent resource growth across repeated regenerations; no unbounded queues. Provide a concise backlog and recommendation for M2, not M2 implementation.
+**Acceptance:** Several deliberately chosen reference seeds show visibly distinct rocky and gas-giant bodies, with consistent reappearance on selection/regeneration. Chosen scenarios show body-local appearance aligned to different spin poles and visible rotation consistent with simulation time. The owner reviews screenshots or a local run for visual quality. Record shader, texture and frame costs, shortcomings and promising alternatives. The M1 demo is documented and reproducible; automated correctness checks pass, and any frame-time spikes or resource growth have reproduction steps. Provide a concise backlog and recommendation for M2, not M2 implementation.
 
 ### Suggested first session
 
@@ -467,6 +473,8 @@ The initial Codex task should be M1.0 only. After confirming the engine/toolchai
 |---|---|---|
 | Bevy API churn and ecosystem maturity | Version mismatches and upgrades can derail AI-generated code; some advanced rendering functionality may require custom work | Pin at M1.0; evaluate upgrades separately |
 | Display versus physical scale | Usable system views cannot blindly use real sizes and orbital distances | M1.2–M1.3 |
+| Hierarchical orbit and edit semantics | Barycenter frames, dependent stars and authored versus mass-derived periods must compose predictably when parameters change | M1.4 |
+| Spin coordinate conventions | Pole, phase, signed rate and body-local appearance must agree across simulation and rendering | M1.4 before M1.5 appearance |
 | Cross-scale numerical precision | Jitter, depth artifacts and incompatible locations | M1 camera spike; stable geographic contract M3 |
 | Deterministic global/local terrain | Visual continuity, reproducibility, saves and edit compatibility | M3, before constructing cities |
 | Promotion and boundary smoothing | Edge discontinuities, expansion and deformation under existing buildings | M3 prototype; before M7 construction |
