@@ -299,6 +299,7 @@ fn inspect_scene(
                     "base_color_srgb": body.appearance.base_color_srgb,
                     "accent_color_srgb": body.appearance.accent_color_srgb,
                     "storm_color_srgb": body.appearance.storm_color_srgb,
+                    "storm_colors_srgb": body.appearance.storm_colors_srgb,
                     "irradiation_factor": body.appearance.irradiation_factor,
                     "band_strength": body.appearance.band_strength,
                     "band_count": body.appearance.band_count,

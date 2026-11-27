@@ -24,7 +24,7 @@ struct SolarMappedLighting {
     noise_offset: vec4<f32>,
     illumination: vec4<f32>,
     accent_color: vec4<f32>,
-    storm_color: vec4<f32>,
+    storm_colors: array<vec4<f32>, 8>,
     relief: vec4<f32>,
     gas: vec4<f32>,
     features: array<vec4<f32>, 32>,
@@ -254,56 +254,42 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
     var color = base_color.rgb;
 
     if surface_kind > 1.5 && surface_kind < 2.5 {
-        // Spin is local +Z. Keep the large-scale pattern zonal; anisotropic noise adds
-        // fine longitude-wise breakup without bending whole belts into broad zigzags.
+        // Spin is local +Z. Longitude/latitude noise has low frequency along the
+        // east-west flow and high frequency across it, so cloud filaments follow rotation.
         let turbulence = solar_mapped_lighting.gas.y;
         let band_contrast = solar_mapped_lighting.surface.y;
         let band_activity = 1.0 - smoothstep(0.82, 0.985, abs(local_direction.z));
+        let latitude = asin(clamp(local_direction.z, -1.0, 1.0));
+        let horizontal_length = max(length(local_direction.xy), 0.001);
+        let longitude_direction = local_direction.xy / horizontal_length;
         let cloud_noise = value_noise(vec3<f32>(
-            local_direction.x * 32.0,
-            local_direction.y * 32.0,
-            local_direction.z * 7.0
+            longitude_direction.x * 1.5,
+            longitude_direction.y * 1.5,
+            latitude * 11.0
         ) + offset);
         let detail_noise = value_noise(vec3<f32>(
-            local_direction.x * 88.0,
-            local_direction.y * 88.0,
-            local_direction.z * 15.0
+            longitude_direction.x * 5.0,
+            longitude_direction.y * 5.0,
+            latitude * 42.0
         ) + offset * 1.73);
-        let latitude = asin(clamp(local_direction.z, -1.0, 1.0));
-        let band_phase = latitude * solar_mapped_lighting.gas.x + 1.5707963
-            + (cloud_noise - 0.5) * turbulence * 0.46
-            + (detail_noise - 0.5) * turbulence * 0.24;
-        let band_wave = sin(band_phase);
-        let band_mask = smoothstep(
-            -0.32,
-            0.32,
-            band_wave + (detail_noise - 0.5) * turbulence * 0.34
-        );
-        let belt_color = color * (1.0 - band_contrast * 0.92);
-        let cloud_color = mix(
-            color,
-            accent,
-            0.42 + band_contrast * 0.62 + (cloud_noise - 0.5) * 0.10
-        );
-        let cloud_cells = smoothstep(0.54, 0.79, detail_noise + cloud_noise * 0.18);
-        let broken_belts = mix(belt_color, cloud_color, band_mask);
-        let mottling = 1.0 + ((cloud_noise - 0.5) * 0.25 + (detail_noise - 0.5) * 0.40)
-            * turbulence;
-        let edge_activity = 1.0 - smoothstep(0.10, 0.62, abs(band_wave));
-        let eddy_mix = clamp(
-            0.5 + (detail_noise - 0.5) * 1.45 + (cloud_noise - 0.5) * 0.32,
-            0.0,
-            1.0
-        );
-        let turbulent_edges = mix(belt_color, cloud_color, eddy_mix);
-        let turbulent_belts = mix(
-            broken_belts * mottling,
-            mix(turbulent_edges, accent, cloud_cells * 0.24),
-            max(edge_activity * turbulence * 0.48, cloud_cells * turbulence * 0.38)
-        );
-        let polar_clouds = mix(color, accent, 0.16);
-        color = mix(polar_clouds, turbulent_belts, band_activity);
+        let filament_noise = value_noise(vec3<f32>(
+            longitude_direction.x * 14.0,
+            longitude_direction.y * 14.0,
+            latitude * 108.0
+        ) + offset * 2.31);
+        let micro_noise = value_noise(vec3<f32>(
+            longitude_direction.x * 32.0,
+            longitude_direction.y * 32.0,
+            latitude * 245.0
+        ) + offset * 2.79);
 
+        // Vortices perturb band phase and cloud detail before coloring. They are
+        // embedded in the zonal flow rather than painted as separate oval decals.
+        var storm_phase_warp = 0.0;
+        var storm_activity = 0.0;
+        var storm_flow = 0.0;
+        var storm_color_sum = vec3<f32>(0.0);
+        var storm_color_weight = 0.0;
         for (var storm_index = 0u; storm_index < 8u; storm_index = storm_index + 1u) {
             if f32(storm_index) < solar_mapped_lighting.noise_offset.w {
                 let storm = solar_mapped_lighting.features[storm_index];
@@ -320,26 +306,88 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                     tangent_x / (storm.w * 1.45),
                     tangent_y / (storm.w * 0.72)
                 ));
-                if vortex_radius < 1.45 {
-                    let storm_falloff = 1.0 - smoothstep(0.62, 1.45, vortex_radius);
+                if vortex_radius < 1.8 {
+                    let influence = 1.0 - smoothstep(0.30, 1.8, vortex_radius);
                     let vortex_angle = atan2(tangent_y, tangent_x);
-                    let spiral_wave = 0.5 + 0.5 * sin(
-                        vortex_angle * 2.0 + vortex_radius * 6.0 + (cloud_noise - 0.5) * 1.8
-                    );
                     let dominant_storm = select(0.48, 1.0, storm_index == 0u);
-                    let storm_amount = storm_falloff
-                        * solar_mapped_lighting.gas.w
-                        * dominant_storm
-                        * (0.50 + spiral_wave * 0.30)
-                        * max(band_activity, 0.35);
-                    let vortex_cloud = mix(
-                        solar_mapped_lighting.storm_color.rgb,
-                        accent,
-                        spiral_wave * 0.24
+                    let flow_phase = vortex_angle * 2.0 - vortex_radius * 5.0
+                        + (cloud_noise - 0.5) * 1.6
+                        + (filament_noise - 0.5) * 0.8
+                        + (micro_noise - 0.5) * 0.24;
+                    let flow_wave = sin(flow_phase);
+                    storm_phase_warp = storm_phase_warp
+                        + influence * dominant_storm * flow_wave * 0.78;
+                    storm_activity = max(storm_activity, influence * dominant_storm);
+                    storm_flow = max(
+                        storm_flow,
+                        influence * dominant_storm * (0.5 + 0.5 * sin(flow_phase * 1.7 + detail_noise))
                     );
-                    color = mix(color, vortex_cloud, storm_amount);
+                    let color_flow = 0.40 + 0.60 * smoothstep(-0.45, 0.85, flow_wave);
+                    let color_weight = influence * dominant_storm * color_flow;
+                    storm_color_sum = storm_color_sum
+                        + solar_mapped_lighting.storm_colors[storm_index].rgb * color_weight;
+                    storm_color_weight = storm_color_weight + color_weight;
                 }
             }
+        }
+
+        let band_phase = latitude * solar_mapped_lighting.gas.x + 1.5707963
+            + (cloud_noise - 0.5) * turbulence * 0.42
+            + (detail_noise - 0.5) * turbulence * 0.20
+            + (filament_noise - 0.5) * turbulence * 0.10
+            + (micro_noise - 0.5) * turbulence * 0.045
+            + clamp(storm_phase_warp * solar_mapped_lighting.gas.w, -1.2, 1.2);
+        let band_wave = sin(band_phase);
+        let band_mask = smoothstep(
+            -0.32,
+            0.32,
+            band_wave
+                + (detail_noise - 0.5) * turbulence * 0.30
+                + (filament_noise - 0.5) * turbulence * 0.34
+                + (micro_noise - 0.5) * turbulence * 0.12
+        );
+        let belt_color = color * (1.0 - band_contrast * 0.92);
+        let cloud_color = mix(
+            color,
+            accent,
+            0.42 + band_contrast * 0.62 + (cloud_noise - 0.5) * 0.10
+        );
+        let cloud_cells = smoothstep(
+            0.50,
+            0.78,
+            filament_noise + detail_noise * 0.16 + cloud_noise * 0.08
+                + micro_noise * 0.06 + storm_flow * 0.12
+        );
+        let broken_belts = mix(belt_color, cloud_color, band_mask);
+        let mottling = 1.0
+            + ((cloud_noise - 0.5) * 0.20
+                + (detail_noise - 0.5) * 0.32
+                + (filament_noise - 0.5) * 0.30
+                + (micro_noise - 0.5) * 0.14) * turbulence
+            + storm_activity * (storm_flow - 0.5) * turbulence * 0.12;
+        let edge_activity = 1.0 - smoothstep(0.10, 0.62, abs(band_wave));
+        let eddy_mix = clamp(
+            0.5 + (detail_noise - 0.5) * 1.0 + (filament_noise - 0.5) * 0.85
+                + (cloud_noise - 0.5) * 0.25,
+            0.0,
+            1.0
+        );
+        let turbulent_edges = mix(belt_color, cloud_color, eddy_mix);
+        let turbulent_belts = mix(
+            broken_belts * mottling,
+            mix(turbulent_edges, accent, cloud_cells * 0.24),
+            max(edge_activity * turbulence * 0.48, cloud_cells * turbulence * 0.38)
+        );
+        let polar_clouds = mix(color, accent, 0.16);
+        color = mix(polar_clouds, turbulent_belts, band_activity);
+        if storm_color_weight > 0.0001 {
+            let storm_tint = storm_color_sum / storm_color_weight;
+            let storm_tint_amount = min(
+                storm_color_weight * (0.60 + 0.40 * storm_flow)
+                    * turbulence * 0.52 * band_activity,
+                0.40
+            );
+            color = mix(color, mix(accent, storm_tint, 0.82), storm_tint_amount);
         }
     } else {
         let broad_noise = value_noise(local_direction * 3.2 + offset);

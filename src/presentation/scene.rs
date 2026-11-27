@@ -32,7 +32,7 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 3;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 5;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
 
@@ -169,6 +169,7 @@ pub(super) struct SurfaceAppearance {
     pub(super) base_color_srgb: [f32; 3],
     pub(super) accent_color_srgb: [f32; 3],
     pub(super) storm_color_srgb: [f32; 3],
+    pub(super) storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
     shader_kind: f32,
     pub(super) band_strength: f32,
     pub(super) crater_strength: f32,
@@ -2097,7 +2098,7 @@ struct SolarMappedUniform {
     noise_offset: Vec4,
     illumination: Vec4,
     accent_color: Vec4,
-    storm_color: Vec4,
+    storm_colors: [Vec4; MAX_GAS_GIANT_STORMS],
     relief: Vec4,
     gas: Vec4,
     features: [Vec4; SURFACE_FEATURE_COUNT],
@@ -2111,12 +2112,15 @@ impl SolarMappedUniform {
             appearance.accent_color_srgb[2],
         )
         .to_linear();
-        let storm = Color::srgb(
-            appearance.storm_color_srgb[0],
-            appearance.storm_color_srgb[1],
-            appearance.storm_color_srgb[2],
-        )
-        .to_linear();
+        let storm_colors = std::array::from_fn(|index| {
+            let storm = Color::srgb(
+                appearance.storm_colors_srgb[index][0],
+                appearance.storm_colors_srgb[index][1],
+                appearance.storm_colors_srgb[index][2],
+            )
+            .to_linear();
+            Vec4::new(storm.red, storm.green, storm.blue, 1.0)
+        });
         Self {
             position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
             local_from_world: Vec4::W,
@@ -2131,7 +2135,7 @@ impl SolarMappedUniform {
                 .extend(appearance.storm_count as f32),
             illumination: Vec4::X,
             accent_color: Vec4::new(accent.red, accent.green, accent.blue, 1.0),
-            storm_color: Vec4::new(storm.red, storm.green, storm.blue, 1.0),
+            storm_colors,
             relief: Vec4::new(appearance.relief_strength, 0.008, 0.0025, 0.14),
             gas: Vec4::new(
                 appearance.band_count,
@@ -2254,6 +2258,7 @@ struct AppearancePalette {
 #[derive(Clone, Copy)]
 struct GasGiantTraits {
     storm_color_srgb: [f32; 3],
+    storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
     band_count: f32,
     turbulence_strength: f32,
     storm_strength: f32,
@@ -2346,6 +2351,20 @@ fn generate_gas_giant_palette(
     let base = settings.base_color_srgb.unwrap_or(base);
     let band = settings.band_color_srgb.unwrap_or(band);
     let storm = settings.storm_color_srgb.unwrap_or(storm);
+    let storm_colors_srgb = std::array::from_fn(|storm_index| {
+        let band_blend = if storm_index == 0 {
+            random.range_f32(0.0, 0.10)
+        } else {
+            random.range_f32(0.18, 0.48)
+        };
+        let brightness = if storm_index == 0 {
+            random.range_f32(0.96, 1.04)
+        } else {
+            random.range_f32(0.88, 1.12)
+        };
+        let color = interpolate_color(storm, band, band_blend);
+        std::array::from_fn(|channel| (color[channel] * brightness).clamp(0.0, 1.0))
+    });
     let band_strength =
         (0.10 + irradiation_factor * 0.38 + random.range_f32(-0.025, 0.035)).clamp(0.07, 0.52);
     let turbulence_strength =
@@ -2368,6 +2387,7 @@ fn generate_gas_giant_palette(
         },
         GasGiantTraits {
             storm_color_srgb: storm,
+            storm_colors_srgb,
             band_count: 7.0 + irradiation_factor * 1.5 + random.range_f32(-0.5, 0.5),
             turbulence_strength,
             storm_strength,
@@ -2573,6 +2593,7 @@ fn surface_appearance(
     };
     let gas_traits = gas_traits.unwrap_or(GasGiantTraits {
         storm_color_srgb: palette.accent,
+        storm_colors_srgb: [[0.0; 3]; MAX_GAS_GIANT_STORMS],
         band_count: 0.0,
         turbulence_strength: 0.0,
         storm_strength: 0.0,
@@ -2588,6 +2609,7 @@ fn surface_appearance(
         base_color_srgb: palette.base,
         accent_color_srgb: palette.accent,
         storm_color_srgb: gas_traits.storm_color_srgb,
+        storm_colors_srgb: gas_traits.storm_colors_srgb,
         shader_kind,
         band_strength: palette.bands,
         crater_strength: palette.craters,
