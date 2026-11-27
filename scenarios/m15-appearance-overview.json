@@ -1,0 +1,10 @@
+{
+  "schema_version": 2,
+  "scenario_id": "m15-appearance-overview-seed42",
+  "steps": [
+    {"action": {"type": "pause_time"}},
+    {"action": {"type": "set_simulation_time", "elapsed_seconds": 0.0}},
+    {"action": {"type": "set_scale_mode", "mode": "presentation"}},
+    {"action": {"type": "return_to_overview"}}
+  ]
+}

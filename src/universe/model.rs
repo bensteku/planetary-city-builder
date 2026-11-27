@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use bevy::prelude::Component;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-pub const GENERATION_VERSION: u32 = 4;
+pub const GENERATION_VERSION: u32 = 6;
 
 pub const ASTRONOMICAL_UNIT_M: f64 = 149_597_870_700.0;
 pub const SOLAR_MASS_KG: f64 = 1.988_47e30;
@@ -395,6 +395,28 @@ pub struct GenerationProfileWeights {
     pub multiple_star: f64,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GasGiantAppearanceSettings {
+    /// Color variation from Solar-System-like palettes (0) to highly stylized palettes (1).
+    pub whimsy: f64,
+    /// Optional system-wide sRGB overrides. `None` leaves the color generation-driven.
+    pub base_color_srgb: Option<[f32; 3]>,
+    pub band_color_srgb: Option<[f32; 3]>,
+    pub storm_color_srgb: Option<[f32; 3]>,
+}
+
+impl Default for GasGiantAppearanceSettings {
+    fn default() -> Self {
+        Self {
+            whimsy: 0.0,
+            base_color_srgb: None,
+            band_color_srgb: None,
+            storm_color_srgb: None,
+        }
+    }
+}
+
 impl Default for GenerationProfileWeights {
     fn default() -> Self {
         Self {
@@ -431,9 +453,13 @@ pub struct GenerationOverrides {
     pub star_spin_period_s: Option<ValueRange>,
     pub rocky_planet_spin_period_s: Option<ValueRange>,
     pub gas_giant_spin_period_s: Option<ValueRange>,
+    pub moon_spin_period_s: Option<ValueRange>,
+    /// Allowed pole-tilt support. Sampling favors small tilts and rare outliers.
     pub body_spin_tilt_rad: Option<ValueRange>,
     pub gas_giant_probability: Option<f64>,
     pub icy_moon_probability: Option<f64>,
+    /// Per-moon chance of generating a synchronous spin state.
+    pub moon_tidal_lock_probability: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -441,6 +467,7 @@ pub struct GenerationOverrides {
 pub struct GenerationConfig {
     pub profile_weights: GenerationProfileWeights,
     pub overrides: GenerationOverrides,
+    pub gas_giant_appearance: GasGiantAppearanceSettings,
 }
 
 impl Default for GenerationConfig {
@@ -448,6 +475,7 @@ impl Default for GenerationConfig {
         Self {
             profile_weights: GenerationProfileWeights::default(),
             overrides: GenerationOverrides::default(),
+            gas_giant_appearance: GasGiantAppearanceSettings::default(),
         }
     }
 }
@@ -456,6 +484,8 @@ impl Default for GenerationConfig {
 pub struct ResolvedGenerationConfig {
     /// Normalized profile weights used to blend the distributions below.
     pub profile_weights: GenerationProfileWeights,
+    /// Deterministic render-generation controls, kept separate from physical RNG streams.
+    pub gas_giant_appearance: GasGiantAppearanceSettings,
     pub star_count: CountRange,
     pub planet_count: CountRange,
     pub moon_count: CountRange,
@@ -477,9 +507,13 @@ pub struct ResolvedGenerationConfig {
     pub star_spin_period_s: ValueRange,
     pub rocky_planet_spin_period_s: ValueRange,
     pub gas_giant_spin_period_s: ValueRange,
+    /// Spin-period range used for generated moons that are not synchronous.
+    pub moon_spin_period_s: ValueRange,
     pub body_spin_tilt_rad: ValueRange,
     pub gas_giant_probability: f64,
     pub icy_moon_probability: f64,
+    /// Per-moon chance of generating a synchronous spin state.
+    pub moon_tidal_lock_probability: f64,
     pub star_count_probabilities: [f64; 3],
 }
 
@@ -500,6 +534,9 @@ pub enum GenerationConfigError {
         name: &'static str,
     },
     InvalidProbability {
+        name: &'static str,
+    },
+    InvalidAppearanceSetting {
         name: &'static str,
     },
     InvalidEccentricityRange {
@@ -532,6 +569,9 @@ impl fmt::Display for GenerationConfigError {
             }
             Self::InvalidProbability { name } => {
                 write!(formatter, "{name} probability must be finite and in [0, 1]")
+            }
+            Self::InvalidAppearanceSetting { name } => {
+                write!(formatter, "gas giant appearance setting {name} is invalid")
             }
             Self::InvalidEccentricityRange { name } => write!(
                 formatter,
@@ -586,6 +626,7 @@ impl GenerationConfig {
             giant_rich: weights[2],
             multiple_star: weights[3],
         };
+        validate_gas_giant_appearance(self.gas_giant_appearance)?;
         let profiles = [
             profile_tendencies(GenerationProfile::SolarLike),
             profile_tendencies(GenerationProfile::CompactRocky),
@@ -653,6 +694,7 @@ impl GenerationConfig {
         let overrides = &self.overrides;
         let resolved = ResolvedGenerationConfig {
             profile_weights: normalized_profile_weights,
+            gas_giant_appearance: self.gas_giant_appearance,
             star_count: overrides
                 .star_count
                 .unwrap_or_else(|| blend_count(|profile| profile.star_count)),
@@ -716,6 +758,9 @@ impl GenerationConfig {
             gas_giant_spin_period_s: overrides
                 .gas_giant_spin_period_s
                 .unwrap_or_else(|| blend_range_log(|profile| profile.gas_giant_spin_period_s)),
+            moon_spin_period_s: overrides
+                .moon_spin_period_s
+                .unwrap_or_else(|| blend_range_log(|profile| profile.moon_spin_period_s)),
             body_spin_tilt_rad: overrides
                 .body_spin_tilt_rad
                 .unwrap_or_else(|| blend_range_linear(|profile| profile.body_spin_tilt_rad)),
@@ -725,6 +770,9 @@ impl GenerationConfig {
             icy_moon_probability: overrides
                 .icy_moon_probability
                 .unwrap_or_else(|| blend_probability(|profile| profile.icy_moon_probability)),
+            moon_tidal_lock_probability: overrides.moon_tidal_lock_probability.unwrap_or_else(
+                || blend_probability(|profile| profile.moon_tidal_lock_probability),
+            ),
             star_count_probabilities,
         };
 
@@ -761,9 +809,11 @@ impl GenerationConfig {
             resolved.rocky_planet_spin_period_s,
         )?;
         validate_value_range("gas giant spin period", resolved.gas_giant_spin_period_s)?;
+        validate_value_range("moon spin period", resolved.moon_spin_period_s)?;
         validate_inclination_range(resolved.body_spin_tilt_rad)?;
         validate_probability("gas giant", resolved.gas_giant_probability)?;
         validate_probability("icy moon", resolved.icy_moon_probability)?;
+        validate_probability("moon tidal lock", resolved.moon_tidal_lock_probability)?;
 
         validate_range_bounds(
             "star mass",
@@ -818,6 +868,7 @@ impl GenerationConfig {
                 resolved.rocky_planet_spin_period_s,
             ),
             ("gas giant spin period", resolved.gas_giant_spin_period_s),
+            ("moon spin period", resolved.moon_spin_period_s),
         ] {
             validate_range_bounds(name, range, minimum_spin_period_s, f64::MAX)?;
         }
@@ -870,9 +921,12 @@ struct ProfileTendencies {
     star_spin_period_s: ValueRange,
     rocky_planet_spin_period_s: ValueRange,
     gas_giant_spin_period_s: ValueRange,
+    moon_spin_period_s: ValueRange,
+    /// Allowed pole-tilt support; the generator applies a shared Solar-System-like bias.
     body_spin_tilt_rad: ValueRange,
     gas_giant_probability: f64,
     icy_moon_probability: f64,
+    moon_tidal_lock_probability: f64,
 }
 
 fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencies {
@@ -900,9 +954,11 @@ fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencies {
             star_spin_period_s: ValueRange::new(10.0 * 86_400.0, 50.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(8.0 * 3_600.0, 5.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(6.0 * 3_600.0, 20.0 * 3_600.0),
-            body_spin_tilt_rad: ValueRange::new(0.0, 35.0_f64.to_radians()),
+            moon_spin_period_s: ValueRange::new(6.0 * 3_600.0, 10.0 * 86_400.0),
+            body_spin_tilt_rad: ValueRange::new(0.0, std::f64::consts::PI),
             gas_giant_probability: 0.25,
             icy_moon_probability: 0.4,
+            moon_tidal_lock_probability: 0.8,
         },
         GenerationProfile::CompactRocky => ProfileTendencies {
             star_count: CountRange::new(1, 2),
@@ -925,9 +981,11 @@ fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencies {
             star_spin_period_s: ValueRange::new(5.0 * 86_400.0, 80.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(8.0 * 3_600.0, 8.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(6.0 * 3_600.0, 24.0 * 3_600.0),
-            body_spin_tilt_rad: ValueRange::new(0.0, 45.0_f64.to_radians()),
+            moon_spin_period_s: ValueRange::new(6.0 * 3_600.0, 5.0 * 86_400.0),
+            body_spin_tilt_rad: ValueRange::new(0.0, std::f64::consts::PI),
             gas_giant_probability: 0.08,
             icy_moon_probability: 0.25,
+            moon_tidal_lock_probability: 0.85,
         },
         GenerationProfile::GiantRich => ProfileTendencies {
             star_count: CountRange::new(1, 3),
@@ -950,9 +1008,11 @@ fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencies {
             star_spin_period_s: ValueRange::new(5.0 * 86_400.0, 40.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(8.0 * 3_600.0, 5.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(6.0 * 3_600.0, 18.0 * 3_600.0),
-            body_spin_tilt_rad: ValueRange::new(0.0, 30.0_f64.to_radians()),
+            moon_spin_period_s: ValueRange::new(6.0 * 3_600.0, 10.0 * 86_400.0),
+            body_spin_tilt_rad: ValueRange::new(0.0, std::f64::consts::PI),
             gas_giant_probability: 0.65,
             icy_moon_probability: 0.55,
+            moon_tidal_lock_probability: 0.9,
         },
         GenerationProfile::MultipleStar => ProfileTendencies {
             star_count: CountRange::new(2, 3),
@@ -975,9 +1035,11 @@ fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencies {
             star_spin_period_s: ValueRange::new(2.0 * 86_400.0, 120.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(6.0 * 3_600.0, 10.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(5.0 * 3_600.0, 24.0 * 3_600.0),
-            body_spin_tilt_rad: ValueRange::new(0.0, 60.0_f64.to_radians()),
+            moon_spin_period_s: ValueRange::new(6.0 * 3_600.0, 20.0 * 86_400.0),
+            body_spin_tilt_rad: ValueRange::new(0.0, std::f64::consts::PI),
             gas_giant_probability: 0.35,
             icy_moon_probability: 0.45,
+            moon_tidal_lock_probability: 0.75,
         },
     }
 }
@@ -1035,6 +1097,30 @@ fn validate_probability(name: &'static str, probability: f64) -> Result<(), Gene
     if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
         return Err(GenerationConfigError::InvalidProbability { name });
     }
+    Ok(())
+}
+
+fn validate_gas_giant_appearance(
+    settings: GasGiantAppearanceSettings,
+) -> Result<(), GenerationConfigError> {
+    if !settings.whimsy.is_finite() || !(0.0..=1.0).contains(&settings.whimsy) {
+        return Err(GenerationConfigError::InvalidAppearanceSetting { name: "whimsy" });
+    }
+
+    for (name, color) in [
+        ("base color", settings.base_color_srgb),
+        ("band color", settings.band_color_srgb),
+        ("storm color", settings.storm_color_srgb),
+    ] {
+        if color.is_some_and(|color| {
+            color
+                .iter()
+                .any(|component| !component.is_finite() || !(0.0..=1.0).contains(component))
+        }) {
+            return Err(GenerationConfigError::InvalidAppearanceSetting { name });
+        }
+    }
+
     Ok(())
 }
 

@@ -8,16 +8,16 @@ use bevy::{
     input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
     material::OpaqueRendererMethod,
     pbr::{ExtendedMaterial, MaterialExtension},
-    render::render_resource::AsBindGroup,
+    render::render_resource::{AsBindGroup, ShaderType},
     shader::ShaderRef,
     window::PrimaryWindow,
 };
 
 use crate::universe::OrbitElements;
 use crate::universe::{
-    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyRecord, GeneratedSystem, GeneratedSystemMetadata,
-    OrbitalFrameId, OrbitalFrameRecord, OrbitalPosition, SOLAR_LUMINOSITY_W, SandboxClock,
-    generate_system,
+    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, GasGiantAppearanceSettings,
+    GeneratedSystem, GeneratedSystemMetadata, OrbitalFrameId, OrbitalFrameRecord, OrbitalPosition,
+    SOLAR_LUMINOSITY_W, SandboxClock, generate_system,
 };
 
 use super::actions::{ActionQueue, GameAction, MAX_ACTIONS_PER_FRAME};
@@ -31,6 +31,10 @@ const SOLAR_ILLUMINANCE_AT_ONE_AU_LUX: f64 = 127_000.0;
 const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
+pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 3;
+const SURFACE_FEATURE_COUNT: usize = 32;
+const MAX_GAS_GIANT_STORMS: usize = 8;
 
 type SolarMappedMaterial = ExtendedMaterial<StandardMaterial, SolarMappedLighting>;
 
@@ -149,7 +153,36 @@ pub(super) struct PresentationBody {
     pub(super) proxy_entity: Entity,
     pub(super) parent_index: Option<usize>,
     pub(super) parent_frame_index: Option<usize>,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(super) appearance: SurfaceAppearance,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(super) lighting_gain: f32,
     material: Handle<SolarMappedMaterial>,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+pub(super) struct SurfaceAppearance {
+    pub(super) version: u32,
+    pub(super) seed: u64,
+    pub(super) profile: &'static str,
+    pub(super) base_color_srgb: [f32; 3],
+    pub(super) accent_color_srgb: [f32; 3],
+    pub(super) storm_color_srgb: [f32; 3],
+    shader_kind: f32,
+    pub(super) band_strength: f32,
+    pub(super) crater_strength: f32,
+    pub(super) noise_strength: f32,
+    pub(super) relief_strength: f32,
+    pub(super) crater_count: usize,
+    pub(super) storm_count: usize,
+    pub(super) irradiation_factor: f32,
+    pub(super) band_count: f32,
+    pub(super) turbulence_strength: f32,
+    pub(super) storm_strength: f32,
+    pub(super) cloud_relief_strength: f32,
+    noise_offset: Vec3,
+    features: [Vec4; SURFACE_FEATURE_COUNT],
 }
 
 #[derive(Clone)]
@@ -173,6 +206,7 @@ pub(super) struct PresentationState {
     system_pan_radius: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_system_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -180,10 +214,11 @@ fn spawn_system_scene(
     mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
     body_records: Query<(Entity, &BodyRecord)>,
     frame_records: Query<(Entity, &OrbitalFrameRecord)>,
+    metadata: Res<GeneratedSystemMetadata>,
     display_scale: Res<DisplayScale>,
     mut presentation: ResMut<PresentationState>,
 ) {
-    let sphere_mesh = meshes.add(Sphere::new(1.0).mesh().ico(4).expect("valid icosphere"));
+    let sphere_mesh = meshes.add(Sphere::new(1.0).mesh().ico(5).expect("valid icosphere"));
     commands.insert_resource(SharedSphereMesh(sphere_mesh.clone()));
     let bodies = body_records
         .iter()
@@ -198,7 +233,9 @@ fn spawn_system_scene(
         &sphere_mesh,
         bodies,
         frames,
+        metadata.seed,
         *display_scale,
+        metadata.resolved_config.gas_giant_appearance,
         &mut materials,
         &mut presentation,
     );
@@ -234,12 +271,15 @@ fn spawn_system_scene(
     ));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn populate_presentation(
     commands: &mut Commands,
     sphere_mesh: &Handle<Mesh>,
     mut bodies: Vec<(Entity, BodyRecord)>,
     mut frames: Vec<(Entity, OrbitalFrameRecord)>,
+    system_seed: u64,
     display_scale: DisplayScale,
+    gas_giant_appearance: GasGiantAppearanceSettings,
     materials: &mut Assets<SolarMappedMaterial>,
     presentation: &mut PresentationState,
 ) {
@@ -266,6 +306,12 @@ fn populate_presentation(
     presentation.physical_positions_m.reserve(bodies.len());
     presentation.orbit_bounds.reserve(bodies.len());
 
+    let stellar_luminosity_w = bodies
+        .iter()
+        .filter(|(_, record)| record.kind == BodyKind::Star)
+        .map(|(_, record)| record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W))
+        .sum();
+
     for (domain_entity, record) in bodies {
         let parent_index = record.parent.and_then(|parent_id| {
             presentation
@@ -281,10 +327,16 @@ fn populate_presentation(
         });
         let presentation_radius =
             display_scale.map_body_radius_blended(record.radius_m, record.kind, 0.0);
+        let appearance = surface_appearance(
+            system_seed,
+            &record,
+            stellar_luminosity_w,
+            gas_giant_appearance,
+        );
         let material = materials.add(SolarMappedMaterial {
-            base: body_material_for_kind(record.kind),
+            base: body_material_for_kind(record.kind, appearance),
             extension: SolarMappedLighting {
-                position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
+                params: SolarMappedUniform::from_appearance(appearance),
             },
         });
         let proxy_entity = commands
@@ -304,6 +356,8 @@ fn populate_presentation(
             proxy_entity,
             parent_index,
             parent_frame_index,
+            appearance,
+            lighting_gain: 1.0,
             material,
         });
         if record.kind == BodyKind::Star {
@@ -662,7 +716,9 @@ fn apply_pending_regeneration(
         &sphere_mesh.0,
         bodies,
         frames,
+        metadata.seed,
         *display_scale,
+        metadata.resolved_config.gas_giant_appearance,
         &mut materials,
         &mut presentation,
     );
@@ -1867,6 +1923,16 @@ fn animate_system_scene(
         presentation.display_radii.push(display_radius);
         presentation.physical_positions_m.push(physical_position_m);
 
+        let lighting_gain = presentation_illumination_gain(
+            body_link.kind,
+            physical_position_m,
+            display_position,
+            body_orbit_blend,
+            &presentation,
+            &body_records,
+        );
+        presentation.bodies[index].lighting_gain = lighting_gain;
+
         let physical_center =
             (physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT).as_vec3();
         let physical_radius = (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32;
@@ -1878,12 +1944,26 @@ fn animate_system_scene(
             physical_offset.y,
             physical_offset.z,
         );
-        if materials
-            .get(&body_link.material)
-            .is_some_and(|material| material.extension.position_transform != position_transform)
-            && let Some(mut material) = materials.get_mut(&body_link.material)
+        let orientation = body
+            .spin
+            .orientation_at_seconds(clock.elapsed_seconds())
+            .unwrap_or(bevy::math::DQuat::IDENTITY);
+        let inverse_orientation = orientation.inverse();
+        let local_from_world = Vec4::new(
+            inverse_orientation.x as f32,
+            inverse_orientation.y as f32,
+            inverse_orientation.z as f32,
+            inverse_orientation.w as f32,
+        );
+        if materials.get(&body_link.material).is_some_and(|material| {
+            material.extension.params.position_transform != position_transform
+                || material.extension.params.local_from_world != local_from_world
+                || material.extension.params.illumination.x != lighting_gain
+        }) && let Some(mut material) = materials.get_mut(&body_link.material)
         {
-            material.extension.position_transform = position_transform;
+            material.extension.params.position_transform = position_transform;
+            material.extension.params.local_from_world = local_from_world;
+            material.extension.params.illumination.x = lighting_gain;
         }
 
         let parent_bound = body_link
@@ -1937,14 +2017,12 @@ fn animate_system_scene(
             debug_assert_eq!(proxy.body_id, body_link.body_id);
             transform.translation = display_position;
             transform.scale = Vec3::splat(display_radius);
-            if let Some(orientation) = body.spin.orientation_at_seconds(clock.elapsed_seconds()) {
-                transform.rotation = Quat::from_xyzw(
-                    orientation.x as f32,
-                    orientation.y as f32,
-                    orientation.z as f32,
-                    orientation.w as f32,
-                );
-            }
+            transform.rotation = Quat::from_xyzw(
+                orientation.x as f32,
+                orientation.y as f32,
+                orientation.z as f32,
+                orientation.w as f32,
+            );
         }
 
         if let Some(orbit) = body.orbit {
@@ -2008,30 +2086,565 @@ fn animate_system_scene(
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 struct SolarMappedLighting {
     #[uniform(100)]
+    params: SolarMappedUniform,
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone, Default)]
+struct SolarMappedUniform {
     position_transform: Vec4,
+    local_from_world: Vec4,
+    surface: Vec4,
+    noise_offset: Vec4,
+    illumination: Vec4,
+    accent_color: Vec4,
+    storm_color: Vec4,
+    relief: Vec4,
+    gas: Vec4,
+    features: [Vec4; SURFACE_FEATURE_COUNT],
+}
+
+impl SolarMappedUniform {
+    fn from_appearance(appearance: SurfaceAppearance) -> Self {
+        let accent = Color::srgb(
+            appearance.accent_color_srgb[0],
+            appearance.accent_color_srgb[1],
+            appearance.accent_color_srgb[2],
+        )
+        .to_linear();
+        let storm = Color::srgb(
+            appearance.storm_color_srgb[0],
+            appearance.storm_color_srgb[1],
+            appearance.storm_color_srgb[2],
+        )
+        .to_linear();
+        Self {
+            position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
+            local_from_world: Vec4::W,
+            surface: Vec4::new(
+                appearance.shader_kind,
+                appearance.band_strength,
+                appearance.crater_strength,
+                appearance.noise_strength,
+            ),
+            noise_offset: appearance
+                .noise_offset
+                .extend(appearance.storm_count as f32),
+            illumination: Vec4::X,
+            accent_color: Vec4::new(accent.red, accent.green, accent.blue, 1.0),
+            storm_color: Vec4::new(storm.red, storm.green, storm.blue, 1.0),
+            relief: Vec4::new(appearance.relief_strength, 0.008, 0.0025, 0.14),
+            gas: Vec4::new(
+                appearance.band_count,
+                appearance.turbulence_strength,
+                appearance.cloud_relief_strength,
+                appearance.storm_strength,
+            ),
+            features: appearance.features,
+        }
+    }
 }
 
 impl MaterialExtension for SolarMappedLighting {
+    fn vertex_shader() -> ShaderRef {
+        SOLAR_MAPPED_SHADER_PATH.into()
+    }
+
     fn fragment_shader() -> ShaderRef {
+        SOLAR_MAPPED_SHADER_PATH.into()
+    }
+
+    fn prepass_vertex_shader() -> ShaderRef {
+        SOLAR_MAPPED_SHADER_PATH.into()
+    }
+
+    fn deferred_vertex_shader() -> ShaderRef {
         SOLAR_MAPPED_SHADER_PATH.into()
     }
 }
 
-fn body_material_for_kind(kind: BodyKind) -> StandardMaterial {
+fn body_material_for_kind(kind: BodyKind, appearance: SurfaceAppearance) -> StandardMaterial {
     let mut material = match kind {
         BodyKind::Star => StandardMaterial {
             base_color: Color::srgb(1.0, 0.65, 0.24),
             emissive: LinearRgba::rgb(4.0, 1.7, 0.45),
             ..default()
         },
-        BodyKind::RockyPlanet => StandardMaterial::from(Color::srgb(0.21, 0.48, 0.76)),
-        BodyKind::GasGiant => StandardMaterial::from(Color::srgb(0.78, 0.47, 0.25)),
-        BodyKind::RockyMoon => StandardMaterial::from(Color::srgb(0.57, 0.59, 0.63)),
-        BodyKind::IcyMoon => StandardMaterial::from(Color::srgb(0.62, 0.82, 0.91)),
+        _ => StandardMaterial::from(Color::srgb(
+            appearance.base_color_srgb[0],
+            appearance.base_color_srgb[1],
+            appearance.base_color_srgb[2],
+        )),
     };
+    if kind != BodyKind::Star {
+        material.perceptual_roughness = match kind {
+            BodyKind::GasGiant => 0.72,
+            BodyKind::IcyMoon => 0.84,
+            BodyKind::RockyPlanet | BodyKind::RockyMoon => 0.92,
+            BodyKind::Star => unreachable!(),
+        };
+    }
     // The lighting extension operates on physicalized positions in its forward fragment shader.
     material.opaque_render_method = OpaqueRendererMethod::Forward;
     material
+}
+
+const MAX_PRESENTATION_ILLUMINATION_GAIN: f64 = 64.0;
+
+fn presentation_illumination_gain(
+    body_kind: BodyKind,
+    physical_position_m: DVec3,
+    display_position: Vec3,
+    physical_orbit_blend: f32,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+) -> f32 {
+    if body_kind == BodyKind::Star {
+        return 1.0;
+    }
+
+    let mut physical_irradiance = 0.0_f64;
+    let mut display_irradiance = 0.0_f64;
+    for (star_index, star_link) in presentation.bodies.iter().enumerate() {
+        if star_link.kind != BodyKind::Star {
+            continue;
+        }
+        let Ok(star) = body_records.get(star_link.domain_entity) else {
+            continue;
+        };
+        let Some(star_physical_position) = presentation.physical_positions_m.get(star_index) else {
+            continue;
+        };
+        let Some(star_display_position) = presentation.display_positions.get(star_index) else {
+            continue;
+        };
+        let luminosity_w = star.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W);
+        let physical_distance_m = physical_position_m
+            .distance(*star_physical_position)
+            .max(1.0);
+        let display_distance_m = f64::from(display_position.distance(*star_display_position))
+            * DisplayScale::METERS_PER_DISPLAY_UNIT;
+        let display_distance_m = display_distance_m.clamp(1.0, ASTRONOMICAL_UNIT_M);
+        physical_irradiance += luminosity_w / physical_distance_m.powi(2);
+        display_irradiance += luminosity_w / display_distance_m.powi(2);
+    }
+
+    if !physical_irradiance.is_finite()
+        || physical_irradiance <= 0.0
+        || !display_irradiance.is_finite()
+    {
+        return 1.0;
+    }
+
+    let requested_gain = (display_irradiance / physical_irradiance).max(1.0);
+    let correction = (requested_gain.min(MAX_PRESENTATION_ILLUMINATION_GAIN) - 1.0)
+        .mul_add(f64::from(1.0 - physical_orbit_blend.clamp(0.0, 1.0)), 1.0);
+    correction as f32
+}
+
+#[derive(Clone, Copy)]
+struct AppearancePalette {
+    profile: &'static str,
+    base: [f32; 3],
+    accent: [f32; 3],
+    bands: f32,
+    craters: f32,
+    noise: f32,
+}
+
+#[derive(Clone, Copy)]
+struct GasGiantTraits {
+    storm_color_srgb: [f32; 3],
+    band_count: f32,
+    turbulence_strength: f32,
+    storm_strength: f32,
+    cloud_relief_strength: f32,
+    storm_count: usize,
+    irradiation_factor: f32,
+}
+
+fn mean_gas_giant_irradiation_factor(body: &BodyRecord, stellar_luminosity_w: f64) -> f32 {
+    let Some(orbit) = body.orbit else {
+        return 0.0;
+    };
+    if stellar_luminosity_w <= 0.0 || !stellar_luminosity_w.is_finite() {
+        return 0.0;
+    }
+
+    let semi_major_axis_au = orbit.semi_major_axis_m / ASTRONOMICAL_UNIT_M;
+    if semi_major_axis_au <= 0.0 || !semi_major_axis_au.is_finite() {
+        return 0.0;
+    }
+
+    // Time-averaged inverse-square flux for a Kepler ellipse. The luminosity sum
+    // is a low-cost tendency for multi-star systems, not a climate solution.
+    let log10_flux = (stellar_luminosity_w / SOLAR_LUMINOSITY_W).log10()
+        - 2.0 * semi_major_axis_au.log10()
+        - 0.5 * (1.0 - orbit.eccentricity * orbit.eccentricity).log10();
+    ((log10_flux + 3.0) / 2.5).clamp(0.0, 1.0) as f32
+}
+
+fn interpolate_color(first: [f32; 3], second: [f32; 3], amount: f32) -> [f32; 3] {
+    std::array::from_fn(|index| first[index] + (second[index] - first[index]) * amount)
+}
+
+fn gas_color_ramp(
+    cold: [f32; 3],
+    saturn_like: [f32; 3],
+    jovian_like: [f32; 3],
+    irradiation_factor: f32,
+) -> [f32; 3] {
+    if irradiation_factor < 0.35 {
+        interpolate_color(cold, saturn_like, irradiation_factor / 0.35)
+    } else {
+        interpolate_color(saturn_like, jovian_like, (irradiation_factor - 0.35) / 0.65)
+    }
+}
+
+fn vary_gas_color(random: &mut AppearanceRandom, color: [f32; 3], amount: f32) -> [f32; 3] {
+    std::array::from_fn(|index| (color[index] + random.range_f32(-amount, amount)).clamp(0.0, 1.0))
+}
+
+fn generate_gas_giant_palette(
+    random: &mut AppearanceRandom,
+    irradiation_factor: f32,
+    settings: GasGiantAppearanceSettings,
+) -> (AppearancePalette, GasGiantTraits) {
+    let mut base = gas_color_ramp(
+        [0.20, 0.34, 0.62],
+        [0.67, 0.62, 0.52],
+        [0.73, 0.61, 0.47],
+        irradiation_factor,
+    );
+    let mut band = gas_color_ramp(
+        [0.29, 0.43, 0.73],
+        [0.78, 0.71, 0.59],
+        [0.83, 0.53, 0.34],
+        irradiation_factor,
+    );
+    let mut storm = gas_color_ramp(
+        [0.53, 0.71, 0.94],
+        [0.88, 0.68, 0.45],
+        [0.98, 0.32, 0.14],
+        irradiation_factor,
+    );
+
+    base = vary_gas_color(random, base, 0.025);
+    band = vary_gas_color(random, band, 0.035);
+    storm = vary_gas_color(random, storm, 0.045);
+
+    let whimsical_palette = match random.next_u64() % 4 {
+        0 => ([0.34, 0.19, 0.59], [0.57, 0.37, 0.78], [0.90, 0.54, 0.87]),
+        1 => ([0.52, 0.17, 0.15], [0.79, 0.34, 0.22], [0.98, 0.64, 0.31]),
+        2 => ([0.13, 0.39, 0.27], [0.27, 0.58, 0.42], [0.72, 0.88, 0.57]),
+        _ => ([0.11, 0.35, 0.52], [0.25, 0.58, 0.72], [0.70, 0.87, 0.95]),
+    };
+    let whimsy = settings.whimsy as f32;
+    base = interpolate_color(base, whimsical_palette.0, whimsy);
+    band = interpolate_color(band, whimsical_palette.1, whimsy);
+    storm = interpolate_color(storm, whimsical_palette.2, whimsy);
+
+    let base = settings.base_color_srgb.unwrap_or(base);
+    let band = settings.band_color_srgb.unwrap_or(band);
+    let storm = settings.storm_color_srgb.unwrap_or(storm);
+    let band_strength =
+        (0.10 + irradiation_factor * 0.38 + random.range_f32(-0.025, 0.035)).clamp(0.07, 0.52);
+    let turbulence_strength =
+        (0.27 + irradiation_factor * 0.58 + random.range_f32(-0.10, 0.10)).clamp(0.18, 0.98);
+    let storm_strength =
+        (0.32 + irradiation_factor * 0.54 + random.range_f32(-0.10, 0.10)).clamp(0.20, 1.0);
+    let cloud_relief_strength = 0.003 + irradiation_factor * 0.0035 + random.range_f32(0.0, 0.0015);
+    let storm_count =
+        (1 + (irradiation_factor * 4.0).round() as usize + (random.next_u64() % 2) as usize)
+            .min(MAX_GAS_GIANT_STORMS);
+
+    (
+        AppearancePalette {
+            profile: "irradiation-shaped-clouds",
+            base,
+            accent: band,
+            bands: band_strength,
+            craters: 0.0,
+            noise: 0.12 + irradiation_factor * 0.18,
+        },
+        GasGiantTraits {
+            storm_color_srgb: storm,
+            band_count: 7.0 + irradiation_factor * 1.5 + random.range_f32(-0.5, 0.5),
+            turbulence_strength,
+            storm_strength,
+            cloud_relief_strength,
+            storm_count,
+            irradiation_factor,
+        },
+    )
+}
+
+fn surface_appearance(
+    system_seed: u64,
+    body: &BodyRecord,
+    stellar_luminosity_w: f64,
+    gas_settings: GasGiantAppearanceSettings,
+) -> SurfaceAppearance {
+    let version = match body.kind {
+        BodyKind::GasGiant => GAS_GIANT_APPEARANCE_VERSION,
+        _ => SURFACE_APPEARANCE_VERSION,
+    };
+    let seed = surface_seed(system_seed, body.id, version);
+    let mut random = AppearanceRandom(seed);
+    let mut gas_traits = None;
+    let (profile, shader_kind, palette) = match body.kind {
+        BodyKind::Star => (
+            "stellar-emissive",
+            0.0,
+            AppearancePalette {
+                profile: "stellar-emissive",
+                base: [1.0, 0.65, 0.24],
+                accent: [1.0, 0.65, 0.24],
+                bands: 0.0,
+                craters: 0.0,
+                noise: 0.0,
+            },
+        ),
+        BodyKind::GasGiant => {
+            let irradiation_factor = mean_gas_giant_irradiation_factor(body, stellar_luminosity_w);
+            let (palette, traits) =
+                generate_gas_giant_palette(&mut random, irradiation_factor, gas_settings);
+            gas_traits = Some(traits);
+            (palette.profile, 2.0, palette)
+        }
+        BodyKind::RockyPlanet => {
+            let palette = match random.next_u64() % 4 {
+                0 => AppearancePalette {
+                    profile: "basalt",
+                    base: [0.31, 0.34, 0.36],
+                    accent: [0.45, 0.47, 0.48],
+                    bands: 0.0,
+                    craters: 0.34,
+                    noise: 0.34,
+                },
+                1 => AppearancePalette {
+                    profile: "iron-rust",
+                    base: [0.42, 0.28, 0.20],
+                    accent: [0.58, 0.42, 0.30],
+                    bands: 0.0,
+                    craters: 0.38,
+                    noise: 0.36,
+                },
+                2 => AppearancePalette {
+                    profile: "dry-silicate",
+                    base: [0.50, 0.42, 0.30],
+                    accent: [0.65, 0.57, 0.44],
+                    bands: 0.0,
+                    craters: 0.30,
+                    noise: 0.30,
+                },
+                _ => AppearancePalette {
+                    profile: "dark-regolith",
+                    base: [0.27, 0.30, 0.33],
+                    accent: [0.41, 0.44, 0.46],
+                    bands: 0.0,
+                    craters: 0.42,
+                    noise: 0.33,
+                },
+            };
+            (palette.profile, 1.0, palette)
+        }
+        BodyKind::RockyMoon => {
+            let palette = match random.next_u64() % 3 {
+                0 => AppearancePalette {
+                    profile: "lunar-regolith",
+                    base: [0.39, 0.40, 0.41],
+                    accent: [0.56, 0.56, 0.54],
+                    bands: 0.0,
+                    craters: 0.82,
+                    noise: 0.28,
+                },
+                1 => AppearancePalette {
+                    profile: "charcoal-regolith",
+                    base: [0.25, 0.27, 0.29],
+                    accent: [0.40, 0.42, 0.44],
+                    bands: 0.0,
+                    craters: 0.92,
+                    noise: 0.32,
+                },
+                _ => AppearancePalette {
+                    profile: "warm-regolith",
+                    base: [0.42, 0.34, 0.27],
+                    accent: [0.57, 0.48, 0.39],
+                    bands: 0.0,
+                    craters: 0.78,
+                    noise: 0.30,
+                },
+            };
+            (palette.profile, 1.0, palette)
+        }
+        BodyKind::IcyMoon => {
+            let palette = match random.next_u64() % 3 {
+                0 => AppearancePalette {
+                    profile: "blue-ice",
+                    base: [0.43, 0.56, 0.66],
+                    accent: [0.62, 0.73, 0.79],
+                    bands: 0.0,
+                    craters: 0.40,
+                    noise: 0.23,
+                },
+                1 => AppearancePalette {
+                    profile: "pale-ice",
+                    base: [0.62, 0.67, 0.68],
+                    accent: [0.76, 0.79, 0.78],
+                    bands: 0.0,
+                    craters: 0.26,
+                    noise: 0.18,
+                },
+                _ => AppearancePalette {
+                    profile: "warm-ice",
+                    base: [0.57, 0.49, 0.39],
+                    accent: [0.70, 0.63, 0.53],
+                    bands: 0.0,
+                    craters: 0.31,
+                    noise: 0.20,
+                },
+            };
+            (palette.profile, 3.0, palette)
+        }
+    };
+
+    let mut features = [Vec4::ZERO; SURFACE_FEATURE_COUNT];
+    let crater_count = if matches!(
+        body.kind,
+        BodyKind::RockyPlanet | BodyKind::RockyMoon | BodyKind::IcyMoon
+    ) {
+        match body.kind {
+            BodyKind::RockyPlanet => 24 + (random.next_u64() % 9) as usize,
+            BodyKind::RockyMoon => 26 + (random.next_u64() % 7) as usize,
+            BodyKind::IcyMoon => 16 + (random.next_u64() % 17) as usize,
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    let major_crater_count = match body.kind {
+        BodyKind::RockyPlanet => 6,
+        BodyKind::RockyMoon => 7,
+        BodyKind::IcyMoon => 4,
+        _ => 0,
+    };
+    for (crater_index, crater) in features.iter_mut().take(crater_count).enumerate() {
+        let z = random.range_f32(-1.0, 1.0);
+        let longitude = random.range_f32(0.0, std::f32::consts::TAU);
+        let horizontal = (1.0 - z * z).sqrt();
+        let center = Vec3::new(
+            horizontal * longitude.cos(),
+            horizontal * longitude.sin(),
+            z,
+        );
+        let radius = if crater_index < major_crater_count {
+            random.range_f32(0.075, 0.16)
+        } else {
+            random.range_f32(0.035, 0.075)
+        };
+        *crater = center.extend(radius);
+    }
+
+    let storm_count = gas_traits.map_or(0, |traits| traits.storm_count);
+    if gas_traits.is_some() {
+        for (storm_index, feature) in features.iter_mut().take(storm_count).enumerate() {
+            let z = random.range_f32(-0.72, 0.72);
+            let longitude = random.range_f32(0.0, std::f32::consts::TAU);
+            let horizontal = (1.0 - z * z).sqrt();
+            let center = Vec3::new(
+                horizontal * longitude.cos(),
+                horizontal * longitude.sin(),
+                z,
+            );
+            let radius = if storm_index == 0 {
+                random.range_f32(0.075, 0.12)
+            } else {
+                random.range_f32(0.035, 0.075)
+            };
+            *feature = center.extend(radius);
+        }
+    }
+
+    let relief_strength = match body.kind {
+        BodyKind::RockyPlanet => random.range_f32(0.85, 1.15),
+        BodyKind::RockyMoon => random.range_f32(0.95, 1.25),
+        BodyKind::IcyMoon => random.range_f32(0.65, 0.95),
+        _ => 0.0,
+    };
+    let gas_traits = gas_traits.unwrap_or(GasGiantTraits {
+        storm_color_srgb: palette.accent,
+        band_count: 0.0,
+        turbulence_strength: 0.0,
+        storm_strength: 0.0,
+        cloud_relief_strength: 0.0,
+        storm_count: 0,
+        irradiation_factor: 0.0,
+    });
+
+    SurfaceAppearance {
+        version,
+        seed,
+        profile,
+        base_color_srgb: palette.base,
+        accent_color_srgb: palette.accent,
+        storm_color_srgb: gas_traits.storm_color_srgb,
+        shader_kind,
+        band_strength: palette.bands,
+        crater_strength: palette.craters,
+        noise_strength: palette.noise,
+        relief_strength,
+        crater_count,
+        storm_count,
+        irradiation_factor: gas_traits.irradiation_factor,
+        band_count: gas_traits.band_count,
+        turbulence_strength: gas_traits.turbulence_strength,
+        storm_strength: gas_traits.storm_strength,
+        cloud_relief_strength: gas_traits.cloud_relief_strength,
+        noise_offset: Vec3::new(
+            random.range_f32(-64.0, 64.0),
+            random.range_f32(-64.0, 64.0),
+            random.range_f32(-64.0, 64.0),
+        ),
+        features,
+    }
+}
+
+fn surface_seed(system_seed: u64, body_id: BodyId, version: u32) -> u64 {
+    let path_key = match body_id.path {
+        BodyPath::Star => 0x11,
+        BodyPath::StarCompanion { index } => 0x20 | u64::from(index),
+        BodyPath::Planet { index } => 0x30 | u64::from(index),
+        BodyPath::Moon {
+            planet_index,
+            moon_index,
+        } => 0x40 | (u64::from(planet_index) << 8) | u64::from(moon_index),
+    };
+    mix_seed(
+        system_seed
+            ^ body_id.system.0.rotate_left(19)
+            ^ path_key.rotate_left(37)
+            ^ u64::from(version).rotate_left(53),
+    )
+}
+
+fn mix_seed(mut value: u64) -> u64 {
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ (value >> 31)
+}
+
+struct AppearanceRandom(u64);
+
+impl AppearanceRandom {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        mix_seed(self.0)
+    }
+
+    fn range_f32(&mut self, minimum: f32, maximum: f32) -> f32 {
+        let unit = (self.next_u64() >> 40) as f32 / (1u32 << 24) as f32;
+        minimum + (maximum - minimum) * unit
+    }
 }
 
 fn solar_luminous_power_lm(luminosity_w: f64) -> f32 {

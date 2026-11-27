@@ -128,7 +128,7 @@ fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpEr
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with profile_weights and optional overrides"
+            "config": "GenerationConfig with profile_weights, optional physical overrides, and gas_giant_appearance controls"
         },
         "set_frame_pair_orbit": {
             "frame_id": "orbital frame whose two direct members form a barycentric pair",
@@ -292,6 +292,26 @@ fn inspect_scene(
                 "surface_gravity_m_s2": record.surface_gravity_m_s2(),
                 "luminosity_w": record.luminosity_w,
                 "luminosity_is_override": record.luminosity_is_override,
+                "appearance": {
+                    "version": body.appearance.version,
+                    "seed": body.appearance.seed,
+                    "profile": body.appearance.profile,
+                    "base_color_srgb": body.appearance.base_color_srgb,
+                    "accent_color_srgb": body.appearance.accent_color_srgb,
+                    "storm_color_srgb": body.appearance.storm_color_srgb,
+                    "irradiation_factor": body.appearance.irradiation_factor,
+                    "band_strength": body.appearance.band_strength,
+                    "band_count": body.appearance.band_count,
+                    "turbulence_strength": body.appearance.turbulence_strength,
+                    "storm_strength": body.appearance.storm_strength,
+                    "storm_count": body.appearance.storm_count,
+                    "cloud_relief_strength": body.appearance.cloud_relief_strength,
+                    "crater_strength": body.appearance.crater_strength,
+                    "crater_count": body.appearance.crater_count,
+                    "noise_strength": body.appearance.noise_strength,
+                    "temporary_relief_strength": body.appearance.relief_strength
+                },
+                "presentation_illumination_gain": body.lighting_gain,
                 "spin": record.spin,
                 "spin_orientation_system_xyzw": record.spin.orientation_at_seconds(clock.elapsed_seconds()).map(|rotation| [rotation.x, rotation.y, rotation.z, rotation.w]),
                 "spin_is_override": record.spin_is_override,

@@ -1,6 +1,6 @@
 # Planetary City-Builder
 
-M1.4 physical-system and generation sandbox, using Rust 1.100.0 and Bevy 0.20.1. Procedural surface appearance remains the next milestone.
+M1.5 procedural-appearance preview over the physical-system and generation sandbox, using Rust 1.100.0 and Bevy 0.20.1. See [the M1.5 implementation record](docs/milestones/M1.5.md) for scope and remaining review work.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ $env:RUST_LOG = "bevy_diagnostic=info"
 cargo run --release --locked
 ```
 
-The GUI application opens a seeded analytic system with elliptical planetary and moon orbits. Generation uses blendable Solar-System-informed profiles and can produce hierarchical multiple-star systems. Every body has a deterministic spin pole, signed angular speed and epoch phase. Distances are compressed and body sizes exaggerated for legibility; physical values remain available through the headless summary and the development inspect API. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
+The GUI application opens a seeded analytic system with elliptical planetary and moon orbits. Generation uses blendable Solar-System-informed profiles and can produce hierarchical multiple-star systems. Every body has a deterministic spin pole, signed angular speed and epoch phase. Surface palettes and patterns are stable for a system seed and body ID; gas-giant bands are restrained except for rare soft Jovian profiles. Distances are compressed and body sizes exaggerated for legibility; physical values remain available through the headless summary and the development inspect API. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
 
 ### M1.3 controls
 

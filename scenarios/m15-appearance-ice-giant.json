@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "scenario_id": "m15-appearance-ice-giant-seed42",
+  "steps": [
+    {"action": {"type": "pause_time"}},
+    {"action": {"type": "set_simulation_time", "elapsed_seconds": 0.0}},
+    {"action": {"type": "set_scale_mode", "mode": "presentation"}},
+    {"action": {"type": "return_to_overview"}},
+    {
+      "wait_frames_before": 60,
+      "action": {"type": "focus_body", "body_id": "system-1/planet-4"}
+    },
+    {
+      "wait_frames_before": 60,
+      "action": {"type": "orbit_camera", "delta_physical_px": [607.0, 0.0]}
+    }
+  ]
+}
