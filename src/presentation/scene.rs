@@ -1,8 +1,10 @@
-use std::time::Instant;
+use std::{collections::HashMap, f64::consts::TAU, time::Instant};
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::Exposure;
 use bevy::ecs::system::SystemParam;
 use bevy::math::DVec3;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::{
     input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
@@ -15,9 +17,9 @@ use bevy::{
 
 use crate::universe::OrbitElements;
 use crate::universe::{
-    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, GasGiantAppearanceSettings,
-    GeneratedSystem, GeneratedSystemMetadata, OrbitalFrameId, OrbitalFrameRecord, OrbitalPosition,
-    SOLAR_LUMINOSITY_W, SandboxClock, generate_system,
+    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, DEFAULT_SANDBOX_TIME_SCALE,
+    GasGiantAppearanceSettings, GeneratedSystem, GeneratedSystemMetadata, OrbitalFrameId,
+    OrbitalFrameRecord, OrbitalPosition, SOLAR_LUMINOSITY_W, SandboxClock, generate_system,
 };
 
 use super::actions::{ActionQueue, GameAction, MAX_ACTIONS_PER_FRAME};
@@ -32,10 +34,56 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 9;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 10;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
 const MAX_GAS_GIANT_BANDS: usize = 10;
+const SPHERE_LOD_BASE_SUBDIVISIONS: u32 = 2;
+const SPHERE_LOD_LEVEL_COUNT: usize = 5;
+const SPHERE_LOD_BASE_DIAMETER_PX: f32 = 24.0;
+const CLOUD_WIND_SPEED_MULTIPLIERS: [f64; 16] = [
+    1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 8.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0, 1_000.0,
+];
+
+#[derive(Resource, Clone, Copy)]
+pub(super) struct CloudWindSpeedMultiplier {
+    index: usize,
+    phase_offset_seconds: f64,
+}
+
+impl Default for CloudWindSpeedMultiplier {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            phase_offset_seconds: 0.0,
+        }
+    }
+}
+
+impl CloudWindSpeedMultiplier {
+    pub(super) fn multiplier(self) -> f64 {
+        CLOUD_WIND_SPEED_MULTIPLIERS[self.index]
+    }
+
+    fn effective_elapsed_seconds(self, elapsed_seconds: f64) -> f64 {
+        elapsed_seconds * self.multiplier() + self.phase_offset_seconds
+    }
+
+    fn cycle(&mut self, elapsed_seconds: f64) -> Result<f64, String> {
+        let previous_multiplier = self.multiplier();
+        let next_index = (self.index + 1) % CLOUD_WIND_SPEED_MULTIPLIERS.len();
+        let next_multiplier = CLOUD_WIND_SPEED_MULTIPLIERS[next_index];
+        let next_phase_offset =
+            self.phase_offset_seconds + elapsed_seconds * (previous_multiplier - next_multiplier);
+        if !next_phase_offset.is_finite() {
+            return Err("cloud wind phase offset overflowed".to_owned());
+        }
+
+        self.index = next_index;
+        self.phase_offset_seconds = next_phase_offset;
+        Ok(next_multiplier)
+    }
+}
 
 type SolarMappedMaterial = ExtendedMaterial<StandardMaterial, SolarMappedLighting>;
 
@@ -53,6 +101,7 @@ impl Plugin for SystemScenePlugin {
             ..default()
         })
         .init_resource::<SandboxClock>()
+        .init_resource::<CloudWindSpeedMultiplier>()
         .init_resource::<DisplayScale>()
         .init_resource::<NavigationState>()
         .init_resource::<ActionQueue>()
@@ -86,6 +135,7 @@ struct SelectionIndicator;
 #[derive(Component)]
 struct RenderProxy {
     body_id: BodyId,
+    mesh_lod_index: usize,
 }
 
 #[derive(Component)]
@@ -93,8 +143,10 @@ struct StarLight {
     body_id: BodyId,
 }
 
-#[derive(Resource)]
-struct SharedSphereMesh(Handle<Mesh>);
+#[derive(Clone, Resource)]
+struct SharedSphereMeshes {
+    levels: [Handle<Mesh>; SPHERE_LOD_LEVEL_COUNT],
+}
 
 #[derive(Resource, Default)]
 struct PendingSystemReplacement(Option<PendingReplacement>);
@@ -185,6 +237,8 @@ pub(super) struct SurfaceAppearance {
     pub(super) turbulence_strength: f32,
     pub(super) storm_strength: f32,
     pub(super) cloud_relief_strength: f32,
+    pub(super) cloud_wind_speed_m_s: f32,
+    pub(super) cloud_wind_shear: f32,
     noise_offset: Vec3,
     features: [Vec4; SURFACE_FEATURE_COUNT],
 }
@@ -222,8 +276,8 @@ fn spawn_system_scene(
     display_scale: Res<DisplayScale>,
     mut presentation: ResMut<PresentationState>,
 ) {
-    let sphere_mesh = meshes.add(Sphere::new(1.0).mesh().ico(5).expect("valid icosphere"));
-    commands.insert_resource(SharedSphereMesh(sphere_mesh.clone()));
+    let sphere_meshes = create_sphere_lod_meshes(&mut meshes);
+    commands.insert_resource(sphere_meshes.clone());
     let bodies = body_records
         .iter()
         .map(|(entity, record)| (entity, record.clone()))
@@ -234,7 +288,7 @@ fn spawn_system_scene(
         .collect();
     populate_presentation(
         &mut commands,
-        &sphere_mesh,
+        &sphere_meshes,
         bodies,
         frames,
         metadata.seed,
@@ -275,10 +329,205 @@ fn spawn_system_scene(
     ));
 }
 
+// Each finer sphere stores the position on its parent icosphere at every
+// vertex. The vertex shader morphs from those parent positions to the refined
+// sphere across a projected-size interval, so LOD changes preserve the outline.
+fn create_sphere_lod_meshes(meshes: &mut Assets<Mesh>) -> SharedSphereMeshes {
+    let golden_ratio = (1.0 + 5.0_f32.sqrt()) * 0.5;
+    let mut vertices = vec![
+        Vec3::new(-1.0, golden_ratio, 0.0),
+        Vec3::new(1.0, golden_ratio, 0.0),
+        Vec3::new(-1.0, -golden_ratio, 0.0),
+        Vec3::new(1.0, -golden_ratio, 0.0),
+        Vec3::new(0.0, -1.0, golden_ratio),
+        Vec3::new(0.0, 1.0, golden_ratio),
+        Vec3::new(0.0, -1.0, -golden_ratio),
+        Vec3::new(0.0, 1.0, -golden_ratio),
+        Vec3::new(golden_ratio, 0.0, -1.0),
+        Vec3::new(golden_ratio, 0.0, 1.0),
+        Vec3::new(-golden_ratio, 0.0, -1.0),
+        Vec3::new(-golden_ratio, 0.0, 1.0),
+    ]
+    .into_iter()
+    .map(Vec3::normalize)
+    .collect::<Vec<_>>();
+    let mut faces = vec![
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
+    ]
+    .into_iter()
+    .map(|face| face.map(|index| index as u32))
+    .collect::<Vec<_>>();
+    orient_sphere_faces_outward(&vertices, &mut faces);
+
+    let mut levels = Vec::with_capacity(SPHERE_LOD_LEVEL_COUNT);
+    let maximum_subdivision = SPHERE_LOD_BASE_SUBDIVISIONS + SPHERE_LOD_LEVEL_COUNT as u32 - 1;
+    for subdivision in 1..=maximum_subdivision {
+        let mut midpoint_cache = HashMap::with_capacity(faces.len());
+        let mut child_vertices = vertices.clone();
+        let mut parent_a_positions = vertices.clone();
+        let mut parent_b_positions = vertices.clone();
+        let mut child_faces = Vec::with_capacity(faces.len() * 4);
+
+        for [a, b, c] in faces.iter().copied() {
+            let ab = sphere_midpoint(
+                a,
+                b,
+                &vertices,
+                &mut child_vertices,
+                &mut parent_a_positions,
+                &mut parent_b_positions,
+                &mut midpoint_cache,
+            );
+            let bc = sphere_midpoint(
+                b,
+                c,
+                &vertices,
+                &mut child_vertices,
+                &mut parent_a_positions,
+                &mut parent_b_positions,
+                &mut midpoint_cache,
+            );
+            let ca = sphere_midpoint(
+                c,
+                a,
+                &vertices,
+                &mut child_vertices,
+                &mut parent_a_positions,
+                &mut parent_b_positions,
+                &mut midpoint_cache,
+            );
+            child_faces.extend_from_slice(&[[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]);
+        }
+
+        vertices = child_vertices;
+        faces = child_faces;
+        if subdivision >= SPHERE_LOD_BASE_SUBDIVISIONS {
+            let (parent_a, parent_b) = if subdivision == SPHERE_LOD_BASE_SUBDIVISIONS {
+                (&vertices, &vertices)
+            } else {
+                (&parent_a_positions, &parent_b_positions)
+            };
+            levels.push(meshes.add(icosphere_mesh(&vertices, parent_a, parent_b, &faces)));
+        }
+    }
+
+    let levels: [Handle<Mesh>; SPHERE_LOD_LEVEL_COUNT] = levels
+        .try_into()
+        .unwrap_or_else(|_| panic!("sphere LOD generator produced the wrong level count"));
+    SharedSphereMeshes { levels }
+}
+
+fn sphere_midpoint(
+    first: u32,
+    second: u32,
+    parent_vertices: &[Vec3],
+    child_vertices: &mut Vec<Vec3>,
+    parent_a_positions: &mut Vec<Vec3>,
+    parent_b_positions: &mut Vec<Vec3>,
+    midpoint_cache: &mut HashMap<(u32, u32), u32>,
+) -> u32 {
+    let edge = if first < second {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    if let Some(&index) = midpoint_cache.get(&edge) {
+        return index;
+    }
+
+    let first_position = parent_vertices[first as usize];
+    let second_position = parent_vertices[second as usize];
+    let parent_position = (first_position + second_position) * 0.5;
+    let index = child_vertices.len() as u32;
+    child_vertices.push(parent_position.normalize());
+    parent_a_positions.push(first_position);
+    parent_b_positions.push(second_position);
+    midpoint_cache.insert(edge, index);
+    index
+}
+
+fn orient_sphere_faces_outward(vertices: &[Vec3], faces: &mut [[u32; 3]]) {
+    for [a, b, c] in faces {
+        let first = vertices[*a as usize];
+        let second = vertices[*b as usize];
+        let third = vertices[*c as usize];
+        if (second - first).cross(third - first).dot(first) < 0.0 {
+            std::mem::swap(b, c);
+        }
+    }
+}
+
+fn icosphere_mesh(
+    vertices: &[Vec3],
+    parent_a_positions: &[Vec3],
+    parent_b_positions: &[Vec3],
+    faces: &[[u32; 3]],
+) -> Mesh {
+    let encoded_parent_a = parent_a_positions
+        .iter()
+        .map(|position| {
+            [
+                position.x * 0.5 + 0.5,
+                position.y * 0.5 + 0.5,
+                position.z * 0.5 + 0.5,
+                1.0,
+            ]
+        })
+        .collect::<Vec<_>>();
+    let encoded_parent_b_uv0 = parent_b_positions
+        .iter()
+        .map(|position| [position.x * 0.5 + 0.5, position.y * 0.5 + 0.5])
+        .collect::<Vec<_>>();
+    let encoded_parent_b_uv1 = parent_b_positions
+        .iter()
+        .map(|position| [position.z * 0.5 + 0.5, 0.0])
+        .collect::<Vec<_>>();
+    let indices = faces
+        .iter()
+        .flat_map(|face| face.iter().copied())
+        .collect::<Vec<_>>();
+    let positions = vertices
+        .iter()
+        .map(|position| position.to_array())
+        .collect::<Vec<_>>();
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions.clone());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, encoded_parent_a);
+    // UVs are unused by this procedural material and stay available in every
+    // Bevy prepass variant; together they carry the second geomorph endpoint.
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, encoded_parent_b_uv0);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, encoded_parent_b_uv1);
+    mesh.insert_indices(Indices::U32(indices));
+    mesh
+}
+
 #[allow(clippy::too_many_arguments)]
 fn populate_presentation(
     commands: &mut Commands,
-    sphere_mesh: &Handle<Mesh>,
+    sphere_meshes: &SharedSphereMeshes,
     mut bodies: Vec<(Entity, BodyRecord)>,
     mut frames: Vec<(Entity, OrbitalFrameRecord)>,
     system_seed: u64,
@@ -346,8 +595,11 @@ fn populate_presentation(
         let proxy_entity = commands
             .spawn((
                 Name::new(format!("visual proxy for {}", record.id)),
-                RenderProxy { body_id: record.id },
-                Mesh3d(sphere_mesh.clone()),
+                RenderProxy {
+                    body_id: record.id,
+                    mesh_lod_index: 0,
+                },
+                Mesh3d(sphere_meshes.levels[0].clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_scale(Vec3::splat(presentation_radius)),
             ))
@@ -448,6 +700,14 @@ fn process_navigation_input(input: NavigationInput) {
         actions.push_local(GameAction::CycleScaleMode);
     }
 
+    if keyboard.just_pressed(KeyCode::KeyT) {
+        actions.push_local(GameAction::CycleSimulationSpeed);
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyW) {
+        actions.push_local(GameAction::CycleCloudWindSpeedMultiplier);
+    }
+
     if keyboard.just_pressed(KeyCode::Space) {
         actions.push_local(if clock.is_paused() {
             GameAction::ResumeTime
@@ -541,6 +801,7 @@ struct GameActionExecution<'w, 's> {
     navigation: ResMut<'w, NavigationState>,
     display_scale: ResMut<'w, DisplayScale>,
     clock: ResMut<'w, SandboxClock>,
+    cloud_wind_speed_multiplier: ResMut<'w, CloudWindSpeedMultiplier>,
     ambient_light: ResMut<'w, GlobalAmbientLight>,
     actions: ResMut<'w, ActionQueue>,
     presentation: Res<'w, PresentationState>,
@@ -573,6 +834,7 @@ fn process_game_actions(context: GameActionExecution) {
         mut navigation,
         mut display_scale,
         mut clock,
+        mut cloud_wind_speed_multiplier,
         mut ambient_light,
         mut actions,
         presentation,
@@ -632,6 +894,7 @@ fn process_game_actions(context: GameActionExecution) {
                 &mut navigation,
                 &mut display_scale,
                 &mut clock,
+                &mut cloud_wind_speed_multiplier,
                 &mut ambient_light,
                 camera,
                 projection,
@@ -667,7 +930,7 @@ fn apply_pending_regeneration(
     mut navigation: ResMut<NavigationState>,
     display_scale: Res<DisplayScale>,
     mut diagnostics: ResMut<RegenerationDiagnostics>,
-    sphere_mesh: Res<SharedSphereMesh>,
+    sphere_meshes: Res<SharedSphereMeshes>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     star_lights: Query<Entity, With<StarLight>>,
     #[cfg(feature = "dev-control")] mut actions: ResMut<ActionQueue>,
@@ -717,7 +980,7 @@ fn apply_pending_regeneration(
         .collect();
     populate_presentation(
         &mut commands,
-        &sphere_mesh.0,
+        &sphere_meshes,
         bodies,
         frames,
         metadata.seed,
@@ -753,6 +1016,7 @@ fn apply_game_action(
     navigation: &mut NavigationState,
     display_scale: &mut DisplayScale,
     clock: &mut SandboxClock,
+    cloud_wind_speed_multiplier: &mut CloudWindSpeedMultiplier,
     ambient_light: &mut GlobalAmbientLight,
     camera: &Camera,
     projection: &Projection,
@@ -859,6 +1123,34 @@ fn apply_game_action(
                     vertical_fov_rad: vertical_fov(projection),
                 },
             );
+        }
+        GameAction::CycleSimulationSpeed => {
+            let (label, time_scale, paused) = if clock.is_paused() || clock.time_scale() == 0.0 {
+                ("real time", 1.0, false)
+            } else if clock.time_scale() == 1.0 {
+                ("1/32 default", DEFAULT_SANDBOX_TIME_SCALE / 32.0, false)
+            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 32.0 {
+                ("1/16 default", DEFAULT_SANDBOX_TIME_SCALE / 16.0, false)
+            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 16.0 {
+                ("1/8 default", DEFAULT_SANDBOX_TIME_SCALE / 8.0, false)
+            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 8.0 {
+                ("1/4 default", DEFAULT_SANDBOX_TIME_SCALE / 4.0, false)
+            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 4.0 {
+                ("half default", DEFAULT_SANDBOX_TIME_SCALE * 0.5, false)
+            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE * 0.5 {
+                ("default", DEFAULT_SANDBOX_TIME_SCALE, false)
+            } else {
+                ("stopped", clock.time_scale(), true)
+            };
+            clock
+                .set_time_scale(time_scale)
+                .map_err(|error| error.to_string())?;
+            clock.set_paused(paused);
+            info!("simulation speed: {label}");
+        }
+        GameAction::CycleCloudWindSpeedMultiplier => {
+            let multiplier = cloud_wind_speed_multiplier.cycle(clock.elapsed_seconds())?;
+            info!("gas giant cloud wind speed multiplier: {multiplier}x");
         }
         GameAction::SetScaleMode { mode } => {
             display_scale.set_mode(mode);
@@ -1622,16 +1914,34 @@ fn vertical_fov(projection: &Projection) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn animate_system_scene(
     clock: Res<SandboxClock>,
+    cloud_wind_speed_multiplier: Res<CloudWindSpeedMultiplier>,
     display_scale: Res<DisplayScale>,
     navigation: Res<NavigationState>,
+    camera: SceneCameraSingle,
+    window: PrimaryWindowSingle,
+    sphere_meshes: Res<SharedSphereMeshes>,
     mut presentation: ResMut<PresentationState>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     body_records: Query<&BodyRecord>,
     frame_records: Query<&OrbitalFrameRecord>,
-    mut render_proxies: Query<(&RenderProxy, &mut Transform), (Without<Gizmo>, Without<StarLight>)>,
+    mut render_proxies: Query<
+        (&mut RenderProxy, &mut Transform, &mut Mesh3d),
+        (Without<Gizmo>, Without<StarLight>),
+    >,
     mut star_lights: Query<(&StarLight, &mut Transform, &mut PointLight)>,
     mut gizmos: Gizmos,
 ) {
+    let (camera, _, projection) = *camera;
+    let viewport_height = camera
+        .physical_viewport_size()
+        .map_or_else(
+            || UVec2::new(window.physical_width(), window.physical_height()),
+            |size| size,
+        )
+        .y as f32;
+    let vertical_fov_rad = vertical_fov(projection);
+    let cloud_elapsed_seconds =
+        cloud_wind_speed_multiplier.effective_elapsed_seconds(clock.elapsed_seconds());
     presentation.display_positions.clear();
     presentation.display_radii.clear();
     presentation.physical_positions_m.clear();
@@ -1959,15 +2269,53 @@ fn animate_system_scene(
             inverse_orientation.z as f32,
             inverse_orientation.w as f32,
         );
+        let camera_depth = (display_position - camera_position).dot(view_direction);
+        let projected_diameter_px = if camera_depth > 0.0 && viewport_height > 0.0 {
+            (2.0 * (display_radius / camera_depth).atan() / vertical_fov_rad * viewport_height)
+                .max(0.0)
+        } else {
+            0.0
+        };
+        let (mesh_lod_index, mesh_morph) = sphere_lod_for_projected_diameter(projected_diameter_px);
+        let close_detail = if body_link.kind == BodyKind::GasGiant {
+            smoothstep01((projected_diameter_px - 180.0) / (520.0 - 180.0))
+        } else {
+            0.0
+        };
+        let projected_view_fraction = projected_diameter_px / viewport_height.max(1.0);
+        let relief_detail = if body_link.kind == BodyKind::GasGiant {
+            smoothstep01((projected_view_fraction - 1.2) / (1.8 - 1.2))
+        } else {
+            0.0
+        };
+        let wind_phase = cloud_wind_phase(
+            cloud_elapsed_seconds,
+            body_link.appearance.cloud_wind_speed_m_s,
+            body.radius_m,
+        );
+        let gas_flow = Vec4::new(
+            wind_phase,
+            body_link.appearance.cloud_wind_shear,
+            body_link.appearance.cloud_wind_speed_m_s,
+            0.0,
+        );
+        let lod = Vec4::new(mesh_morph, close_detail, relief_detail, 0.0);
         if materials.get(&body_link.material).is_some_and(|material| {
-            material.extension.params.position_transform != position_transform
-                || material.extension.params.local_from_world != local_from_world
-                || material.extension.params.illumination.x != lighting_gain
-        }) && let Some(mut material) = materials.get_mut(&body_link.material)
-        {
-            material.extension.params.position_transform = position_transform;
-            material.extension.params.local_from_world = local_from_world;
-            material.extension.params.illumination.x = lighting_gain;
+            let params = &material.extension.params;
+            params.position_transform != position_transform
+                || params.local_from_world != local_from_world
+                || params.illumination.x != lighting_gain
+                || params.gas_flow != gas_flow
+                || params.lod != lod
+        }) {
+            if let Some(mut material) = materials.get_mut(&body_link.material) {
+                let params = &mut material.extension.params;
+                params.position_transform = position_transform;
+                params.local_from_world = local_from_world;
+                params.illumination.x = lighting_gain;
+                params.gas_flow = gas_flow;
+                params.lod = lod;
+            }
         }
 
         let parent_bound = body_link
@@ -2017,8 +2365,14 @@ fn animate_system_scene(
         presentation.orbit_bounds.push(orbit_bound);
         presentation.system_pan_radius = presentation.system_pan_radius.max(orbit_bound);
 
-        if let Ok((proxy, mut transform)) = render_proxies.get_mut(body_link.proxy_entity) {
+        if let Ok((mut proxy, mut transform, mut mesh)) =
+            render_proxies.get_mut(body_link.proxy_entity)
+        {
             debug_assert_eq!(proxy.body_id, body_link.body_id);
+            if proxy.mesh_lod_index != mesh_lod_index {
+                mesh.0 = sphere_meshes.levels[mesh_lod_index].clone();
+                proxy.mesh_lod_index = mesh_lod_index;
+            }
             transform.translation = display_position;
             transform.scale = Vec3::splat(display_radius);
             transform.rotation = Quat::from_xyzw(
@@ -2087,6 +2441,47 @@ fn animate_system_scene(
     }
 }
 
+fn sphere_lod_for_projected_diameter(projected_diameter_px: f32) -> (usize, f32) {
+    if !projected_diameter_px.is_finite() || projected_diameter_px < SPHERE_LOD_BASE_DIAMETER_PX {
+        return (0, 0.0);
+    }
+
+    let mut lower_bound = SPHERE_LOD_BASE_DIAMETER_PX;
+    for mesh_lod_index in 1..SPHERE_LOD_LEVEL_COUNT {
+        let upper_bound = lower_bound * 2.0;
+        if projected_diameter_px < upper_bound {
+            let amount = (projected_diameter_px - lower_bound) / (upper_bound - lower_bound);
+            return (mesh_lod_index, smoothstep01(amount));
+        }
+        lower_bound = upper_bound;
+    }
+
+    (SPHERE_LOD_LEVEL_COUNT - 1, 1.0)
+}
+
+fn smoothstep01(amount: f32) -> f32 {
+    let amount = amount.clamp(0.0, 1.0);
+    amount * amount * (3.0 - 2.0 * amount)
+}
+
+fn cloud_wind_phase(elapsed_seconds: f64, wind_speed_m_s: f32, radius_m: f64) -> f32 {
+    if !elapsed_seconds.is_finite()
+        || !wind_speed_m_s.is_finite()
+        || wind_speed_m_s <= 0.0
+        || !radius_m.is_finite()
+        || radius_m <= 0.0
+    {
+        return 0.0;
+    }
+
+    let angular_rate = f64::from(wind_speed_m_s) / radius_m;
+    let period_seconds = TAU / angular_rate;
+    if !period_seconds.is_finite() || period_seconds <= 0.0 {
+        return 0.0;
+    }
+    (elapsed_seconds.rem_euclid(period_seconds) * angular_rate).rem_euclid(TAU) as f32
+}
+
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
 struct SolarMappedLighting {
     #[uniform(100)]
@@ -2106,6 +2501,8 @@ struct SolarMappedUniform {
     band_traits: [Vec4; MAX_GAS_GIANT_BANDS],
     relief: Vec4,
     gas: Vec4,
+    gas_flow: Vec4,
+    lod: Vec4,
     features: [Vec4; SURFACE_FEATURE_COUNT],
 }
 
@@ -2161,6 +2558,13 @@ impl SolarMappedUniform {
                 appearance.cloud_relief_strength,
                 appearance.storm_strength,
             ),
+            gas_flow: Vec4::new(
+                0.0,
+                appearance.cloud_wind_shear,
+                appearance.cloud_wind_speed_m_s,
+                0.0,
+            ),
+            lod: Vec4::ZERO,
             features: appearance.features,
         }
     }
@@ -2283,29 +2687,69 @@ struct GasGiantTraits {
     turbulence_strength: f32,
     storm_strength: f32,
     cloud_relief_strength: f32,
+    cloud_wind_speed_m_s: f32,
+    cloud_wind_shear: f32,
     storm_count: usize,
     irradiation_factor: f32,
 }
 
-fn mean_gas_giant_irradiation_factor(body: &BodyRecord, stellar_luminosity_w: f64) -> f32 {
+fn mean_gas_giant_log10_irradiation_flux(
+    body: &BodyRecord,
+    stellar_luminosity_w: f64,
+) -> Option<f64> {
     let Some(orbit) = body.orbit else {
-        return 0.0;
+        return None;
     };
     if stellar_luminosity_w <= 0.0 || !stellar_luminosity_w.is_finite() {
-        return 0.0;
+        return None;
     }
 
     let semi_major_axis_au = orbit.semi_major_axis_m / ASTRONOMICAL_UNIT_M;
     if semi_major_axis_au <= 0.0 || !semi_major_axis_au.is_finite() {
-        return 0.0;
+        return None;
     }
 
     // Time-averaged inverse-square flux for a Kepler ellipse. The luminosity sum
     // is a low-cost tendency for multi-star systems, not a climate solution.
-    let log10_flux = (stellar_luminosity_w / SOLAR_LUMINOSITY_W).log10()
-        - 2.0 * semi_major_axis_au.log10()
-        - 0.5 * (1.0 - orbit.eccentricity * orbit.eccentricity).log10();
+    Some(
+        (stellar_luminosity_w / SOLAR_LUMINOSITY_W).log10()
+            - 2.0 * semi_major_axis_au.log10()
+            - 0.5 * (1.0 - orbit.eccentricity * orbit.eccentricity).log10(),
+    )
+}
+
+fn mean_gas_giant_irradiation_factor(body: &BodyRecord, stellar_luminosity_w: f64) -> f32 {
+    let Some(log10_flux) = mean_gas_giant_log10_irradiation_flux(body, stellar_luminosity_w) else {
+        return 0.0;
+    };
     ((log10_flux + 3.0) / 2.5).clamp(0.0, 1.0) as f32
+}
+
+fn generate_gas_giant_cloud_wind(
+    random: &mut AppearanceRandom,
+    body: &BodyRecord,
+    stellar_luminosity_w: f64,
+) -> (f32, f32) {
+    let log10_flux = mean_gas_giant_log10_irradiation_flux(body, stellar_luminosity_w)
+        .unwrap_or(-6.0)
+        .clamp(-12.0, 12.0);
+    let stellar_flux = 10.0_f64.powf(log10_flux);
+    let equilibrium_temperature_k = 278.3 * stellar_flux.powf(0.25);
+    let irradiation_wind_m_s = 350.0 * (equilibrium_temperature_k / 278.3 - 1.0).max(0.0).sqrt();
+    let intrinsic_wind_m_s = random.range_f32(150.0, 500.0);
+    let rotation_rate = body.spin.angular_speed_rad_s.abs();
+    let reference_rotation_rate = TAU / (9.925 * 3_600.0);
+    let rotation_factor = (rotation_rate / reference_rotation_rate)
+        .clamp(0.4, 4.0)
+        .sqrt()
+        .clamp(0.65, 1.6);
+    let wind_speed_m_s = ((f64::from(intrinsic_wind_m_s).powi(2) + irradiation_wind_m_s.powi(2))
+        .sqrt()
+        * f64::from(rotation_factor)
+        * f64::from(random.range_f32(0.85, 1.15)))
+    .clamp(80.0, 3_500.0) as f32;
+    let differential_shear = random.range_f32(0.08, 0.24);
+    (wind_speed_m_s, differential_shear)
 }
 
 fn interpolate_color(first: [f32; 3], second: [f32; 3], amount: f32) -> [f32; 3] {
@@ -2569,6 +3013,8 @@ fn generate_gas_giant_palette(
             turbulence_strength,
             storm_strength,
             cloud_relief_strength,
+            cloud_wind_speed_m_s: 0.0,
+            cloud_wind_shear: 0.0,
             storm_count,
             irradiation_factor,
         },
@@ -2603,8 +3049,12 @@ fn surface_appearance(
         ),
         BodyKind::GasGiant => {
             let irradiation_factor = mean_gas_giant_irradiation_factor(body, stellar_luminosity_w);
-            let (palette, traits) =
+            let (palette, mut traits) =
                 generate_gas_giant_palette(&mut random, irradiation_factor, gas_settings);
+            let (wind_speed_m_s, wind_shear) =
+                generate_gas_giant_cloud_wind(&mut random, body, stellar_luminosity_w);
+            traits.cloud_wind_speed_m_s = wind_speed_m_s;
+            traits.cloud_wind_shear = wind_shear;
             gas_traits = Some(traits);
             (palette.profile, 2.0, palette)
         }
@@ -2781,6 +3231,8 @@ fn surface_appearance(
         turbulence_strength: 0.0,
         storm_strength: 0.0,
         cloud_relief_strength: 0.0,
+        cloud_wind_speed_m_s: 0.0,
+        cloud_wind_shear: 0.0,
         storm_count: 0,
         irradiation_factor: 0.0,
     });
@@ -2807,6 +3259,8 @@ fn surface_appearance(
         turbulence_strength: gas_traits.turbulence_strength,
         storm_strength: gas_traits.storm_strength,
         cloud_relief_strength: gas_traits.cloud_relief_strength,
+        cloud_wind_speed_m_s: gas_traits.cloud_wind_speed_m_s,
+        cloud_wind_shear: gas_traits.cloud_wind_shear,
         noise_offset: Vec3::new(
             random.range_f32(-64.0, 64.0),
             random.range_f32(-64.0, 64.0),

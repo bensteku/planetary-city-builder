@@ -29,7 +29,14 @@ struct SolarMappedLighting {
     band_traits: array<vec4<f32>, 10>,
     relief: vec4<f32>,
     gas: vec4<f32>,
+    gas_flow: vec4<f32>,
+    lod: vec4<f32>,
     features: array<vec4<f32>, 32>,
+}
+
+struct DisplacedSurfacePoint {
+    position: vec3<f32>,
+    normal: vec3<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -40,19 +47,68 @@ fn rotate_by_quaternion(vector: vec3<f32>, quaternion: vec4<f32>) -> vec3<f32> {
     return vector + 2.0 * cross(axis, cross(axis, vector) + quaternion.w * vector);
 }
 
-fn hash_lattice(point: vec3<i32>) -> f32 {
+fn hash_lattice_bits(point: vec3<i32>) -> u32 {
     var value = bitcast<u32>(point.x) * 374761393u
         + bitcast<u32>(point.y) * 668265263u
         + bitcast<u32>(point.z) * 2246822519u;
     value = (value ^ (value >> 13u)) * 1274126177u;
     value = value ^ (value >> 16u);
+    return value;
+}
+
+fn hash_lattice(point: vec3<i32>) -> f32 {
+    let value = hash_lattice_bits(point);
     return f32(value & 16777215u) / 16777215.0;
+}
+
+fn gradient_dot(hash: u32, offset: vec3<f32>) -> f32 {
+    // Twelve edge-aligned gradients, with four duplicated orientations, avoid
+    // the axis-aligned value-noise cells that read as blocky at probe distance.
+    let choice = hash & 15u;
+    let u = select(offset.y, offset.x, choice < 8u);
+    let v = select(
+        offset.z,
+        select(offset.x, offset.y, choice < 4u),
+        choice == 12u || choice == 14u || choice < 4u
+    );
+    let u_sign = select(1.0, -1.0, (choice & 1u) != 0u);
+    let v_sign = select(1.0, -1.0, (choice & 2u) != 0u);
+    return u * u_sign + v * v_sign;
+}
+
+fn gradient_noise(point: vec3<f32>) -> f32 {
+    let lattice = vec3<i32>(floor(point));
+    let fraction = fract(point);
+    let fade = fraction * fraction * fraction
+        * (fraction * (fraction * 6.0 - 15.0) + 10.0);
+    let c100 = vec3<i32>(1, 0, 0);
+    let c010 = vec3<i32>(0, 1, 0);
+    let c001 = vec3<i32>(0, 0, 1);
+    let n000 = gradient_dot(hash_lattice_bits(lattice), fraction);
+    let n100 = gradient_dot(hash_lattice_bits(lattice + c100), fraction - vec3<f32>(1.0, 0.0, 0.0));
+    let n010 = gradient_dot(hash_lattice_bits(lattice + c010), fraction - vec3<f32>(0.0, 1.0, 0.0));
+    let n110 = gradient_dot(hash_lattice_bits(lattice + c100 + c010), fraction - vec3<f32>(1.0, 1.0, 0.0));
+    let n001 = gradient_dot(hash_lattice_bits(lattice + c001), fraction - vec3<f32>(0.0, 0.0, 1.0));
+    let n101 = gradient_dot(hash_lattice_bits(lattice + c100 + c001), fraction - vec3<f32>(1.0, 0.0, 1.0));
+    let n011 = gradient_dot(hash_lattice_bits(lattice + c010 + c001), fraction - vec3<f32>(0.0, 1.0, 1.0));
+    let n111 = gradient_dot(hash_lattice_bits(lattice + c100 + c010 + c001), fraction - vec3<f32>(1.0));
+    let x00 = mix(n000, n100, fade.x);
+    let x10 = mix(n010, n110, fade.x);
+    let x01 = mix(n001, n101, fade.x);
+    let x11 = mix(n011, n111, fade.x);
+    let noise = mix(mix(x00, x10, fade.y), mix(x01, x11, fade.y), fade.z);
+    // Preserve the noise's smooth gradient. Clamping its extrema made broad flat
+    // regions with outlined edges, which looked like contour maps at close range.
+    return 0.5 + noise * 0.65;
 }
 
 fn value_noise(point: vec3<f32>) -> f32 {
     let lattice = vec3<i32>(floor(point));
     let fraction = fract(point);
-    let fade = fraction * fraction * (vec3<f32>(3.0) - 2.0 * fraction);
+    // Quintic interpolation removes the visible derivative changes at lattice
+    // cell boundaries that made the old close-up detail look blocky.
+    let fade = fraction * fraction * fraction
+        * (fraction * (fraction * 6.0 - 15.0) + 10.0);
     let one = vec3<i32>(1, 0, 0);
     let x00 = mix(hash_lattice(lattice), hash_lattice(lattice + one), fade.x);
     let x10 = mix(
@@ -76,8 +132,10 @@ fn value_noise(point: vec3<f32>) -> f32 {
 fn value_noise_with_gradient(point: vec3<f32>) -> vec4<f32> {
     let lattice = vec3<i32>(floor(point));
     let fraction = fract(point);
-    let fade = fraction * fraction * (vec3<f32>(3.0) - 2.0 * fraction);
-    let fade_derivative = 6.0 * fraction * (vec3<f32>(1.0) - fraction);
+    let fade = fraction * fraction * fraction
+        * (fraction * (fraction * 6.0 - 15.0) + 10.0);
+    let fade_derivative = 30.0 * fraction * fraction
+        * (fraction - vec3<f32>(1.0)) * (fraction - vec3<f32>(1.0));
     let x_step = vec3<i32>(1, 0, 0);
     let y_step = vec3<i32>(0, 1, 0);
     let z_step = vec3<i32>(0, 0, 1);
@@ -171,45 +229,144 @@ fn rocky_surface_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(height, gradient);
 }
 
-// Gas-giant relief is a render-only cloud-top envelope for close-up shading. It does
-// not represent a solid surface, collision boundary, or simulated atmospheric volume.
+fn advect_gas_direction(direction: vec3<f32>) -> vec3<f32> {
+    let gas = solar_mapped_lighting.gas;
+    let flow = solar_mapped_lighting.gas_flow;
+    let latitude = asin(clamp(direction.z, -1.0, 1.0));
+    let longitude = atan2(direction.y, direction.x);
+    // Differential zonal winds are generated with the body and advect every cloud
+    // layer and storm by the same simulation-time phase, independent of zoom.
+    let jet_rate = 1.0 + flow.y * sin(latitude * gas.x + 1.5707963);
+    let advected_longitude = longitude - flow.x * jet_rate;
+    let latitude_cosine = cos(latitude);
+    return vec3<f32>(
+        latitude_cosine * cos(advected_longitude),
+        latitude_cosine * sin(advected_longitude),
+        sin(latitude)
+    );
+}
+
+// Gas-giant relief is a render-only, opaque cloud-top envelope. Close-up layers
+// add modest relief and storm uplift; this is not a volume, collision surface,
+// atmospheric simulation, or landing surface.
 fn gas_cloud_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
     let offset = solar_mapped_lighting.noise_offset.xyz;
     let gas = solar_mapped_lighting.gas;
     let relief = gas.z;
+    let relief_detail = solar_mapped_lighting.lod.z;
+    // Keep the globe close to a smooth sphere while it is fully framed. The
+    // increasingly visible cloud-top relief is reserved for close inspection.
+    let broad_relief = relief * mix(0.12, 0.62, relief_detail);
     let broad_noise = value_noise_with_gradient(direction * 5.0 + offset);
     let detail_noise = value_noise_with_gradient(direction * 13.0 + offset * 1.73);
     let turbulence = gas.y;
     let phase = direction.z * gas.x + (broad_noise.x - 0.5) * turbulence * 8.0;
     let phase_gradient = vec3<f32>(0.0, 0.0, gas.x)
         + broad_noise.yzw * (5.0 * turbulence * 8.0);
-    let height = (sin(phase) * 0.28
-        + (broad_noise.x - 0.5) * 0.38
-        + (detail_noise.x - 0.5) * 0.34) * relief;
-    let gradient = (cos(phase) * phase_gradient * 0.28
-        + broad_noise.yzw * (5.0 * 0.38)
-        + detail_noise.yzw * (13.0 * 0.34)) * relief;
+    // The broad rendered belt colors should not become giant topographic ridges
+    // at close zoom. Keep their displacement subordinate to cloud decks/storms.
+    var height = (sin(phase) * 0.055
+        + (broad_noise.x - 0.5) * 0.12
+        + (detail_noise.x - 0.5) * 0.08) * broad_relief;
+    var gradient = (cos(phase) * phase_gradient * 0.055
+        + broad_noise.yzw * (5.0 * 0.12)
+        + detail_noise.yzw * (13.0 * 0.08)) * broad_relief;
+
+    if relief_detail > 0.001 {
+        // A broad, warped upper deck adds coherent cloud masses. Fine texture
+        // stays in the fragment shader so close-up normals do not turn into
+        // noisy contour lines at the mesh's vertex spacing.
+        let cloud_warp = value_noise_with_gradient(direction * 4.0 + offset * 2.17);
+        let warped_direction = normalize(direction + cloud_warp.yzw * 0.10);
+        let upper_deck = value_noise_with_gradient(warped_direction * 15.0 + offset * 2.93);
+        let deck_strength = relief * relief_detail * (0.34 + turbulence * 0.18);
+        height = height + (upper_deck.x - 0.5) * deck_strength;
+        gradient = gradient + upper_deck.yzw * (15.0 * deck_strength);
+
+        // Storms rise slightly above the average cloud deck, rather than reading
+        // as painted-on discs when the camera reaches the close-up tier.
+        for (var storm_index = 0u; storm_index < 8u; storm_index = storm_index + 1u) {
+            if f32(storm_index) < solar_mapped_lighting.noise_offset.w {
+                let storm = solar_mapped_lighting.features[storm_index];
+                let difference = direction - storm.xyz;
+                let distance = sqrt(max(dot(difference, difference), 0.000001));
+                let radius = storm.w * 1.55;
+                if distance < radius {
+                    let uplift = 1.0 - smoothstep(radius * 0.12, radius, distance);
+                    let uplift_scale = relief * relief_detail * (0.68 + turbulence * 0.24);
+                    height = height + uplift * uplift_scale;
+                    gradient = gradient - difference / distance
+                        * smoothstep_derivative(radius * 0.12, radius, distance) * uplift_scale;
+                }
+            }
+        }
+    }
     return vec4<f32>(height, gradient);
+}
+
+fn surface_height_and_gradient(direction: vec3<f32>, surface_kind: f32) -> vec4<f32> {
+    if surface_kind > 1.5 && surface_kind < 2.5 {
+        return gas_cloud_height_and_gradient(advect_gas_direction(direction));
+    }
+    if (surface_kind > 0.5 && surface_kind < 1.5) || surface_kind > 2.5 {
+        return rocky_surface_height_and_gradient(direction);
+    }
+    return vec4<f32>(0.0);
+}
+
+fn displaced_surface_point(direction: vec3<f32>, surface_kind: f32) -> DisplacedSurfacePoint {
+    let height_gradient = surface_height_and_gradient(direction, surface_kind);
+    let tangent_gradient = height_gradient.yzw - direction * dot(direction, height_gradient.yzw);
+    let normal_strength = select(1.0, 0.72, surface_kind > 1.5 && surface_kind < 2.5);
+    var point: DisplacedSurfacePoint;
+    point.position = direction * (1.0 + height_gradient.x);
+    point.normal = normalize(direction - tangent_gradient * normal_strength);
+    return point;
 }
 
 @vertex
 fn vertex(vertex_input: Vertex) -> VertexOutput {
     let vertex_index = vertex_input.instance_index;
     var vertex = decompress_vertex(vertex_input, vertex_index);
-
+    // Color stores parent endpoint A; UV0 and UV1 store endpoint B. These
+    // procedural spheres do not use texture coordinates, so emit zero UVs.
+    let parent_a = normalize(vertex.color.xyz * 2.0 - vec3<f32>(1.0));
+    let parent_b = normalize(vec3<f32>(
+        vertex.uv * 2.0 - vec2<f32>(1.0),
+        vertex.uv_b.x * 2.0 - 1.0
+    ));
+    let morph = solar_mapped_lighting.lod.x;
     let surface_kind = solar_mapped_lighting.surface.x;
-    if surface_kind > 1.5 && surface_kind < 2.5 {
-        let direction = normalize(vertex.position);
-        let height_gradient = gas_cloud_height_and_gradient(direction);
-        let tangent_gradient = height_gradient.yzw - direction * dot(direction, height_gradient.yzw);
-        vertex.position = direction * (length(vertex.position) + height_gradient.x);
-        vertex.normal = normalize(direction - tangent_gradient);
-    } else if (surface_kind > 0.5 && surface_kind < 1.5) || surface_kind > 2.5 {
-        let direction = normalize(vertex.position);
-        let height_gradient = rocky_surface_height_and_gradient(direction);
-        let tangent_gradient = height_gradient.yzw - direction * dot(direction, height_gradient.yzw);
-        vertex.position = direction * (length(vertex.position) + height_gradient.x);
-        vertex.normal = normalize(direction - tangent_gradient);
+    if dot(parent_a - parent_b, parent_a - parent_b) < 0.00000001 {
+        // Reused parent vertices already lie on the fine mesh; evaluate the
+        // displaced point once instead of doing redundant edge and fine work.
+        let point = displaced_surface_point(parent_a, surface_kind);
+        vertex.position = point.position;
+        vertex.normal = point.normal;
+    } else if morph < 0.9999 {
+        // Morph against the already displaced parent edge. This makes each
+        // finer icosphere exactly coincide with its parent mesh at morph=0,
+        // including shader relief, removing the visible one-step LOD pop.
+        let parent_a_surface = displaced_surface_point(parent_a, surface_kind);
+        var parent_b_surface = parent_a_surface;
+        if distance(parent_a, parent_b) > 0.000001 {
+            parent_b_surface = displaced_surface_point(parent_b, surface_kind);
+        }
+        let parent_position = (parent_a_surface.position + parent_b_surface.position) * 0.5;
+        let parent_normal = normalize(parent_a_surface.normal + parent_b_surface.normal);
+
+        if morph <= 0.0001 {
+            vertex.position = parent_position;
+            vertex.normal = parent_normal;
+        } else {
+            let fine_point = displaced_surface_point(normalize(vertex.position), surface_kind);
+            vertex.position = mix(parent_position, fine_point.position, morph);
+            vertex.normal = normalize(mix(parent_normal, fine_point.normal, morph));
+        }
+    } else {
+        let point = displaced_surface_point(normalize(vertex.position), surface_kind);
+        vertex.position = point.position;
+        vertex.normal = point.normal;
     }
 
     let world_from_local = mesh_functions::get_world_from_local(vertex_index);
@@ -233,9 +390,11 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     out.world_normal = mesh_functions::mesh_normal_local_to_world(vertex.normal, vertex_index);
 }
 @if(VERTEX_UVS_A)
-    out.uv = vertex.uv;
+    out.uv = vec2<f32>(0.0);
 @if(VERTEX_UVS_B)
-    out.uv_b = vertex.uv_b;
+    out.uv_b = vec2<f32>(0.0);
+@if(VERTEX_COLORS)
+    out.color = vec4<f32>(1.0);
     return out;
 }
 
@@ -245,7 +404,7 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         return base_color;
     }
 
-    let local_direction = normalize(rotate_by_quaternion(
+    var local_direction = normalize(rotate_by_quaternion(
         normalize(world_normal),
         solar_mapped_lighting.local_from_world
     ));
@@ -256,10 +415,12 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
     var color = base_color.rgb;
 
     if surface_kind > 1.5 && surface_kind < 2.5 {
+        local_direction = advect_gas_direction(local_direction);
         // Spin is local +Z. Longitude/latitude noise has low frequency along the
         // east-west flow and high frequency across it, so cloud filaments follow rotation.
         let turbulence = solar_mapped_lighting.gas.y;
         let band_contrast = solar_mapped_lighting.surface.y;
+        let close_detail = solar_mapped_lighting.lod.y;
         // Cold, weakly irradiated giants should read as one broad cloud mass.
         // Increase lane contrast continuously with the generated band strength;
         // the cold end keeps only softly smeared zonal variation.
@@ -277,21 +438,83 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         let longitude_tangent = vec2<f32>(-longitude_direction.y, longitude_direction.x);
         let cloud_longitude_gradient = dot(cloud_flow.yz, longitude_tangent) * 1.5;
         let cloud_latitude_gradient = cloud_flow.w * 11.0;
-        let detail_noise = value_noise(vec3<f32>(
+        let detail_noise = gradient_noise(vec3<f32>(
             longitude_direction.x * 5.0,
             longitude_direction.y * 5.0,
             latitude * 42.0
         ) + offset * 1.73);
-        let filament_noise = value_noise(vec3<f32>(
+        let filament_noise = gradient_noise(vec3<f32>(
             longitude_direction.x * 14.0,
             longitude_direction.y * 14.0,
             latitude * 108.0
         ) + offset * 2.31);
-        let micro_noise = value_noise(vec3<f32>(
+        let micro_noise = gradient_noise(vec3<f32>(
             longitude_direction.x * 32.0,
             longitude_direction.y * 32.0,
             latitude * 245.0
         ) + offset * 2.79);
+        var close_cloud_noise = 0.5;
+        var close_filament_noise = 0.5;
+        if close_detail > 0.001 {
+            // The extra octaves are skipped at overview scale and fade in with
+            // projected size, while following the same generated zonal flow.
+            // Nested warps make broad eddies and fine streaks instead of isolated
+            // value-noise cells; the elongated coordinates keep them spin-aligned.
+            // Warp the close-up texture with the curl of the broad cloud-flow
+            // potential already sampled above. This makes small swirls ride the
+            // zonal jets without adding more per-fragment noise evaluations.
+            let close_warp_strength = close_detail * (0.018 + turbulence * 0.026);
+            let warped_longitude = normalize(
+                longitude_direction
+                    + longitude_tangent * cloud_latitude_gradient * close_warp_strength
+            );
+            let warped_latitude = latitude
+                - cloud_longitude_gradient * close_warp_strength * 0.20;
+
+            let cloud_coordinates = vec3<f32>(
+                warped_longitude.x * 34.0,
+                warped_longitude.y * 34.0,
+                warped_latitude * 240.0
+            ) + offset * 3.43;
+            let broad_cloud_coordinates = vec3<f32>(
+                warped_longitude.x * 17.0,
+                warped_longitude.y * 17.0,
+                warped_latitude * 118.0
+            ) + offset * 3.11;
+            let cloud_footprint = max(
+                length(dpdx(cloud_coordinates)),
+                length(dpdy(cloud_coordinates))
+            );
+            let cloud_filter = 1.0 - smoothstep(0.8, 1.8, cloud_footprint);
+            let cloud_detail = mix(
+                gradient_noise(broad_cloud_coordinates),
+                gradient_noise(cloud_coordinates),
+                0.68
+            );
+            close_cloud_noise = mix(0.5, cloud_detail, cloud_filter);
+
+            let filament_coordinates = vec3<f32>(
+                warped_longitude.x * 84.0,
+                warped_longitude.y * 84.0,
+                warped_latitude * 550.0
+            ) + offset * 4.11;
+            let micro_filament_coordinates = vec3<f32>(
+                warped_longitude.x * 128.0,
+                warped_longitude.y * 128.0,
+                warped_latitude * 820.0
+            ) + offset * 4.73;
+            let filament_footprint = max(
+                length(dpdx(micro_filament_coordinates)),
+                length(dpdy(micro_filament_coordinates))
+            );
+            let filament_filter = 1.0 - smoothstep(0.8, 1.8, filament_footprint);
+            let filament_detail = mix(
+                gradient_noise(filament_coordinates),
+                gradient_noise(micro_filament_coordinates),
+                0.36
+            );
+            close_filament_noise = mix(0.5, filament_detail, filament_filter);
+        }
 
         // Vortices perturb band phase and cloud detail before coloring. They are
         // embedded in the zonal flow rather than painted as separate oval decals.
@@ -434,7 +657,9 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         // coherent. Their anisotropic coordinates stretch the turbulence east-west.
         let interface_noise = (detail_noise - 0.5) * 0.30
             + (filament_noise - 0.5) * 0.48
-            + (micro_noise - 0.5) * 0.24;
+            + (micro_noise - 0.5) * 0.24
+            + (close_cloud_noise - 0.5) * 0.28 * close_detail
+            + (close_filament_noise - 0.5) * 0.18 * close_detail;
         let interface_warp = interface_noise * boundary_activity * turbulence * lane_traits.y;
         let band_phase = band_phase_before_interface + interface_warp;
         let band_wave = sin(band_phase);
@@ -455,21 +680,22 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
             accent,
             cloud_accent_influence
         );
-        let cloud_cells = smoothstep(
-            0.50,
-            0.78,
-            filament_noise + detail_noise * 0.16 + cloud_noise * 0.08
-                + micro_noise * 0.06 + storm_flow * 0.12
+        let cloud_cells = clamp(
+            filament_noise * 0.42 + detail_noise * 0.16 + cloud_noise * 0.08
+                + micro_noise * 0.08 + storm_flow * 0.12
+                + close_cloud_noise * 0.14 * close_detail
+                + close_filament_noise * 0.18 * close_detail,
+            0.0,
+            1.0
         );
-        let filament_ridges = 1.0 - abs(filament_noise * 2.0 - 1.0);
-        let micro_ridges = 1.0 - abs(micro_noise * 2.0 - 1.0);
-        let streamer_mask = smoothstep(0.64, 0.88, filament_ridges * 0.72 + micro_ridges * 0.28);
         let broken_belts = mix(belt_color, cloud_color, band_mask);
         let mottling = 1.0
             + ((cloud_noise - 0.5) * 0.20
                 + (detail_noise - 0.5) * 0.32
                 + (filament_noise - 0.5) * 0.30
-                + (micro_noise - 0.5) * 0.14) * turbulence
+                + (micro_noise - 0.5) * 0.14
+                + (close_cloud_noise - 0.5) * 0.24 * close_detail
+                + (close_filament_noise - 0.5) * 0.16 * close_detail) * turbulence
             + storm_activity * (storm_flow - 0.5) * turbulence * 0.12;
         let edge_activity = 1.0 - smoothstep(0.10, 0.62, abs(band_wave));
         let eddy_mix = clamp(
@@ -484,12 +710,8 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
             mix(turbulent_edges, accent, cloud_cells * 0.24),
             max(edge_activity * turbulence * 0.48, cloud_cells * turbulence * 0.38)
         );
-        let streamer_color = mix(belt_color, cloud_color, 0.62 + (detail_noise - 0.5) * 0.24);
-        let streamer_strength = streamer_mask * turbulence * lane_traits.z
-            * (0.12 + edge_activity * 0.08);
-        let detailed_belts = mix(turbulent_belts, streamer_color, streamer_strength);
         let polar_clouds = mix(color, accent, 0.16);
-        color = mix(polar_clouds, detailed_belts, band_activity);
+        color = mix(polar_clouds, turbulent_belts, band_activity);
         if storm_color_weight > 0.0001 {
             let storm_tint = storm_color_sum / storm_color_weight;
             // Keep sparse cold-giant storms legible against a nearly uniform
@@ -515,6 +737,14 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
             color = mix(color, rim_tint, rim_amount);
             let wake_amount = storm_wake_activity * storm_visual_strength * 0.10 * band_activity;
             color = mix(color, mix(accent, storm_tint, 0.52), wake_amount);
+        }
+        if close_detail > 0.001 {
+            let cloud_grain = (close_cloud_noise - 0.5) * 0.26
+                + (close_filament_noise - 0.5) * 0.20;
+            let upper_deck_breakup = clamp(close_cloud_noise * 0.46
+                + close_filament_noise * 0.46 + storm_flow * 0.08, 0.0, 1.0);
+            color = color * (1.0 + cloud_grain * turbulence * close_detail);
+            color = mix(color, accent, upper_deck_breakup * close_detail * turbulence * 0.09);
         }
     } else {
         let broad_noise = value_noise(local_direction * 3.2 + offset);

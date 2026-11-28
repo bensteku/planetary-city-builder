@@ -45,6 +45,8 @@ impl DisplayScale {
     pub const PHYSICAL_RADIUS_MULTIPLIER: f64 = 1.05;
     pub const STAR_MAX_VIEW_FRACTION: f32 = 0.30;
     pub const MAJOR_PLANET_MAX_VIEW_FRACTION: f32 = 0.75;
+    /// Gas-giant close views crop the opaque cloud-top sphere while keeping the camera outside it.
+    pub const GAS_GIANT_MAX_VIEW_FRACTION: f32 = 2.0;
     pub const MINOR_BODY_MAX_VIEW_FRACTION: f32 = 0.85;
     const ADAPTIVE_MOON_RADIUS_FACTOR: f32 = 0.80;
 
@@ -277,7 +279,7 @@ impl DisplayScale {
             return Self::STAR_MAX_VIEW_FRACTION;
         }
         if matches!(kind, BodyKind::GasGiant) {
-            return Self::MAJOR_PLANET_MAX_VIEW_FRACTION;
+            return Self::GAS_GIANT_MAX_VIEW_FRACTION;
         }
 
         let small_radius_m = 0.2 * EARTH_RADIUS_M;

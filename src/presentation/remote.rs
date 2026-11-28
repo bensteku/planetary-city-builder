@@ -20,7 +20,7 @@ use super::{
     DisplayScale,
     actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest},
     navigation::{NavigationMode, NavigationState},
-    scene::{PresentationState, RegenerationDiagnostics, SystemCamera},
+    scene::{CloudWindSpeedMultiplier, PresentationState, RegenerationDiagnostics, SystemCamera},
 };
 
 const GAME_METHODS: [&str; 6] = [
@@ -111,11 +111,18 @@ fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpEr
         "actions": [
             "orbit_camera", "pan_camera", "zoom_camera", "focus_body",
             "return_to_overview", "clear_selection", "cycle_scale_mode",
+            "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
             "set_star_luminosity", "set_body_spin", "set_body_orbit",
             "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system"
         ],
+        "keyboard_shortcuts": {
+            "S": "cycle visual scale mode",
+            "T": "cycle simulation speed: stopped, real time, 1/32 default, 1/16 default, 1/8 default, 1/4 default, half default, default",
+            "W": "cycle gas giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000",
+            "Space": "pause or resume without changing the selected speed"
+        },
         "physical_units": {
             "mass_kg": "kilograms",
             "radius_m": "meters",
@@ -266,6 +273,7 @@ fn inspect_scene(
     let navigation = world.resource::<NavigationState>();
     let display_scale = world.resource::<DisplayScale>();
     let clock = world.resource::<SandboxClock>();
+    let cloud_wind_speed_multiplier = world.resource::<CloudWindSpeedMultiplier>();
     let queue = world.resource::<ActionQueue>();
     let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
     let presentation = world.resource::<PresentationState>();
@@ -309,6 +317,8 @@ fn inspect_scene(
                     "storm_strength": body.appearance.storm_strength,
                     "storm_count": body.appearance.storm_count,
                     "cloud_relief_strength": body.appearance.cloud_relief_strength,
+                    "cloud_wind_speed_m_s": body.appearance.cloud_wind_speed_m_s,
+                    "cloud_wind_shear": body.appearance.cloud_wind_shear,
                     "crater_strength": body.appearance.crater_strength,
                     "crater_count": body.appearance.crater_count,
                     "noise_strength": body.appearance.noise_strength,
@@ -369,6 +379,9 @@ fn inspect_scene(
             "elapsed_seconds": clock.elapsed_seconds(),
             "time_scale": clock.time_scale(),
             "paused": clock.is_paused()
+        },
+        "presentation": {
+            "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier()
         },
         "ambient_light": {
             "color_srgb": [

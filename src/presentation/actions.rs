@@ -73,6 +73,8 @@ pub(crate) enum GameAction {
     ReturnToOverview,
     ClearSelection,
     CycleScaleMode,
+    CycleSimulationSpeed,
+    CycleCloudWindSpeedMultiplier,
     SetScaleMode {
         mode: ScaleMode,
     },
@@ -145,6 +147,8 @@ impl GameAction {
             | Self::ReturnToOverview
             | Self::ClearSelection
             | Self::CycleScaleMode
+            | Self::CycleSimulationSpeed
+            | Self::CycleCloudWindSpeedMultiplier
             | Self::SetScaleMode { .. }
             | Self::PauseTime
             | Self::ResumeTime => Ok(()),
