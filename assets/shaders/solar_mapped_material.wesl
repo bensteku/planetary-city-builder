@@ -607,10 +607,15 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                 let difference = local_direction - storm.xyz;
                 let tangent_x = dot(difference, east);
                 let tangent_y = dot(difference, north);
-                let vortex_radius = length(vec2<f32>(
+                // A chord projected into the storm's tangent plane collapses
+                // to zero at both the storm center and its antipode. Reject the
+                // rear hemisphere so that projection degeneracy cannot create a
+                // mirrored copy of the storm on the opposite side of the body.
+                let storm_alignment = dot(local_direction, storm.xyz);
+                let vortex_radius = select(1.0e6, length(vec2<f32>(
                     tangent_x / (storm.w * aspect_scale),
                     tangent_y / (storm.w / aspect_scale)
-                ));
+                )), storm_alignment > 0.0);
                 if vortex_radius < 3.8 {
                     let storm_prominence = storm_profile.w;
                     let dominant_storm = select(0.48, 1.0, storm_index == 0u)
