@@ -488,10 +488,18 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                 )
             );
             let filament_latitude = warped_latitude;
+            // Give medium-scale cloud texture some independent drift at close
+            // zoom. Broad zones stay on the planet's bulk wind; fine filaments
+            // move relative to them, as cloud layers should.
+            let cloud_detail_longitude = normalize(mix(
+                warped_longitude,
+                filament_longitude,
+                close_detail * 0.62
+            ));
 
             let cloud_coordinates = vec3<f32>(
-                warped_longitude.x * 34.0,
-                warped_longitude.y * 34.0,
+                cloud_detail_longitude.x * 34.0,
+                cloud_detail_longitude.y * 34.0,
                 warped_latitude * 240.0
             ) + offset * 3.43;
             let broad_cloud_coordinates = vec3<f32>(
@@ -676,12 +684,17 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                             1.0 + edge_half_width + 0.45,
                             vortex_radius + edge_noise * 0.45
                         );
-                        let vortex_angle = atan2(tangent_y, tangent_x);
-                        let flow_phase = vortex_angle * 2.0 - vortex_radius * 5.0
-                            + (cloud_noise - 0.5) * 1.6
-                            + (filament_noise - 0.5) * 0.8
-                            + (micro_noise - 0.5) * 0.24;
-                        let flow_wave = sin(flow_phase);
+                        // Use the already sampled, smooth cloud field to shape
+                        // this vortex. The old angular/radial sine made every
+                        // storm a repeated two-arm spiral.
+                        let flow_wave = clamp(
+                            (cloud_noise - 0.5) * 0.55
+                                + (detail_noise - 0.5) * 1.05
+                                + (filament_noise - 0.5) * 0.72
+                                + (micro_noise - 0.5) * 0.22,
+                            -0.65,
+                            0.65
+                        );
                         // A noisy but continuous phase interface makes zonal
                         // cloud material shear around the vortex perimeter.
                         let phase_interface = 1.0 - smoothstep(
@@ -690,10 +703,10 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                             abs(vortex_radius - 1.0)
                         );
                         storm_phase_warp = storm_phase_warp
-                            + influence * dominant_storm * flow_wave * 0.78
+                            + influence * dominant_storm * flow_wave * 0.66
                             + phase_interface * storm_profile.z * flow_wave * 0.34;
                         storm_activity = max(storm_activity, influence * dominant_storm);
-                        let local_storm_flow = 0.5 + 0.5 * sin(flow_phase * 1.7 + detail_noise);
+                        let local_storm_flow = clamp(0.5 + flow_wave * 0.70, 0.0, 1.0);
                         storm_flow = max(storm_flow, influence * dominant_storm * local_storm_flow);
 
                         let irregular_rim = 0.62
@@ -705,7 +718,7 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                             abs(vortex_radius - irregular_rim)
                         );
                         let rim_breakup = 0.52
-                            + 0.48 * max(sin(flow_phase * 1.3 + micro_noise * 2.0), 0.0);
+                            + 0.48 * smoothstep(-0.40, 0.50, flow_wave + (micro_noise - 0.5) * 0.42);
                         let core_shape = 1.0 - smoothstep(0.08, 0.42, vortex_radius);
                         storm_core_activity = max(storm_core_activity, core_shape * major_storm);
                         storm_rim_activity = max(
@@ -713,7 +726,7 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                             rim_shape * rim_breakup * major_storm
                         );
 
-                        let color_flow = 0.40 + 0.60 * smoothstep(-0.45, 0.85, flow_wave);
+                        let color_flow = 0.40 + 0.60 * smoothstep(-0.40, 0.55, flow_wave);
                         let color_weight = influence * dominant_storm * color_flow;
                         storm_color_sum = storm_color_sum
                             + solar_mapped_lighting.storm_colors[storm_index].rgb * color_weight;
@@ -852,9 +865,9 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
         if close_detail > 0.001 {
             // Let the evolving fine filaments retain enough albedo contrast to
             // read at probe distance, without raising the broad belt contrast.
-            let cloud_grain = (close_cloud_noise - 0.5) * 0.22
-                + (close_filament_noise - 0.5) * 0.36
-                + (ultra_cloud_noise - 0.5) * 0.48 * ultra_close_detail;
+            let cloud_grain = (close_cloud_noise - 0.5) * 0.46
+                + (close_filament_noise - 0.5) * 0.72
+                + (ultra_cloud_noise - 0.5) * 0.88 * ultra_close_detail;
             let upper_deck_breakup = clamp(close_cloud_noise * 0.68
                 + ultra_cloud_noise * 0.22 * ultra_close_detail
                 + storm_flow * 0.10, 0.0, 1.0);

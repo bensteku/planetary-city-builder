@@ -34,7 +34,7 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 18;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 19;
 const GAS_GIANT_MAJOR_STORM_PROBABILITY: f32 = 0.20;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
@@ -3018,7 +3018,14 @@ fn generate_gas_giant_palette(
         let [storm_hue, storm_saturation, storm_value] = srgb_to_hsv(storm);
         let hue_delta = (storm_hue - family_hue + 0.5).rem_euclid(1.0) - 0.5;
         let hue_limit = 0.035 + whimsy * 0.465;
-        let saturation_limit = (family_saturation + 0.16 + whimsy * 0.84).clamp(0.0, 1.0);
+        let saturation_headroom = if family_saturation < 0.12 {
+            // HSV hue is arbitrary near gray. Keep low-whimsy storms neutral
+            // instead of allowing that unstable hue to produce a pink cast.
+            0.025 + whimsy * 0.84
+        } else {
+            0.16 + whimsy * 0.84
+        };
+        let saturation_limit = (family_saturation + saturation_headroom).clamp(0.0, 1.0);
         let value = if family_saturation < 0.12 {
             family_value * random.range_f32(0.68, 0.86)
         } else {
@@ -3095,7 +3102,7 @@ fn generate_gas_giant_palette(
         (0.32 + irradiation_factor * 0.54 + random.range_f32(-0.10, 0.10)).clamp(0.20, 1.0);
     let cloud_relief_strength = 0.003 + irradiation_factor * 0.0035 + random.range_f32(0.0, 0.0015);
     let storm_count =
-        (1 + (irradiation_factor * 4.0).round() as usize + (random.next_u64() % 2) as usize)
+        (1 + (irradiation_factor * 2.0).round() as usize + (random.next_u64() % 2) as usize)
             .min(MAX_GAS_GIANT_STORMS);
 
     (
