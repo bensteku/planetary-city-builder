@@ -32,9 +32,10 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 5;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 9;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
+const MAX_GAS_GIANT_BANDS: usize = 10;
 
 type SolarMappedMaterial = ExtendedMaterial<StandardMaterial, SolarMappedLighting>;
 
@@ -170,6 +171,8 @@ pub(super) struct SurfaceAppearance {
     pub(super) accent_color_srgb: [f32; 3],
     pub(super) storm_color_srgb: [f32; 3],
     pub(super) storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
+    pub(super) band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
+    pub(super) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
     shader_kind: f32,
     pub(super) band_strength: f32,
     pub(super) crater_strength: f32,
@@ -2099,6 +2102,8 @@ struct SolarMappedUniform {
     illumination: Vec4,
     accent_color: Vec4,
     storm_colors: [Vec4; MAX_GAS_GIANT_STORMS],
+    band_palette: [Vec4; MAX_GAS_GIANT_BANDS],
+    band_traits: [Vec4; MAX_GAS_GIANT_BANDS],
     relief: Vec4,
     gas: Vec4,
     features: [Vec4; SURFACE_FEATURE_COUNT],
@@ -2121,6 +2126,17 @@ impl SolarMappedUniform {
             .to_linear();
             Vec4::new(storm.red, storm.green, storm.blue, 1.0)
         });
+        let band_palette = std::array::from_fn(|index| {
+            let band = Color::srgb(
+                appearance.band_palette_srgb[index][0],
+                appearance.band_palette_srgb[index][1],
+                appearance.band_palette_srgb[index][2],
+            )
+            .to_linear();
+            Vec4::new(band.red, band.green, band.blue, 1.0)
+        });
+        let band_traits =
+            std::array::from_fn(|index| Vec4::from_array(appearance.band_traits[index]));
         Self {
             position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
             local_from_world: Vec4::W,
@@ -2136,6 +2152,8 @@ impl SolarMappedUniform {
             illumination: Vec4::X,
             accent_color: Vec4::new(accent.red, accent.green, accent.blue, 1.0),
             storm_colors,
+            band_palette,
+            band_traits,
             relief: Vec4::new(appearance.relief_strength, 0.008, 0.0025, 0.14),
             gas: Vec4::new(
                 appearance.band_count,
@@ -2259,6 +2277,8 @@ struct AppearancePalette {
 struct GasGiantTraits {
     storm_color_srgb: [f32; 3],
     storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
+    band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
+    band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
     band_count: f32,
     turbulence_strength: f32,
     storm_strength: f32,
@@ -2305,8 +2325,83 @@ fn gas_color_ramp(
     }
 }
 
-fn vary_gas_color(random: &mut AppearanceRandom, color: [f32; 3], amount: f32) -> [f32; 3] {
-    std::array::from_fn(|index| (color[index] + random.range_f32(-amount, amount)).clamp(0.0, 1.0))
+fn srgb_to_hsv(color: [f32; 3]) -> [f32; 3] {
+    let maximum = color[0].max(color[1]).max(color[2]);
+    let minimum = color[0].min(color[1]).min(color[2]);
+    let chroma = maximum - minimum;
+    let hue = if chroma <= f32::EPSILON {
+        0.0
+    } else if maximum == color[0] {
+        ((color[1] - color[2]) / chroma).rem_euclid(6.0) / 6.0
+    } else if maximum == color[1] {
+        ((color[2] - color[0]) / chroma + 2.0) / 6.0
+    } else {
+        ((color[0] - color[1]) / chroma + 4.0) / 6.0
+    };
+    let saturation = if maximum <= f32::EPSILON {
+        0.0
+    } else {
+        chroma / maximum
+    };
+    [hue.rem_euclid(1.0), saturation, maximum]
+}
+
+fn hsv_to_srgb(hue: f32, saturation: f32, value: f32) -> [f32; 3] {
+    let hue_sector = hue.rem_euclid(1.0) * 6.0;
+    let chroma = value * saturation;
+    let secondary = chroma * (1.0 - (hue_sector.rem_euclid(2.0) - 1.0).abs());
+    let (red, green, blue) = if hue_sector < 1.0 {
+        (chroma, secondary, 0.0)
+    } else if hue_sector < 2.0 {
+        (secondary, chroma, 0.0)
+    } else if hue_sector < 3.0 {
+        (0.0, chroma, secondary)
+    } else if hue_sector < 4.0 {
+        (0.0, secondary, chroma)
+    } else if hue_sector < 5.0 {
+        (secondary, 0.0, chroma)
+    } else {
+        (chroma, 0.0, secondary)
+    };
+    let offset = value - chroma;
+    [red + offset, green + offset, blue + offset]
+}
+
+fn vary_gas_palette_color(
+    color: [f32; 3],
+    hue_offset: f32,
+    saturation_scale: f32,
+    value_scale: f32,
+) -> [f32; 3] {
+    let [hue, saturation, value] = srgb_to_hsv(color);
+    hsv_to_srgb(
+        hue + hue_offset,
+        (saturation * saturation_scale).clamp(0.0, 1.0),
+        (value * value_scale).clamp(0.0, 1.0),
+    )
+}
+
+fn whimsical_gas_palette(random: &mut AppearanceRandom) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let base_hue = random.range_f32(0.0, 1.0);
+    let band_hue = base_hue + random.range_f32(-0.24, 0.24);
+    let storm_hue = base_hue + random.range_f32(-0.5, 0.5);
+    (
+        hsv_to_srgb(
+            base_hue,
+            random.range_f32(0.28, 0.94),
+            random.range_f32(0.42, 0.90),
+        ),
+        hsv_to_srgb(
+            band_hue,
+            random.range_f32(0.32, 1.0),
+            random.range_f32(0.48, 1.0),
+        ),
+        hsv_to_srgb(
+            storm_hue,
+            random.range_f32(0.38, 1.0),
+            random.range_f32(0.56, 1.0),
+        ),
+    )
 }
 
 fn generate_gas_giant_palette(
@@ -2314,35 +2409,90 @@ fn generate_gas_giant_palette(
     irradiation_factor: f32,
     settings: GasGiantAppearanceSettings,
 ) -> (AppearancePalette, GasGiantTraits) {
+    // Irradiation biases color, but atmosphere chemistry and cloud composition
+    // can move an individual world's palette away from the typical ramp.
+    let broad_realistic_variation = random.range_f32(0.0, 1.0) < 0.12;
+    let irradiation_bias_range = if broad_realistic_variation {
+        0.38
+    } else {
+        0.12
+    };
+    let palette_irradiation_factor = (irradiation_factor
+        + random.range_f32(-irradiation_bias_range, irradiation_bias_range))
+    .clamp(0.0, 1.0);
     let mut base = gas_color_ramp(
         [0.20, 0.34, 0.62],
         [0.67, 0.62, 0.52],
         [0.73, 0.61, 0.47],
-        irradiation_factor,
+        palette_irradiation_factor,
     );
     let mut band = gas_color_ramp(
         [0.29, 0.43, 0.73],
         [0.78, 0.71, 0.59],
         [0.83, 0.53, 0.34],
-        irradiation_factor,
+        palette_irradiation_factor,
     );
     let mut storm = gas_color_ramp(
         [0.53, 0.71, 0.94],
         [0.88, 0.68, 0.45],
         [0.98, 0.32, 0.14],
-        irradiation_factor,
+        palette_irradiation_factor,
     );
 
-    base = vary_gas_color(random, base, 0.025);
-    band = vary_gas_color(random, band, 0.035);
-    storm = vary_gas_color(random, storm, 0.045);
-
-    let whimsical_palette = match random.next_u64() % 4 {
-        0 => ([0.34, 0.19, 0.59], [0.57, 0.37, 0.78], [0.90, 0.54, 0.87]),
-        1 => ([0.52, 0.17, 0.15], [0.79, 0.34, 0.22], [0.98, 0.64, 0.31]),
-        2 => ([0.13, 0.39, 0.27], [0.27, 0.58, 0.42], [0.72, 0.88, 0.57]),
-        _ => ([0.11, 0.35, 0.52], [0.25, 0.58, 0.72], [0.70, 0.87, 0.95]),
+    let (typical_hue_range, broad_hue_range) = if irradiation_factor < 0.25 {
+        ((-0.08, 0.025), (-0.11, 0.025))
+    } else if irradiation_factor > 0.65 {
+        ((-0.075, 0.075), (-0.15, 0.15))
+    } else {
+        ((-0.08, 0.08), (-0.18, 0.18))
     };
+    let hue_range = if broad_realistic_variation {
+        broad_hue_range
+    } else {
+        typical_hue_range
+    };
+    let palette_hue_detail_range = if irradiation_factor < 0.25 {
+        0.018
+    } else {
+        0.04
+    };
+    let saturation_range = if broad_realistic_variation {
+        (0.45, 1.55)
+    } else {
+        (0.68, 1.35)
+    };
+    let value_range = if broad_realistic_variation {
+        (0.68, 1.20)
+    } else {
+        (0.82, 1.16)
+    };
+    let shared_hue_offset = random.range_f32(hue_range.0, hue_range.1);
+    let shared_saturation_scale = random.range_f32(saturation_range.0, saturation_range.1);
+    let shared_value_scale = random.range_f32(value_range.0, value_range.1);
+    base = vary_gas_palette_color(
+        base,
+        shared_hue_offset,
+        shared_saturation_scale,
+        shared_value_scale,
+    );
+    band = vary_gas_palette_color(
+        band,
+        shared_hue_offset + random.range_f32(-palette_hue_detail_range, palette_hue_detail_range),
+        shared_saturation_scale * random.range_f32(0.92, 1.16),
+        shared_value_scale * random.range_f32(0.92, 1.14),
+    );
+    storm = vary_gas_palette_color(
+        storm,
+        shared_hue_offset
+            + random.range_f32(
+                -palette_hue_detail_range * 1.5,
+                palette_hue_detail_range * 1.5,
+            ),
+        shared_saturation_scale * random.range_f32(0.92, 1.32),
+        shared_value_scale * random.range_f32(0.96, 1.20),
+    );
+
+    let whimsical_palette = whimsical_gas_palette(random);
     let whimsy = settings.whimsy as f32;
     base = interpolate_color(base, whimsical_palette.0, whimsy);
     band = interpolate_color(band, whimsical_palette.1, whimsy);
@@ -2364,6 +2514,31 @@ fn generate_gas_giant_palette(
         };
         let color = interpolate_color(storm, band, band_blend);
         std::array::from_fn(|channel| (color[channel] * brightness).clamp(0.0, 1.0))
+    });
+    let band_palette_srgb = std::array::from_fn(|band_index| {
+        // Even phase lanes are bright zones; odd lanes are darker belts. Each
+        // remains within the generated base/band palette, with modest variation.
+        let is_bright_zone = band_index % 2 == 0;
+        let palette_blend = if is_bright_zone {
+            random.range_f32(0.38, 0.76)
+        } else {
+            random.range_f32(0.04, 0.30)
+        };
+        let brightness = if is_bright_zone {
+            random.range_f32(0.96, 1.05)
+        } else {
+            random.range_f32(0.92, 1.02)
+        };
+        let color = interpolate_color(base, band, palette_blend);
+        std::array::from_fn(|channel| (color[channel] * brightness).clamp(0.0, 1.0))
+    });
+    let band_traits = std::array::from_fn(|_| {
+        [
+            random.range_f32(-0.12, 0.12),
+            random.range_f32(0.72, 1.34),
+            random.range_f32(0.68, 1.38),
+            random.range_f32(0.94, 1.06),
+        ]
     });
     let band_strength =
         (0.10 + irradiation_factor * 0.38 + random.range_f32(-0.025, 0.035)).clamp(0.07, 0.52);
@@ -2388,6 +2563,8 @@ fn generate_gas_giant_palette(
         GasGiantTraits {
             storm_color_srgb: storm,
             storm_colors_srgb,
+            band_palette_srgb,
+            band_traits,
             band_count: 7.0 + irradiation_factor * 1.5 + random.range_f32(-0.5, 0.5),
             turbulence_strength,
             storm_strength,
@@ -2567,6 +2744,7 @@ fn surface_appearance(
 
     let storm_count = gas_traits.map_or(0, |traits| traits.storm_count);
     if gas_traits.is_some() {
+        let irradiation_factor = gas_traits.map_or(0.0, |traits| traits.irradiation_factor);
         for (storm_index, feature) in features.iter_mut().take(storm_count).enumerate() {
             let z = random.range_f32(-0.72, 0.72);
             let longitude = random.range_f32(0.0, std::f32::consts::TAU);
@@ -2577,7 +2755,10 @@ fn surface_appearance(
                 z,
             );
             let radius = if storm_index == 0 {
-                random.range_f32(0.075, 0.12)
+                random.range_f32(
+                    0.04 + irradiation_factor * 0.035,
+                    0.075 + irradiation_factor * 0.045,
+                )
             } else {
                 random.range_f32(0.035, 0.075)
             };
@@ -2594,6 +2775,8 @@ fn surface_appearance(
     let gas_traits = gas_traits.unwrap_or(GasGiantTraits {
         storm_color_srgb: palette.accent,
         storm_colors_srgb: [[0.0; 3]; MAX_GAS_GIANT_STORMS],
+        band_palette_srgb: [[0.0; 3]; MAX_GAS_GIANT_BANDS],
+        band_traits: [[0.0; 4]; MAX_GAS_GIANT_BANDS],
         band_count: 0.0,
         turbulence_strength: 0.0,
         storm_strength: 0.0,
@@ -2610,6 +2793,8 @@ fn surface_appearance(
         accent_color_srgb: palette.accent,
         storm_color_srgb: gas_traits.storm_color_srgb,
         storm_colors_srgb: gas_traits.storm_colors_srgb,
+        band_palette_srgb: gas_traits.band_palette_srgb,
+        band_traits: gas_traits.band_traits,
         shader_kind,
         band_strength: palette.bands,
         crater_strength: palette.craters,

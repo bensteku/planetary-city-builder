@@ -1,0 +1,48 @@
+{
+  "schema_version": 2,
+  "scenario_id": "m15-gas-irradiation-medium-seed42",
+  "steps": [
+    { "action": { "type": "pause_time" } },
+    { "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 } },
+    { "action": { "type": "set_scale_mode", "mode": "presentation" } },
+    {
+      "action": {
+        "type": "regenerate_system",
+        "seed": 42,
+        "config": {
+          "profile_weights": {
+            "solar_like": 0.0,
+            "compact_rocky": 0.0,
+            "giant_rich": 1.0,
+            "multiple_star": 0.0
+          },
+          "overrides": {
+            "star_count": { "min": 1, "max": 1 },
+            "planet_count": { "min": 1, "max": 1 },
+            "moon_count": { "min": 0, "max": 0 },
+            "star_mass_kg": { "min": 1.98847e30, "max": 1.98847e30 },
+            "star_radius_multiplier": { "min": 1.0, "max": 1.0 },
+            "star_luminosity_multiplier": { "min": 1.0, "max": 1.0 },
+            "planet_orbit_radius_m": { "min": 1421179771650.0, "max": 1421179771650.0 },
+            "planet_eccentricity": { "min": 0.02, "max": 0.02 },
+            "planet_inclination_rad": { "min": 0.0, "max": 0.0 },
+            "gas_giant_radius_m": { "min": 70000000.0, "max": 70000000.0 },
+            "gas_giant_density_kg_m3": { "min": 1300.0, "max": 1300.0 },
+            "gas_giant_spin_period_s": { "min": 36000.0, "max": 36000.0 },
+            "body_spin_tilt_rad": { "min": 0.0, "max": 0.0 },
+            "gas_giant_probability": 1.0
+          }
+        }
+      }
+    },
+    { "action": { "type": "return_to_overview" } },
+    {
+      "wait_frames_before": 60,
+      "action": { "type": "focus_body", "body_id": "system-1/planet-0" }
+    },
+    {
+      "wait_frames_before": 60,
+      "action": { "type": "orbit_camera", "delta_physical_px": [-151.0, -120.0] }
+    }
+  ]
+}

@@ -398,7 +398,8 @@ pub struct GenerationProfileWeights {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GasGiantAppearanceSettings {
-    /// Color variation from Solar-System-like palettes (0) to highly stylized palettes (1).
+    /// Bias from mostly Solar-System-inspired colors (0) to broadly stylized palettes (1).
+    /// Realistic-mode palettes still allow rare larger per-world color deviations.
     pub whimsy: f64,
     /// Optional system-wide sRGB overrides. `None` leaves the color generation-driven.
     pub base_color_srgb: Option<[f32; 3]>,
