@@ -28,7 +28,9 @@ use super::navigation::{
 };
 use super::{DisplayScale, ScaleMode};
 
-const ORBIT_LINE_SEGMENTS: usize = 64;
+const ORBIT_LINE_MIN_SEGMENTS: usize = 64;
+const ORBIT_LINE_MAX_SEGMENTS: usize = 512;
+const ORBIT_LINE_MAX_SAGITTA_PX: f64 = 0.5;
 const SOLAR_ILLUMINANCE_AT_ONE_AU_LUX: f64 = 127_000.0;
 const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
@@ -2459,6 +2461,15 @@ fn animate_system_scene(
                 } else {
                     (0.0, Vec3::ZERO, body_link.kind)
                 };
+            let projected_orbit_radius_px = projected_orbit_radius_px(
+                local_orbit_bound,
+                parent_position,
+                camera_position,
+                viewport_height,
+                vertical_fov_rad,
+            );
+            let segment_count =
+                orbit_line_segment_count(projected_orbit_radius_px, orbit.eccentricity);
             gizmos.linestrip(
                 orbit_path_points(
                     orbit,
@@ -2467,6 +2478,7 @@ fn animate_system_scene(
                     parent_presentation_radius,
                     presentation_radius,
                     body_orbit_blend,
+                    segment_count,
                 )
                 .map(|point| parent_position + point),
                 orbit_color(body_link.kind),
@@ -3479,10 +3491,11 @@ fn orbit_path_points(
     parent_display_radius: f32,
     body_display_radius: f32,
     blend: f32,
+    segment_count: usize,
 ) -> impl Iterator<Item = Vec3> {
-    (0..=ORBIT_LINE_SEGMENTS).map(move |step| {
+    (0..=segment_count).map(move |step| {
         let mean_anomaly = orbit.mean_anomaly_at_epoch_rad
-            + std::f64::consts::TAU * step as f64 / ORBIT_LINE_SEGMENTS as f64;
+            + std::f64::consts::TAU * step as f64 / segment_count as f64;
         let position = orbit
             .position_at_mean_anomaly(mean_anomaly)
             .unwrap_or(OrbitalPosition::ZERO);
@@ -3494,6 +3507,63 @@ fn orbit_path_points(
             blend,
         )
     })
+}
+
+fn projected_orbit_radius_px(
+    orbit_radius: f32,
+    orbit_center: Vec3,
+    camera_position: Vec3,
+    viewport_height: f32,
+    vertical_fov_rad: f32,
+) -> f32 {
+    if !orbit_radius.is_finite()
+        || orbit_radius <= 0.0
+        || !viewport_height.is_finite()
+        || viewport_height <= 0.0
+        || !vertical_fov_rad.is_finite()
+        || vertical_fov_rad <= 0.0
+        || vertical_fov_rad >= std::f32::consts::PI
+    {
+        return 0.0;
+    }
+
+    let camera_distance = orbit_center.distance(camera_position);
+    if !camera_distance.is_finite() || camera_distance <= orbit_radius {
+        return viewport_height * 4.0;
+    }
+
+    // Treat the orbit's apoapsis bound as a sphere to conservatively estimate
+    // its on-screen radius. The pixel focal length converts its angular extent
+    // into the same screen-space error used to refine the sphere meshes.
+    let radius_ratio = (orbit_radius / camera_distance).clamp(0.0, 0.9999);
+    let tangent = radius_ratio / (1.0 - radius_ratio * radius_ratio).sqrt();
+    let focal_length_px = viewport_height / (2.0 * (vertical_fov_rad * 0.5).tan());
+    (tangent * focal_length_px).min(viewport_height * 4.0)
+}
+
+fn orbit_line_segment_count(projected_radius_px: f32, eccentricity: f64) -> usize {
+    if !projected_radius_px.is_finite() || projected_radius_px <= 0.0 {
+        return ORBIT_LINE_MIN_SEGMENTS;
+    }
+
+    // For a circular arc, R * (1 - cos(pi / N)) bounds chord sagitta. Add a
+    // curvature factor for eccentric ellipses, whose periapsis bends more sharply.
+    let screen_radius = f64::from(projected_radius_px.max(1.0));
+    let cosine_limit = (1.0 - ORBIT_LINE_MAX_SAGITTA_PX / screen_radius).clamp(-1.0, 1.0);
+    let half_segment_angle = cosine_limit.acos();
+    let circular_segments = if half_segment_angle > 0.0 {
+        (std::f64::consts::PI / half_segment_angle).ceil()
+    } else {
+        ORBIT_LINE_MAX_SEGMENTS as f64
+    };
+    let eccentricity = eccentricity.clamp(0.0, 0.999);
+    let periapsis_curvature_factor = ((1.0 + eccentricity) / (1.0 - eccentricity).powi(2)).sqrt();
+    (circular_segments * periapsis_curvature_factor)
+        .ceil()
+        .clamp(
+            ORBIT_LINE_MIN_SEGMENTS as f64,
+            ORBIT_LINE_MAX_SEGMENTS as f64,
+        ) as usize
 }
 
 fn orbit_color(kind: BodyKind) -> Color {
