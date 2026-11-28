@@ -330,6 +330,7 @@ fn inspect_scene(
                     "storm_features_body_local": storm_features_body_local,
                     "band_palette_srgb": body.appearance.band_palette_srgb,
                     "band_traits": body.appearance.band_traits,
+                    "jet_speed_multipliers": body.appearance.jet_speed_multipliers,
                     "irradiation_factor": body.appearance.irradiation_factor,
                     "band_strength": body.appearance.band_strength,
                     "band_count": body.appearance.band_count,

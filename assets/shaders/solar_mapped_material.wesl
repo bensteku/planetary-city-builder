@@ -27,6 +27,7 @@ struct SolarMappedLighting {
     storm_profiles: array<vec4<f32>, 8>,
     band_palette: array<vec4<f32>, 10>,
     band_traits: array<vec4<f32>, 10>,
+    jet_speed_profiles: array<vec4<f32>, 10>,
     relief: vec4<f32>,
     gas: vec4<f32>,
     gas_flow: vec4<f32>,
@@ -232,18 +233,59 @@ fn rocky_surface_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
 fn advect_gas_direction(direction: vec3<f32>) -> vec3<f32> {
     let gas = solar_mapped_lighting.gas;
     let flow = solar_mapped_lighting.gas_flow;
-    let latitude = asin(clamp(direction.z, -1.0, 1.0));
-    let longitude = atan2(direction.y, direction.x);
-    // Differential zonal winds are generated with the body and advect every cloud
-    // layer and storm by the same simulation-time phase, independent of zoom.
-    let jet_rate = 1.0 + flow.y * sin(latitude * gas.x + 1.5707963);
+    let body_direction = normalize(direction);
+    let latitude = asin(clamp(body_direction.z, -1.0, 1.0));
+    let longitude = atan2(body_direction.y, body_direction.x);
+    // Jet values are generated per color lane. Interpolate across the lane
+    // boundaries so adjacent prograde/retrograde winds remain a continuous field.
+    // Each planet's stable surface seed gently offsets jet boundaries by
+    // longitude, so neighboring flow zones interleave instead of forming
+    // perfect, sharply separated latitude stripes.
+    let jet_boundary_noise = value_noise(
+        body_direction * 4.2 + solar_mapped_lighting.noise_offset.xyz * 0.29
+    );
+    let jet_coordinate = clamp(
+        latitude * gas.x / 3.1415926 + 4.0 + (jet_boundary_noise - 0.5) * 0.12,
+        0.0,
+        9.0
+    );
+    let lower_jet_index = u32(floor(jet_coordinate));
+    let upper_jet_index = min(lower_jet_index + 1u, 9u);
+    let jet_transition = smoothstep(0.30, 0.70, fract(jet_coordinate));
+    let generated_jet_rate = mix(
+        solar_mapped_lighting.jet_speed_profiles[lower_jet_index].x,
+        solar_mapped_lighting.jet_speed_profiles[upper_jet_index].x,
+        jet_transition
+    );
+    let polar_jet_activity = 1.0 - smoothstep(0.82, 0.985, abs(body_direction.z));
+    let jet_rate = mix(
+        1.0,
+        generated_jet_rate + flow.y * sin(latitude * gas.x + 1.5707963),
+        polar_jet_activity
+    );
+    // Positive rates move with the body-relative eastward direction; negative
+    // generated rates give a jet retrograde motion without reversing planet spin.
     let advected_longitude = longitude - flow.x * jet_rate;
     let latitude_cosine = cos(latitude);
-    return vec3<f32>(
+    let advected_direction = vec3<f32>(
         latitude_cosine * cos(advected_longitude),
         latitude_cosine * sin(advected_longitude),
         sin(latitude)
     );
+
+    // A low-frequency spherical stream function creates a smooth, tangent curl
+    // warp shared by the bands, storms, detail layers and cloud-top relief.
+    // This is a coordinate deformation only; it does not simulate fluid dynamics.
+    let flow_potential = value_noise_with_gradient(
+        advected_direction * 2.6 + solar_mapped_lighting.noise_offset.xyz * 0.37
+    );
+    let flow_gradient = flow_potential.yzw * 2.6;
+    let tangent_gradient = flow_gradient
+        - advected_direction * dot(advected_direction, flow_gradient);
+    let tangent_flow = cross(advected_direction, tangent_gradient);
+    let bounded_tangent_flow = tangent_flow / max(length(tangent_flow), 1.0);
+    let warp_strength = mix(0.014, 0.030, clamp(gas.y, 0.0, 1.0));
+    return normalize(advected_direction + bounded_tangent_flow * warp_strength);
 }
 
 // Gas-giant relief is a render-only, opaque cloud-top envelope. Close-up layers

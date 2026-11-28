@@ -36,8 +36,13 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 19;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 20;
+// Keep the approved palette, storm and noise traits stable while the new jet
+// profile gets its own versioned random stream.
+const GAS_GIANT_BASE_APPEARANCE_VERSION: u32 = 19;
 const GAS_GIANT_MAJOR_STORM_PROBABILITY: f32 = 0.20;
+const GAS_GIANT_RETROGRADE_JET_PROBABILITY: f32 = 0.22;
+const GAS_GIANT_JET_PROFILE_SEED_SALT: u64 = 0x8f3f_73b5_cf1c_9ade;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
 const MAX_GAS_GIANT_BANDS: usize = 10;
@@ -276,6 +281,7 @@ pub(super) struct SurfaceAppearance {
     pub(super) has_major_storm: bool,
     pub(super) band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     pub(super) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
+    pub(super) jet_speed_multipliers: [f32; MAX_GAS_GIANT_BANDS],
     shader_kind: f32,
     pub(super) band_strength: f32,
     pub(super) crater_strength: f32,
@@ -2566,6 +2572,7 @@ struct SolarMappedUniform {
     storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     band_palette: [Vec4; MAX_GAS_GIANT_BANDS],
     band_traits: [Vec4; MAX_GAS_GIANT_BANDS],
+    jet_speed_profiles: [Vec4; MAX_GAS_GIANT_BANDS],
     relief: Vec4,
     gas: Vec4,
     gas_flow: Vec4,
@@ -2607,6 +2614,9 @@ impl SolarMappedUniform {
         });
         let band_traits =
             std::array::from_fn(|index| Vec4::from_array(appearance.band_traits[index]));
+        let jet_speed_profiles = std::array::from_fn(|index| {
+            Vec4::new(appearance.jet_speed_multipliers[index], 0.0, 0.0, 0.0)
+        });
         Self {
             position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
             surface: Vec4::new(
@@ -2624,6 +2634,7 @@ impl SolarMappedUniform {
             storm_profiles: appearance.storm_profiles,
             band_palette,
             band_traits,
+            jet_speed_profiles,
             relief: Vec4::new(appearance.relief_strength, 0.008, 0.0025, 0.14),
             gas: Vec4::new(
                 appearance.band_count,
@@ -2757,6 +2768,7 @@ struct GasGiantTraits {
     has_major_storm: bool,
     band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
+    jet_speed_multipliers: [f32; MAX_GAS_GIANT_BANDS],
     band_count: f32,
     turbulence_strength: f32,
     storm_strength: f32,
@@ -2825,6 +2837,20 @@ fn generate_gas_giant_cloud_wind(
     .clamp(80.0, 3_500.0) as f32;
     let differential_shear = random.range_f32(0.08, 0.24);
     (wind_speed_m_s, differential_shear)
+}
+
+fn generate_gas_giant_jet_speed_multipliers(
+    random: &mut AppearanceRandom,
+) -> [f32; MAX_GAS_GIANT_BANDS] {
+    std::array::from_fn(|_| {
+        let retrograde = random.range_f32(0.0, 1.0) < GAS_GIANT_RETROGRADE_JET_PROBABILITY;
+        let magnitude = if retrograde {
+            random.range_f32(0.65, 1.05)
+        } else {
+            random.range_f32(0.85, 1.20)
+        };
+        if retrograde { -magnitude } else { magnitude }
+    })
 }
 
 fn interpolate_color(first: [f32; 3], second: [f32; 3], amount: f32) -> [f32; 3] {
@@ -3132,6 +3158,7 @@ fn generate_gas_giant_palette(
             has_major_storm,
             band_palette_srgb,
             band_traits,
+            jet_speed_multipliers: [1.0; MAX_GAS_GIANT_BANDS],
             band_count: 7.0 + irradiation_factor * 1.5 + random.range_f32(-0.5, 0.5),
             turbulence_strength,
             storm_strength,
@@ -3156,7 +3183,12 @@ fn surface_appearance(
         _ => SURFACE_APPEARANCE_VERSION,
     };
     let seed = surface_seed(system_seed, body.id, version);
-    let mut random = AppearanceRandom(seed);
+    let generation_seed = if body.kind == BodyKind::GasGiant {
+        surface_seed(system_seed, body.id, GAS_GIANT_BASE_APPEARANCE_VERSION)
+    } else {
+        seed
+    };
+    let mut random = AppearanceRandom(generation_seed);
     let mut gas_traits = None;
     let (profile, shader_kind, palette) = match body.kind {
         BodyKind::Star => (
@@ -3175,6 +3207,9 @@ fn surface_appearance(
             let irradiation_factor = mean_gas_giant_irradiation_factor(body, stellar_luminosity_w);
             let (palette, mut traits) =
                 generate_gas_giant_palette(&mut random, irradiation_factor, gas_settings);
+            let mut jet_random = AppearanceRandom(mix_seed(seed ^ GAS_GIANT_JET_PROFILE_SEED_SALT));
+            traits.jet_speed_multipliers =
+                generate_gas_giant_jet_speed_multipliers(&mut jet_random);
             let (wind_speed_m_s, wind_shear) =
                 generate_gas_giant_cloud_wind(&mut random, body, stellar_luminosity_w);
             traits.cloud_wind_speed_m_s = wind_speed_m_s;
@@ -3386,6 +3421,7 @@ fn surface_appearance(
         has_major_storm: false,
         band_palette_srgb: [[0.0; 3]; MAX_GAS_GIANT_BANDS],
         band_traits: [[0.0; 4]; MAX_GAS_GIANT_BANDS],
+        jet_speed_multipliers: [0.0; MAX_GAS_GIANT_BANDS],
         band_count: 0.0,
         turbulence_strength: 0.0,
         storm_strength: 0.0,
@@ -3409,6 +3445,7 @@ fn surface_appearance(
         has_major_storm: gas_traits.has_major_storm,
         band_palette_srgb: gas_traits.band_palette_srgb,
         band_traits: gas_traits.band_traits,
+        jet_speed_multipliers: gas_traits.jet_speed_multipliers,
         shader_kind,
         band_strength: palette.bands,
         crater_strength: palette.craters,
