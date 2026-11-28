@@ -19,12 +19,12 @@ import bevy_pbr::render::{
 };
 struct SolarMappedLighting {
     position_transform: vec4<f32>,
-    local_from_world: vec4<f32>,
     surface: vec4<f32>,
     noise_offset: vec4<f32>,
     illumination: vec4<f32>,
     accent_color: vec4<f32>,
     storm_colors: array<vec4<f32>, 8>,
+    storm_profiles: array<vec4<f32>, 8>,
     band_palette: array<vec4<f32>, 10>,
     band_traits: array<vec4<f32>, 10>,
     relief: vec4<f32>,
@@ -328,6 +328,10 @@ fn displaced_surface_point(direction: vec3<f32>, surface_kind: f32) -> Displaced
 fn vertex(vertex_input: Vertex) -> VertexOutput {
     let vertex_index = vertex_input.instance_index;
     var vertex = decompress_vertex(vertex_input, vertex_index);
+    // Keep material coordinates tied to the undeformed body-local sphere.
+    // Relief and mesh LOD morphing may move the render proxy, but must not rotate,
+    // stretch, or reflect a generated storm field as those positions change.
+    let body_local_direction = normalize(vertex.position);
     // Color stores parent endpoint A; UV0 and UV1 store endpoint B. These
     // procedural spheres do not use texture coordinates, so emit zero UVs.
     let parent_a = normalize(vertex.color.xyz * 2.0 - vec3<f32>(1.0));
@@ -390,24 +394,25 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     out.world_normal = mesh_functions::mesh_normal_local_to_world(vertex.normal, vertex_index);
 }
 @if(VERTEX_UVS_A)
-    out.uv = vec2<f32>(0.0);
+    // These mesh UV channels are otherwise unused by the procedural material.
+    // Carry the stable body-local direction so fragment shading never derives
+    // coordinates from a world normal or a deformed surface position.
+    out.uv = body_local_direction.xy;
 @if(VERTEX_UVS_B)
-    out.uv_b = vec2<f32>(0.0);
+    out.uv_b = vec2<f32>(body_local_direction.z, 0.0);
 @if(VERTEX_COLORS)
     out.color = vec4<f32>(1.0);
     return out;
 }
 
-fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> vec4<f32> {
+fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f32>) -> vec4<f32> {
     let surface_kind = solar_mapped_lighting.surface.x;
     if surface_kind < 0.5 {
         return base_color;
     }
 
-    var local_direction = normalize(rotate_by_quaternion(
-        normalize(world_normal),
-        solar_mapped_lighting.local_from_world
-    ));
+    // The varying is body-local by construction, independent of world spin.
+    var local_direction = normalize(body_local_direction);
     let offset = solar_mapped_lighting.noise_offset.xyz;
     let noise_strength = solar_mapped_lighting.surface.w;
     let crater_strength = solar_mapped_lighting.surface.z;
@@ -465,10 +470,9 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
             // warping the coherent streams into spikes.
             let close_warp_strength = close_detail * (0.008 + turbulence * 0.010);
             let fine_phase = solar_mapped_lighting.gas_flow.w;
-            let fine_phase_delta = fine_phase - solar_mapped_lighting.gas_flow.x;
-            let jet_rate = 1.0 + solar_mapped_lighting.gas_flow.y
-                * sin(latitude * solar_mapped_lighting.gas.x + 1.5707963);
-            let fine_detail_angle = -fine_phase_delta * jet_rate * 0.05;
+            // gas_flow.w is the continuous, wrapped relative fine-flow phase;
+            // unlike subtracting two independently wrapped phases, it cannot snap.
+            let fine_detail_angle = -fine_phase;
             let fine_detail_sin = sin(fine_detail_angle);
             let fine_detail_cos = cos(fine_detail_angle);
             let warped_longitude = normalize(
@@ -584,6 +588,8 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         for (var storm_index = 0u; storm_index < 8u; storm_index = storm_index + 1u) {
             if f32(storm_index) < solar_mapped_lighting.noise_offset.w {
                 let storm = solar_mapped_lighting.features[storm_index];
+                let storm_profile = solar_mapped_lighting.storm_profiles[storm_index];
+                let aspect_scale = max(storm_profile.x, 0.5);
                 var reference_axis = vec3<f32>(0.0, 0.0, 1.0);
                 if abs(storm.z) > 0.90 {
                     reference_axis = vec3<f32>(1.0, 0.0, 0.0);
@@ -594,26 +600,29 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                 let tangent_x = dot(difference, east);
                 let tangent_y = dot(difference, north);
                 let vortex_radius = length(vec2<f32>(
-                    tangent_x / (storm.w * 1.45),
-                    tangent_y / (storm.w * 0.72)
+                    tangent_x / (storm.w * aspect_scale),
+                    tangent_y / (storm.w / aspect_scale)
                 ));
                 if vortex_radius < 3.8 {
-                    let dominant_storm = select(0.48, 1.0, storm_index == 0u);
+                    let storm_prominence = storm_profile.w;
+                    let dominant_storm = select(0.48, 1.0, storm_index == 0u)
+                        * storm_prominence;
                     let major_storm = select(
                         0.0,
                         1.0,
                         solar_mapped_lighting.storm_colors[storm_index].a > 0.5
                     );
-                    let major_edge_noise = (detail_noise - 0.5) * 0.26
-                        + (filament_noise - 0.5) * 0.16;
+                    let edge_half_width = 0.10 + storm_profile.y * 0.34;
+                    let edge_noise = ((detail_noise - 0.5) * 0.20
+                        + (filament_noise - 0.5) * 0.12) * storm_profile.z;
                     let major_coverage = 1.0 - smoothstep(
-                        0.72,
-                        1.44,
-                        vortex_radius + major_edge_noise
+                        1.0 - edge_half_width,
+                        1.0 + edge_half_width,
+                        vortex_radius + edge_noise
                     );
                     major_storm_activity = max(
                         major_storm_activity,
-                        major_coverage * major_storm
+                        major_coverage * major_storm * storm_prominence
                     );
                     major_storm_color = select(
                         major_storm_color,
@@ -625,8 +634,9 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                         storm_latitude * solar_mapped_lighting.gas.x + 1.5707963
                     );
                     let wake_direction = select(-1.0, 1.0, storm_jet > 0.0);
-                    let wake_along = tangent_x * wake_direction / storm.w;
-                    let wake_across = tangent_y / storm.w;
+                    let wake_along = tangent_x * wake_direction
+                        / (storm.w * aspect_scale);
+                    let wake_across = tangent_y * aspect_scale / storm.w;
                     let wake_envelope = smoothstep(0.18, 0.52, wake_along)
                         * (1.0 - smoothstep(2.8, 4.0, wake_along))
                         * (1.0 - smoothstep(0.22, 0.82, abs(wake_across)));
@@ -634,7 +644,11 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                         wake_along * 3.2 + detail_noise * 2.4 + micro_noise * 1.8
                     );
                     let wake_flow = wake_envelope * (0.55 + 0.45 * (0.5 + 0.5 * wake_wave));
-                    let broad_storm_body = 1.0 - smoothstep(0.14, 1.30, vortex_radius);
+                    let broad_storm_body = 1.0 - smoothstep(
+                        0.12,
+                        1.0 + edge_half_width,
+                        vortex_radius + edge_noise
+                    );
                     let broad_storm_wave = sin(
                         wake_along * 1.8 + detail_noise * 1.7 + filament_noise * 0.9
                     );
@@ -656,23 +670,35 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                         + solar_mapped_lighting.storm_colors[storm_index].rgb * wake_color_weight;
                     storm_color_weight = storm_color_weight + wake_color_weight;
 
-                    if vortex_radius < 1.8 {
-                        let influence = 1.0 - smoothstep(0.30, 1.8, vortex_radius);
+                    if vortex_radius < 1.0 + edge_half_width + 0.8 {
+                        let influence = 1.0 - smoothstep(
+                            0.20,
+                            1.0 + edge_half_width + 0.45,
+                            vortex_radius + edge_noise * 0.45
+                        );
                         let vortex_angle = atan2(tangent_y, tangent_x);
                         let flow_phase = vortex_angle * 2.0 - vortex_radius * 5.0
                             + (cloud_noise - 0.5) * 1.6
                             + (filament_noise - 0.5) * 0.8
                             + (micro_noise - 0.5) * 0.24;
                         let flow_wave = sin(flow_phase);
+                        // A noisy but continuous phase interface makes zonal
+                        // cloud material shear around the vortex perimeter.
+                        let phase_interface = 1.0 - smoothstep(
+                            edge_half_width * 0.7,
+                            edge_half_width + 0.36,
+                            abs(vortex_radius - 1.0)
+                        );
                         storm_phase_warp = storm_phase_warp
-                            + influence * dominant_storm * flow_wave * 0.78;
+                            + influence * dominant_storm * flow_wave * 0.78
+                            + phase_interface * storm_profile.z * flow_wave * 0.34;
                         storm_activity = max(storm_activity, influence * dominant_storm);
                         let local_storm_flow = 0.5 + 0.5 * sin(flow_phase * 1.7 + detail_noise);
                         storm_flow = max(storm_flow, influence * dominant_storm * local_storm_flow);
 
                         let irregular_rim = 0.62
-                            + (detail_noise - 0.5) * 0.12
-                            + (filament_noise - 0.5) * 0.08;
+                            + (detail_noise - 0.5) * 0.12 * storm_profile.z
+                            + (filament_noise - 0.5) * 0.08 * storm_profile.z;
                         let rim_shape = 1.0 - smoothstep(
                             0.06,
                             0.24,
@@ -827,8 +853,8 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
             // Let the evolving fine filaments retain enough albedo contrast to
             // read at probe distance, without raising the broad belt contrast.
             let cloud_grain = (close_cloud_noise - 0.5) * 0.22
-                + (close_filament_noise - 0.5) * 0.24
-                + (ultra_cloud_noise - 0.5) * 0.32 * ultra_close_detail;
+                + (close_filament_noise - 0.5) * 0.36
+                + (ultra_cloud_noise - 0.5) * 0.48 * ultra_close_detail;
             let upper_deck_breakup = clamp(close_cloud_noise * 0.68
                 + ultra_cloud_noise * 0.22 * ultra_close_detail
                 + storm_flow * 0.10, 0.0, 1.0);
@@ -909,7 +935,10 @@ fn fragment(
         pbr_input.material.alpha_cutoff,
         pbr_input.material.base_color
     );
-    pbr_input.material.base_color = procedural_surface_color(alpha_accepted_color, in.world_normal);
+    pbr_input.material.base_color = procedural_surface_color(
+        alpha_accepted_color,
+        normalize(vec3<f32>(in.uv, in.uv_b.x))
+    );
 
     var out: FragmentOutput;
 @if(PREPASS_PIPELINE) {

@@ -290,10 +290,16 @@ fn inspect_scene(
                 .features
                 .iter()
                 .take(body.appearance.storm_count)
-                .map(|feature| {
+                .enumerate()
+                .map(|(storm_index, feature)| {
+                    let profile = body.appearance.storm_profiles[storm_index];
                     json!({
                         "unit_direction": [feature.x, feature.y, feature.z],
-                        "angular_radius_rad": feature.w
+                        "angular_radius_rad": feature.w,
+                        "aspect_ratio": profile.x * profile.x,
+                        "edge_softness": profile.y,
+                        "edge_irregularity": profile.z,
+                        "prominence": profile.w
                     })
                 })
                 .collect();

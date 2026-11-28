@@ -34,7 +34,7 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 14;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 18;
 const GAS_GIANT_MAJOR_STORM_PROBABILITY: f32 = 0.20;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
@@ -45,6 +45,7 @@ const SPHERE_LOD_BASE_DIAMETER_PX: f32 = 24.0;
 // Fine cloud eddies turn over much faster than their planet-scale band/storm
 // structures. This is a temporary visual rate, not a bulk-wind velocity.
 const GAS_FINE_CLOUD_TURNOVER_RATE: f64 = 1_000.0;
+const GAS_FINE_CLOUD_ADVECTION_FACTOR: f64 = 3.0;
 const CLOUD_WIND_SPEED_MULTIPLIERS: [f64; 16] = [
     1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 8.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0, 1_000.0,
 ];
@@ -75,9 +76,39 @@ impl CloudWindSpeedMultiplier {
         elapsed_seconds * self.multiplier() + self.phase_offset_seconds
     }
 
-    fn fine_effective_elapsed_seconds(self, elapsed_seconds: f64) -> f64 {
-        elapsed_seconds * self.multiplier().max(GAS_FINE_CLOUD_TURNOVER_RATE)
-            + self.fine_phase_offset_seconds
+    fn fine_relative_advection_phase(
+        self,
+        elapsed_seconds: f64,
+        wind_speed_m_s: f32,
+        radius_m: f64,
+        fine_turnover_multiplier: f32,
+    ) -> f32 {
+        if !elapsed_seconds.is_finite()
+            || !wind_speed_m_s.is_finite()
+            || wind_speed_m_s <= 0.0
+            || !radius_m.is_finite()
+            || radius_m <= 0.0
+            || !fine_turnover_multiplier.is_finite()
+            || fine_turnover_multiplier <= 0.0
+        {
+            return 0.0;
+        }
+
+        let coarse_multiplier = self.multiplier();
+        // W scales both the resolved wind and the fine cloud turnover. The fine
+        // phase is made relative to the coarse phase below, so their shared
+        // motion is not counted twice in the shader.
+        let fine_multiplier = coarse_multiplier * GAS_FINE_CLOUD_TURNOVER_RATE;
+        let relative_elapsed = elapsed_seconds
+            * (fine_multiplier * f64::from(fine_turnover_multiplier) - coarse_multiplier)
+            + self.fine_phase_offset_seconds * f64::from(fine_turnover_multiplier)
+            - self.phase_offset_seconds;
+        let angular_rate = f64::from(wind_speed_m_s) / radius_m * GAS_FINE_CLOUD_ADVECTION_FACTOR;
+        let phase = relative_elapsed * angular_rate;
+        if !phase.is_finite() || !angular_rate.is_finite() || angular_rate <= 0.0 {
+            return 0.0;
+        }
+        phase.rem_euclid(TAU) as f32
     }
 
     fn cycle(&mut self, elapsed_seconds: f64) -> Result<f64, String> {
@@ -86,8 +117,8 @@ impl CloudWindSpeedMultiplier {
         let next_multiplier = CLOUD_WIND_SPEED_MULTIPLIERS[next_index];
         let next_phase_offset =
             self.phase_offset_seconds + elapsed_seconds * (previous_multiplier - next_multiplier);
-        let previous_fine_multiplier = previous_multiplier.max(GAS_FINE_CLOUD_TURNOVER_RATE);
-        let next_fine_multiplier = next_multiplier.max(GAS_FINE_CLOUD_TURNOVER_RATE);
+        let previous_fine_multiplier = previous_multiplier * GAS_FINE_CLOUD_TURNOVER_RATE;
+        let next_fine_multiplier = next_multiplier * GAS_FINE_CLOUD_TURNOVER_RATE;
         let next_fine_phase_offset = self.fine_phase_offset_seconds
             + elapsed_seconds * (previous_fine_multiplier - next_fine_multiplier);
         if !next_phase_offset.is_finite() || !next_fine_phase_offset.is_finite() {
@@ -239,6 +270,7 @@ pub(super) struct SurfaceAppearance {
     pub(super) accent_color_srgb: [f32; 3],
     pub(super) storm_color_srgb: [f32; 3],
     pub(super) storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
+    pub(super) storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(super) has_major_storm: bool,
     pub(super) band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     pub(super) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
@@ -2280,13 +2312,6 @@ fn animate_system_scene(
             .spin
             .orientation_at_seconds(clock.elapsed_seconds())
             .unwrap_or(bevy::math::DQuat::IDENTITY);
-        let inverse_orientation = orientation.inverse();
-        let local_from_world = Vec4::new(
-            inverse_orientation.x as f32,
-            inverse_orientation.y as f32,
-            inverse_orientation.z as f32,
-            inverse_orientation.w as f32,
-        );
         let camera_depth = (display_position - camera_position).dot(view_direction);
         let projected_diameter_px = if camera_depth > 0.0 && viewport_height > 0.0 {
             (2.0 * (display_radius / camera_depth).atan() / vertical_fov_rad * viewport_height)
@@ -2316,13 +2341,14 @@ fn animate_system_scene(
             body_link.appearance.cloud_wind_speed_m_s,
             body.radius_m,
         );
-        // Keep small-scale turbulence perceptible at ordinary simulation speed.
-        // The separate clock preserves phase when W crosses the fine-detail floor.
-        let fine_cloud_phase = cloud_wind_phase(
-            cloud_wind_speed_multiplier.fine_effective_elapsed_seconds(clock.elapsed_seconds()),
-            body_link.appearance.cloud_wind_speed_m_s
-                * body_link.appearance.cloud_fine_turnover_multiplier,
+        // Preserve a continuous relative phase for fine cloud advection. Compute
+        // the difference before wrapping so separate phase wraps cannot snap the
+        // high-frequency texture or make it appear to reflect.
+        let fine_cloud_phase = cloud_wind_speed_multiplier.fine_relative_advection_phase(
+            clock.elapsed_seconds(),
+            body_link.appearance.cloud_wind_speed_m_s,
             body.radius_m,
+            body_link.appearance.cloud_fine_turnover_multiplier,
         );
         let gas_flow = Vec4::new(
             wind_phase,
@@ -2334,7 +2360,6 @@ fn animate_system_scene(
         if materials.get(&body_link.material).is_some_and(|material| {
             let params = &material.extension.params;
             params.position_transform != position_transform
-                || params.local_from_world != local_from_world
                 || params.illumination.x != lighting_gain
                 || params.gas_flow != gas_flow
                 || params.lod != lod
@@ -2342,7 +2367,6 @@ fn animate_system_scene(
             if let Some(mut material) = materials.get_mut(&body_link.material) {
                 let params = &mut material.extension.params;
                 params.position_transform = position_transform;
-                params.local_from_world = local_from_world;
                 params.illumination.x = lighting_gain;
                 params.gas_flow = gas_flow;
                 params.lod = lod;
@@ -2522,12 +2546,12 @@ struct SolarMappedLighting {
 #[derive(ShaderType, Reflect, Debug, Clone, Default)]
 struct SolarMappedUniform {
     position_transform: Vec4,
-    local_from_world: Vec4,
     surface: Vec4,
     noise_offset: Vec4,
     illumination: Vec4,
     accent_color: Vec4,
     storm_colors: [Vec4; MAX_GAS_GIANT_STORMS],
+    storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     band_palette: [Vec4; MAX_GAS_GIANT_BANDS],
     band_traits: [Vec4; MAX_GAS_GIANT_BANDS],
     relief: Vec4,
@@ -2573,7 +2597,6 @@ impl SolarMappedUniform {
             std::array::from_fn(|index| Vec4::from_array(appearance.band_traits[index]));
         Self {
             position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
-            local_from_world: Vec4::W,
             surface: Vec4::new(
                 appearance.shader_kind,
                 appearance.band_strength,
@@ -2586,6 +2609,7 @@ impl SolarMappedUniform {
             illumination: Vec4::X,
             accent_color: Vec4::new(accent.red, accent.green, accent.blue, 1.0),
             storm_colors,
+            storm_profiles: appearance.storm_profiles,
             band_palette,
             band_traits,
             relief: Vec4::new(appearance.relief_strength, 0.008, 0.0025, 0.14),
@@ -3274,9 +3298,13 @@ fn surface_appearance(
     }
 
     let storm_count = gas_traits.map_or(0, |traits| traits.storm_count);
+    let mut storm_profiles = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
     if gas_traits.is_some() {
         let irradiation_factor = gas_traits.map_or(0.0, |traits| traits.irradiation_factor);
         for (storm_index, feature) in features.iter_mut().take(storm_count).enumerate() {
+            let major_storm =
+                storm_index == 0 && gas_traits.is_some_and(|traits| traits.has_major_storm);
+            let large_storm = major_storm || random.range_f32(0.0, 1.0) < 0.10;
             let z = random.range_f32(-0.72, 0.72);
             let longitude = random.range_f32(0.0, std::f32::consts::TAU);
             let horizontal = (1.0 - z * z).sqrt();
@@ -3285,18 +3313,45 @@ fn surface_appearance(
                 horizontal * longitude.sin(),
                 z,
             );
-            let radius =
-                if storm_index == 0 && gas_traits.is_some_and(|traits| traits.has_major_storm) {
-                    random.range_f32(0.11, 0.15)
-                } else if storm_index == 0 {
-                    random.range_f32(
-                        0.04 + irradiation_factor * 0.02,
-                        0.075 + irradiation_factor * 0.025,
-                    )
-                } else {
-                    random.range_f32(0.035, 0.075)
-                };
+            let radius = if major_storm {
+                random.range_f32(0.145, 0.235)
+            } else if large_storm {
+                random.range_f32(0.095, 0.17)
+            } else if storm_index == 0 {
+                random.range_f32(
+                    0.04 + irradiation_factor * 0.02,
+                    0.075 + irradiation_factor * 0.025,
+                )
+            } else {
+                random.range_f32(0.035, 0.075)
+            };
             *feature = center.extend(radius);
+
+            // Vortices are equally likely to be near-round or strongly zonal.
+            // Aspect is area-preserving in the shader so changing the shape does
+            // not silently change the storm's overall footprint.
+            let aspect_ratio = if random.range_f32(0.0, 1.0) < 0.5 {
+                random.range_f32(0.88, 1.32)
+            } else {
+                random.range_f32(1.7, 2.8)
+            };
+            let edge_softness = if major_storm {
+                random.range_f32(0.10, 0.78)
+            } else if large_storm {
+                random.range_f32(0.14, 0.78)
+            } else {
+                random.range_f32(0.30, 0.98)
+            };
+            let irregularity = random.range_f32(0.72, 1.32);
+            let prominence = if major_storm {
+                random.range_f32(0.98, 1.24)
+            } else if large_storm {
+                random.range_f32(0.88, 1.28)
+            } else {
+                random.range_f32(0.68, 1.18)
+            };
+            storm_profiles[storm_index] =
+                Vec4::new(aspect_ratio.sqrt(), edge_softness, irregularity, prominence);
         }
     }
 
@@ -3331,6 +3386,7 @@ fn surface_appearance(
         accent_color_srgb: palette.accent,
         storm_color_srgb: gas_traits.storm_color_srgb,
         storm_colors_srgb: gas_traits.storm_colors_srgb,
+        storm_profiles,
         has_major_storm: gas_traits.has_major_storm,
         band_palette_srgb: gas_traits.band_palette_srgb,
         band_traits: gas_traits.band_traits,
