@@ -285,6 +285,18 @@ fn inspect_scene(
         .enumerate()
         .filter_map(|(index, body)| {
             let record = world.get::<BodyRecord>(body.domain_entity)?;
+            let storm_features_body_local: Vec<_> = body
+                .appearance
+                .features
+                .iter()
+                .take(body.appearance.storm_count)
+                .map(|feature| {
+                    json!({
+                        "unit_direction": [feature.x, feature.y, feature.z],
+                        "angular_radius_rad": feature.w
+                    })
+                })
+                .collect();
             Some(json!({
                 "id": body.body_id,
                 "parent_id": record.parent,
@@ -308,6 +320,8 @@ fn inspect_scene(
                     "accent_color_srgb": body.appearance.accent_color_srgb,
                     "storm_color_srgb": body.appearance.storm_color_srgb,
                     "storm_colors_srgb": body.appearance.storm_colors_srgb,
+                    "has_major_storm": body.appearance.has_major_storm,
+                    "storm_features_body_local": storm_features_body_local,
                     "band_palette_srgb": body.appearance.band_palette_srgb,
                     "band_traits": body.appearance.band_traits,
                     "irradiation_factor": body.appearance.irradiation_factor,
@@ -319,6 +333,7 @@ fn inspect_scene(
                     "cloud_relief_strength": body.appearance.cloud_relief_strength,
                     "cloud_wind_speed_m_s": body.appearance.cloud_wind_speed_m_s,
                     "cloud_wind_shear": body.appearance.cloud_wind_shear,
+                    "cloud_fine_turnover_multiplier": body.appearance.cloud_fine_turnover_multiplier,
                     "crater_strength": body.appearance.crater_strength,
                     "crater_count": body.appearance.crater_count,
                     "noise_strength": body.appearance.noise_strength,

@@ -34,13 +34,17 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 10;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 14;
+const GAS_GIANT_MAJOR_STORM_PROBABILITY: f32 = 0.20;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
 const MAX_GAS_GIANT_BANDS: usize = 10;
 const SPHERE_LOD_BASE_SUBDIVISIONS: u32 = 2;
 const SPHERE_LOD_LEVEL_COUNT: usize = 5;
 const SPHERE_LOD_BASE_DIAMETER_PX: f32 = 24.0;
+// Fine cloud eddies turn over much faster than their planet-scale band/storm
+// structures. This is a temporary visual rate, not a bulk-wind velocity.
+const GAS_FINE_CLOUD_TURNOVER_RATE: f64 = 1_000.0;
 const CLOUD_WIND_SPEED_MULTIPLIERS: [f64; 16] = [
     1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 8.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0, 1_000.0,
 ];
@@ -49,6 +53,7 @@ const CLOUD_WIND_SPEED_MULTIPLIERS: [f64; 16] = [
 pub(super) struct CloudWindSpeedMultiplier {
     index: usize,
     phase_offset_seconds: f64,
+    fine_phase_offset_seconds: f64,
 }
 
 impl Default for CloudWindSpeedMultiplier {
@@ -56,6 +61,7 @@ impl Default for CloudWindSpeedMultiplier {
         Self {
             index: 0,
             phase_offset_seconds: 0.0,
+            fine_phase_offset_seconds: 0.0,
         }
     }
 }
@@ -69,18 +75,28 @@ impl CloudWindSpeedMultiplier {
         elapsed_seconds * self.multiplier() + self.phase_offset_seconds
     }
 
+    fn fine_effective_elapsed_seconds(self, elapsed_seconds: f64) -> f64 {
+        elapsed_seconds * self.multiplier().max(GAS_FINE_CLOUD_TURNOVER_RATE)
+            + self.fine_phase_offset_seconds
+    }
+
     fn cycle(&mut self, elapsed_seconds: f64) -> Result<f64, String> {
         let previous_multiplier = self.multiplier();
         let next_index = (self.index + 1) % CLOUD_WIND_SPEED_MULTIPLIERS.len();
         let next_multiplier = CLOUD_WIND_SPEED_MULTIPLIERS[next_index];
         let next_phase_offset =
             self.phase_offset_seconds + elapsed_seconds * (previous_multiplier - next_multiplier);
-        if !next_phase_offset.is_finite() {
+        let previous_fine_multiplier = previous_multiplier.max(GAS_FINE_CLOUD_TURNOVER_RATE);
+        let next_fine_multiplier = next_multiplier.max(GAS_FINE_CLOUD_TURNOVER_RATE);
+        let next_fine_phase_offset = self.fine_phase_offset_seconds
+            + elapsed_seconds * (previous_fine_multiplier - next_fine_multiplier);
+        if !next_phase_offset.is_finite() || !next_fine_phase_offset.is_finite() {
             return Err("cloud wind phase offset overflowed".to_owned());
         }
 
         self.index = next_index;
         self.phase_offset_seconds = next_phase_offset;
+        self.fine_phase_offset_seconds = next_fine_phase_offset;
         Ok(next_multiplier)
     }
 }
@@ -223,6 +239,7 @@ pub(super) struct SurfaceAppearance {
     pub(super) accent_color_srgb: [f32; 3],
     pub(super) storm_color_srgb: [f32; 3],
     pub(super) storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
+    pub(super) has_major_storm: bool,
     pub(super) band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     pub(super) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
     shader_kind: f32,
@@ -239,8 +256,9 @@ pub(super) struct SurfaceAppearance {
     pub(super) cloud_relief_strength: f32,
     pub(super) cloud_wind_speed_m_s: f32,
     pub(super) cloud_wind_shear: f32,
+    pub(super) cloud_fine_turnover_multiplier: f32,
     noise_offset: Vec3,
-    features: [Vec4; SURFACE_FEATURE_COUNT],
+    pub(super) features: [Vec4; SURFACE_FEATURE_COUNT],
 }
 
 #[derive(Clone)]
@@ -2282,6 +2300,11 @@ fn animate_system_scene(
         } else {
             0.0
         };
+        let ultra_close_detail = if body_link.kind == BodyKind::GasGiant {
+            smoothstep01((projected_diameter_px - 900.0) / (2_200.0 - 900.0))
+        } else {
+            0.0
+        };
         let projected_view_fraction = projected_diameter_px / viewport_height.max(1.0);
         let relief_detail = if body_link.kind == BodyKind::GasGiant {
             smoothstep01((projected_view_fraction - 1.2) / (1.8 - 1.2))
@@ -2293,13 +2316,21 @@ fn animate_system_scene(
             body_link.appearance.cloud_wind_speed_m_s,
             body.radius_m,
         );
+        // Keep small-scale turbulence perceptible at ordinary simulation speed.
+        // The separate clock preserves phase when W crosses the fine-detail floor.
+        let fine_cloud_phase = cloud_wind_phase(
+            cloud_wind_speed_multiplier.fine_effective_elapsed_seconds(clock.elapsed_seconds()),
+            body_link.appearance.cloud_wind_speed_m_s
+                * body_link.appearance.cloud_fine_turnover_multiplier,
+            body.radius_m,
+        );
         let gas_flow = Vec4::new(
             wind_phase,
             body_link.appearance.cloud_wind_shear,
             body_link.appearance.cloud_wind_speed_m_s,
-            0.0,
+            fine_cloud_phase,
         );
-        let lod = Vec4::new(mesh_morph, close_detail, relief_detail, 0.0);
+        let lod = Vec4::new(mesh_morph, close_detail, relief_detail, ultra_close_detail);
         if materials.get(&body_link.material).is_some_and(|material| {
             let params = &material.extension.params;
             params.position_transform != position_transform
@@ -2521,7 +2552,13 @@ impl SolarMappedUniform {
                 appearance.storm_colors_srgb[index][2],
             )
             .to_linear();
-            Vec4::new(storm.red, storm.green, storm.blue, 1.0)
+            let major_storm = appearance.has_major_storm && index == 0;
+            Vec4::new(
+                storm.red,
+                storm.green,
+                storm.blue,
+                if major_storm { 1.0 } else { 0.0 },
+            )
         });
         let band_palette = std::array::from_fn(|index| {
             let band = Color::srgb(
@@ -2681,6 +2718,7 @@ struct AppearancePalette {
 struct GasGiantTraits {
     storm_color_srgb: [f32; 3],
     storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
+    has_major_storm: bool,
     band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
     band_count: f32,
@@ -2689,6 +2727,7 @@ struct GasGiantTraits {
     cloud_relief_strength: f32,
     cloud_wind_speed_m_s: f32,
     cloud_wind_shear: f32,
+    cloud_fine_turnover_multiplier: f32,
     storm_count: usize,
     irradiation_factor: f32,
 }
@@ -2944,20 +2983,60 @@ fn generate_gas_giant_palette(
 
     let base = settings.base_color_srgb.unwrap_or(base);
     let band = settings.band_color_srgb.unwrap_or(band);
-    let storm = settings.storm_color_srgb.unwrap_or(storm);
+    let storm_color_is_overridden = settings.storm_color_srgb.is_some();
+    let mut storm = settings.storm_color_srgb.unwrap_or(storm);
+    if !storm_color_is_overridden {
+        // Keep generated storms inside the planet's color family. Low-chroma
+        // palettes stay nearly neutral; whimsy progressively widens both hue
+        // and saturation instead of forcing every storm toward red.
+        let family_color = interpolate_color(base, band, 0.5);
+        let [family_hue, family_saturation, family_value] = srgb_to_hsv(family_color);
+        let [storm_hue, storm_saturation, storm_value] = srgb_to_hsv(storm);
+        let hue_delta = (storm_hue - family_hue + 0.5).rem_euclid(1.0) - 0.5;
+        let hue_limit = 0.035 + whimsy * 0.465;
+        let saturation_limit = (family_saturation + 0.16 + whimsy * 0.84).clamp(0.0, 1.0);
+        let value = if family_saturation < 0.12 {
+            family_value * random.range_f32(0.68, 0.86)
+        } else {
+            storm_value
+        };
+        storm = hsv_to_srgb(
+            family_hue + hue_delta.clamp(-hue_limit, hue_limit),
+            storm_saturation.min(saturation_limit),
+            value.clamp(0.0, 1.0),
+        );
+    }
+    let has_major_storm = random.range_f32(0.0, 1.0) < GAS_GIANT_MAJOR_STORM_PROBABILITY;
+    // Fine-scale cloud turnover is a generated presentation trait layered over
+    // the physical wind/radius rate; it does not change cloud_wind_speed_m_s.
+    let cloud_fine_turnover_multiplier = random.range_f32(0.90, 1.45);
     let storm_colors_srgb = std::array::from_fn(|storm_index| {
-        let band_blend = if storm_index == 0 {
-            random.range_f32(0.0, 0.10)
+        let major_storm = has_major_storm && storm_index == 0;
+        let hue_offset = if major_storm {
+            random.range_f32(-0.014, 0.014)
         } else {
-            random.range_f32(0.18, 0.48)
+            random.range_f32(-0.045, 0.045)
         };
-        let brightness = if storm_index == 0 {
-            random.range_f32(0.96, 1.04)
-        } else {
+        let saturation_scale = if major_storm {
             random.range_f32(0.88, 1.12)
+        } else {
+            random.range_f32(0.84, 1.26)
         };
-        let color = interpolate_color(storm, band, band_blend);
-        std::array::from_fn(|channel| (color[channel] * brightness).clamp(0.0, 1.0))
+        let value_scale = if major_storm {
+            random.range_f32(0.90, 1.06)
+        } else {
+            random.range_f32(0.86, 1.13)
+        };
+        let storm_variant =
+            vary_gas_palette_color(storm, hue_offset, saturation_scale, value_scale);
+        let band_blend = if storm_color_is_overridden {
+            random.range_f32(0.04, 0.20)
+        } else if major_storm {
+            random.range_f32(0.14, 0.28)
+        } else {
+            random.range_f32(0.08, 0.28)
+        };
+        interpolate_color(storm_variant, band, band_blend)
     });
     let band_palette_srgb = std::array::from_fn(|band_index| {
         // Even phase lanes are bright zones; odd lanes are darker belts. Each
@@ -3007,6 +3086,7 @@ fn generate_gas_giant_palette(
         GasGiantTraits {
             storm_color_srgb: storm,
             storm_colors_srgb,
+            has_major_storm,
             band_palette_srgb,
             band_traits,
             band_count: 7.0 + irradiation_factor * 1.5 + random.range_f32(-0.5, 0.5),
@@ -3015,6 +3095,7 @@ fn generate_gas_giant_palette(
             cloud_relief_strength,
             cloud_wind_speed_m_s: 0.0,
             cloud_wind_shear: 0.0,
+            cloud_fine_turnover_multiplier,
             storm_count,
             irradiation_factor,
         },
@@ -3204,14 +3285,17 @@ fn surface_appearance(
                 horizontal * longitude.sin(),
                 z,
             );
-            let radius = if storm_index == 0 {
-                random.range_f32(
-                    0.04 + irradiation_factor * 0.035,
-                    0.075 + irradiation_factor * 0.045,
-                )
-            } else {
-                random.range_f32(0.035, 0.075)
-            };
+            let radius =
+                if storm_index == 0 && gas_traits.is_some_and(|traits| traits.has_major_storm) {
+                    random.range_f32(0.11, 0.15)
+                } else if storm_index == 0 {
+                    random.range_f32(
+                        0.04 + irradiation_factor * 0.02,
+                        0.075 + irradiation_factor * 0.025,
+                    )
+                } else {
+                    random.range_f32(0.035, 0.075)
+                };
             *feature = center.extend(radius);
         }
     }
@@ -3225,6 +3309,7 @@ fn surface_appearance(
     let gas_traits = gas_traits.unwrap_or(GasGiantTraits {
         storm_color_srgb: palette.accent,
         storm_colors_srgb: [[0.0; 3]; MAX_GAS_GIANT_STORMS],
+        has_major_storm: false,
         band_palette_srgb: [[0.0; 3]; MAX_GAS_GIANT_BANDS],
         band_traits: [[0.0; 4]; MAX_GAS_GIANT_BANDS],
         band_count: 0.0,
@@ -3233,6 +3318,7 @@ fn surface_appearance(
         cloud_relief_strength: 0.0,
         cloud_wind_speed_m_s: 0.0,
         cloud_wind_shear: 0.0,
+        cloud_fine_turnover_multiplier: 1.0,
         storm_count: 0,
         irradiation_factor: 0.0,
     });
@@ -3245,6 +3331,7 @@ fn surface_appearance(
         accent_color_srgb: palette.accent,
         storm_color_srgb: gas_traits.storm_color_srgb,
         storm_colors_srgb: gas_traits.storm_colors_srgb,
+        has_major_storm: gas_traits.has_major_storm,
         band_palette_srgb: gas_traits.band_palette_srgb,
         band_traits: gas_traits.band_traits,
         shader_kind,
@@ -3261,6 +3348,7 @@ fn surface_appearance(
         cloud_relief_strength: gas_traits.cloud_relief_strength,
         cloud_wind_speed_m_s: gas_traits.cloud_wind_speed_m_s,
         cloud_wind_shear: gas_traits.cloud_wind_shear,
+        cloud_fine_turnover_multiplier: gas_traits.cloud_fine_turnover_multiplier,
         noise_offset: Vec3::new(
             random.range_f32(-64.0, 64.0),
             random.range_f32(-64.0, 64.0),

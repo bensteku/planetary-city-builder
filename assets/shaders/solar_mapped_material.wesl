@@ -421,6 +421,8 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         let turbulence = solar_mapped_lighting.gas.y;
         let band_contrast = solar_mapped_lighting.surface.y;
         let close_detail = solar_mapped_lighting.lod.y;
+        let ultra_close_detail = solar_mapped_lighting.lod.w;
+        var ultra_cloud_noise = 0.5;
         // Cold, weakly irradiated giants should read as one broad cloud mass.
         // Increase lane contrast continuously with the generated band strength;
         // the cold end keeps only softly smeared zonal variation.
@@ -458,18 +460,30 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         if close_detail > 0.001 {
             // The extra octaves are skipped at overview scale and fade in with
             // projected size, while following the same generated zonal flow.
-            // Nested warps make broad eddies and fine streaks instead of isolated
-            // value-noise cells; the elongated coordinates keep them spin-aligned.
-            // Warp the close-up texture with the curl of the broad cloud-flow
-            // potential already sampled above. This makes small swirls ride the
-            // zonal jets without adding more per-fragment noise evaluations.
-            let close_warp_strength = close_detail * (0.018 + turbulence * 0.026);
+            // Keep the large-scale band boundary untouched. Close texture layers
+            // follow a smooth, differential zonal drift; they add detail without
+            // warping the coherent streams into spikes.
+            let close_warp_strength = close_detail * (0.008 + turbulence * 0.010);
+            let fine_phase = solar_mapped_lighting.gas_flow.w;
+            let fine_phase_delta = fine_phase - solar_mapped_lighting.gas_flow.x;
+            let jet_rate = 1.0 + solar_mapped_lighting.gas_flow.y
+                * sin(latitude * solar_mapped_lighting.gas.x + 1.5707963);
+            let fine_detail_angle = -fine_phase_delta * jet_rate * 0.05;
+            let fine_detail_sin = sin(fine_detail_angle);
+            let fine_detail_cos = cos(fine_detail_angle);
             let warped_longitude = normalize(
                 longitude_direction
                     + longitude_tangent * cloud_latitude_gradient * close_warp_strength
             );
             let warped_latitude = latitude
                 - cloud_longitude_gradient * close_warp_strength * 0.20;
+            let filament_longitude = normalize(
+                vec2<f32>(
+                    warped_longitude.x * fine_detail_cos - warped_longitude.y * fine_detail_sin,
+                    warped_longitude.x * fine_detail_sin + warped_longitude.y * fine_detail_cos
+                )
+            );
+            let filament_latitude = warped_latitude;
 
             let cloud_coordinates = vec3<f32>(
                 warped_longitude.x * 34.0,
@@ -481,39 +495,78 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                 warped_longitude.y * 17.0,
                 warped_latitude * 118.0
             ) + offset * 3.11;
+            let broad_cloud_footprint = max(
+                length(dpdx(broad_cloud_coordinates)),
+                length(dpdy(broad_cloud_coordinates))
+            );
             let cloud_footprint = max(
                 length(dpdx(cloud_coordinates)),
                 length(dpdy(cloud_coordinates))
             );
+            let broad_cloud_filter = 1.0 - smoothstep(0.8, 1.8, broad_cloud_footprint);
             let cloud_filter = 1.0 - smoothstep(0.8, 1.8, cloud_footprint);
-            let cloud_detail = mix(
+            let broad_cloud_detail = mix(
+                0.5,
                 gradient_noise(broad_cloud_coordinates),
-                gradient_noise(cloud_coordinates),
-                0.68
+                broad_cloud_filter
             );
-            close_cloud_noise = mix(0.5, cloud_detail, cloud_filter);
+            let cloud_detail = mix(
+                0.5,
+                gradient_noise(cloud_coordinates),
+                cloud_filter
+            );
+            // Filter each octave by its own pixel footprint. Using the finest
+            // octave's footprint for both erased useful mid-scale motion as soon
+            // as only the micro-filaments became subpixel.
+            close_cloud_noise = mix(broad_cloud_detail, cloud_detail, 0.68);
 
             let filament_coordinates = vec3<f32>(
-                warped_longitude.x * 84.0,
-                warped_longitude.y * 84.0,
-                warped_latitude * 550.0
+                filament_longitude.x * 84.0,
+                filament_longitude.y * 84.0,
+                filament_latitude * 550.0
             ) + offset * 4.11;
             let micro_filament_coordinates = vec3<f32>(
-                warped_longitude.x * 128.0,
-                warped_longitude.y * 128.0,
-                warped_latitude * 820.0
+                filament_longitude.x * 128.0,
+                filament_longitude.y * 128.0,
+                filament_latitude * 820.0
             ) + offset * 4.73;
             let filament_footprint = max(
+                length(dpdx(filament_coordinates)),
+                length(dpdy(filament_coordinates))
+            );
+            let micro_filament_footprint = max(
                 length(dpdx(micro_filament_coordinates)),
                 length(dpdy(micro_filament_coordinates))
             );
             let filament_filter = 1.0 - smoothstep(0.8, 1.8, filament_footprint);
+            let micro_filament_filter = 1.0 - smoothstep(0.8, 1.8, micro_filament_footprint);
             let filament_detail = mix(
-                gradient_noise(filament_coordinates),
-                gradient_noise(micro_filament_coordinates),
+                mix(0.5, gradient_noise(filament_coordinates), filament_filter),
+                mix(0.5, gradient_noise(micro_filament_coordinates), micro_filament_filter),
                 0.36
             );
-            close_filament_noise = mix(0.5, filament_detail, filament_filter);
+            close_filament_noise = filament_detail;
+
+            if ultra_close_detail > 0.001 {
+                // One additional, smoothly filtered octave appears only when the
+                // planet is large enough on screen to resolve it. It changes
+                // cloud texture, never the bands' silhouette or storm outline.
+                let ultra_coordinates = vec3<f32>(
+                    filament_longitude.x * 220.0,
+                    filament_longitude.y * 220.0,
+                    filament_latitude * 1420.0
+                ) + offset * 5.29;
+                let ultra_footprint = max(
+                    length(dpdx(ultra_coordinates)),
+                    length(dpdy(ultra_coordinates))
+                );
+                let ultra_filter = 1.0 - smoothstep(0.8, 1.8, ultra_footprint);
+                ultra_cloud_noise = mix(
+                    0.5,
+                    gradient_noise(ultra_coordinates),
+                    ultra_filter * ultra_close_detail
+                );
+            }
         }
 
         // Vortices perturb band phase and cloud detail before coloring. They are
@@ -526,6 +579,8 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         var storm_core_activity = 0.0;
         var storm_rim_activity = 0.0;
         var storm_wake_activity = 0.0;
+        var major_storm_activity = 0.0;
+        var major_storm_color = vec3<f32>(0.0);
         for (var storm_index = 0u; storm_index < 8u; storm_index = storm_index + 1u) {
             if f32(storm_index) < solar_mapped_lighting.noise_offset.w {
                 let storm = solar_mapped_lighting.features[storm_index];
@@ -544,7 +599,27 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                 ));
                 if vortex_radius < 3.8 {
                     let dominant_storm = select(0.48, 1.0, storm_index == 0u);
-                    let major_storm = select(0.0, 1.0, storm_index == 0u);
+                    let major_storm = select(
+                        0.0,
+                        1.0,
+                        solar_mapped_lighting.storm_colors[storm_index].a > 0.5
+                    );
+                    let major_edge_noise = (detail_noise - 0.5) * 0.26
+                        + (filament_noise - 0.5) * 0.16;
+                    let major_coverage = 1.0 - smoothstep(
+                        0.72,
+                        1.44,
+                        vortex_radius + major_edge_noise
+                    );
+                    major_storm_activity = max(
+                        major_storm_activity,
+                        major_coverage * major_storm
+                    );
+                    major_storm_color = select(
+                        major_storm_color,
+                        solar_mapped_lighting.storm_colors[storm_index].rgb,
+                        major_storm > 0.5
+                    );
                     let storm_latitude = asin(clamp(storm.z, -1.0, 1.0));
                     let storm_jet = sin(
                         storm_latitude * solar_mapped_lighting.gas.x + 1.5707963
@@ -559,6 +634,18 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                         wake_along * 3.2 + detail_noise * 2.4 + micro_noise * 1.8
                     );
                     let wake_flow = wake_envelope * (0.55 + 0.45 * (0.5 + 0.5 * wake_wave));
+                    let broad_storm_body = 1.0 - smoothstep(0.14, 1.30, vortex_radius);
+                    let broad_storm_wave = sin(
+                        wake_along * 1.8 + detail_noise * 1.7 + filament_noise * 0.9
+                    );
+                    let broad_storm_flow = 0.35
+                        + 0.65 * smoothstep(-0.75, 0.75, broad_storm_wave);
+                    let major_tint_weight = broad_storm_body * broad_storm_flow
+                        * major_storm * 0.72;
+                    storm_color_sum = storm_color_sum
+                        + solar_mapped_lighting.storm_colors[storm_index].rgb
+                            * major_tint_weight;
+                    storm_color_weight = storm_color_weight + major_tint_weight;
                     storm_phase_warp = storm_phase_warp
                         + wake_envelope * dominant_storm * wake_wave * 0.20;
                     storm_activity = max(storm_activity, wake_flow * dominant_storm * 0.35);
@@ -655,11 +742,11 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         }
         // Mid and fine scales distort only the interfaces, leaving band interiors
         // coherent. Their anisotropic coordinates stretch the turbulence east-west.
+        // Keep belt edges broadly zonal. Only rounded, mid-scale flow meanders
+        // them; the high-frequency octaves belong in cloud albedo, not in the
+        // boundary geometry where they create pinched, spiky silhouettes.
         let interface_noise = (detail_noise - 0.5) * 0.30
-            + (filament_noise - 0.5) * 0.48
-            + (micro_noise - 0.5) * 0.24
-            + (close_cloud_noise - 0.5) * 0.28 * close_detail
-            + (close_filament_noise - 0.5) * 0.18 * close_detail;
+            + (filament_noise - 0.5) * 0.18;
         let interface_warp = interface_noise * boundary_activity * turbulence * lane_traits.y;
         let band_phase = band_phase_before_interface + interface_warp;
         let band_wave = sin(band_phase);
@@ -683,8 +770,7 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
         let cloud_cells = clamp(
             filament_noise * 0.42 + detail_noise * 0.16 + cloud_noise * 0.08
                 + micro_noise * 0.08 + storm_flow * 0.12
-                + close_cloud_noise * 0.14 * close_detail
-                + close_filament_noise * 0.18 * close_detail,
+                + close_cloud_noise * 0.06 * close_detail,
             0.0,
             1.0
         );
@@ -694,8 +780,7 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
                 + (detail_noise - 0.5) * 0.32
                 + (filament_noise - 0.5) * 0.30
                 + (micro_noise - 0.5) * 0.14
-                + (close_cloud_noise - 0.5) * 0.24 * close_detail
-                + (close_filament_noise - 0.5) * 0.16 * close_detail) * turbulence
+                + (close_cloud_noise - 0.5) * 0.08 * close_detail) * turbulence
             + storm_activity * (storm_flow - 0.5) * turbulence * 0.12;
         let edge_activity = 1.0 - smoothstep(0.10, 0.62, abs(band_wave));
         let eddy_mix = clamp(
@@ -719,32 +804,45 @@ fn procedural_surface_color(base_color: vec4<f32>, world_normal: vec3<f32>) -> v
             let storm_visual_strength = mix(0.90, max(turbulence, 0.90), band_visibility);
             let storm_tint_amount = min(
                 storm_color_weight * (0.60 + 0.40 * storm_flow)
-                    * storm_visual_strength * 0.62 * band_activity,
-                0.40
+                    * storm_visual_strength * 0.82 * band_activity,
+                0.66
             );
             color = mix(color, mix(accent, storm_tint, 0.82), storm_tint_amount);
             let core_tint = mix(storm_tint, accent, 0.20);
             let core_amount = min(
-                storm_core_activity * storm_visual_strength * 0.42 * band_activity,
-                0.30
+                storm_core_activity * storm_visual_strength * 0.58 * band_activity,
+                0.44
             );
             color = mix(color, core_tint, core_amount);
             let rim_tint = mix(accent, storm_tint, 0.32);
             let rim_amount = min(
-                storm_rim_activity * storm_visual_strength * 0.38 * band_activity,
-                0.24
+                storm_rim_activity * storm_visual_strength * 0.44 * band_activity,
+                0.28
             );
             color = mix(color, rim_tint, rim_amount);
             let wake_amount = storm_wake_activity * storm_visual_strength * 0.10 * band_activity;
             color = mix(color, mix(accent, storm_tint, 0.52), wake_amount);
         }
         if close_detail > 0.001 {
-            let cloud_grain = (close_cloud_noise - 0.5) * 0.26
-                + (close_filament_noise - 0.5) * 0.20;
-            let upper_deck_breakup = clamp(close_cloud_noise * 0.46
-                + close_filament_noise * 0.46 + storm_flow * 0.08, 0.0, 1.0);
+            // Let the evolving fine filaments retain enough albedo contrast to
+            // read at probe distance, without raising the broad belt contrast.
+            let cloud_grain = (close_cloud_noise - 0.5) * 0.22
+                + (close_filament_noise - 0.5) * 0.24
+                + (ultra_cloud_noise - 0.5) * 0.32 * ultra_close_detail;
+            let upper_deck_breakup = clamp(close_cloud_noise * 0.68
+                + ultra_cloud_noise * 0.22 * ultra_close_detail
+                + storm_flow * 0.10, 0.0, 1.0);
             color = color * (1.0 + cloud_grain * turbulence * close_detail);
             color = mix(color, accent, upper_deck_breakup * close_detail * turbulence * 0.09);
+        }
+        if major_storm_activity > 0.001 {
+            // Rare major vortices keep a clear, generated palette identity while
+            // their noisy perimeter and the cloud-detail pass preserve flow.
+            let major_color_variation = (detail_noise - 0.5) * 0.12
+                + (filament_noise - 0.5) * 0.08;
+            let major_tint = major_storm_color * (1.0 + major_color_variation);
+            let major_tint_amount = major_storm_activity * 0.68 * band_activity;
+            color = mix(color, major_tint, major_tint_amount);
         }
     } else {
         let broad_noise = value_noise(local_direction * 3.2 + offset);
