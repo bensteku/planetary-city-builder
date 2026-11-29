@@ -36,15 +36,21 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 21;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 22;
 // Keep the approved palette, storm and noise traits stable while the new jet
 // profile gets its own versioned random stream.
 const GAS_GIANT_BASE_APPEARANCE_VERSION: u32 = 19;
 const GAS_GIANT_JET_PROFILE_APPEARANCE_VERSION: u32 = 20;
+const GAS_GIANT_STYLE_APPEARANCE_VERSION: u32 = 21;
+const GAS_GIANT_STORM_DYNAMICS_APPEARANCE_VERSION: u32 = 21;
 const GAS_GIANT_MAJOR_STORM_PROBABILITY: f32 = 0.20;
+const DEFAULT_SCENARIO_SYSTEM_ID: u64 = 1;
+const DEFAULT_SCENARIO_SEED: u64 = 42;
+const DEFAULT_JOVIAN_PLANET_INDEX: u8 = 1;
 const GAS_GIANT_RETROGRADE_JET_PROBABILITY: f32 = 0.22;
 const GAS_GIANT_JET_PROFILE_SEED_SALT: u64 = 0x8f3f_73b5_cf1c_9ade;
 const GAS_GIANT_MARBLED_STYLE_SEED_SALT: u64 = 0x27b4_5d91_c86a_30ef;
+const GAS_GIANT_STORM_DYNAMICS_SEED_SALT: u64 = 0x6a29_3c87_f054_b1de;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
 const MAX_GAS_GIANT_BANDS: usize = 10;
@@ -282,6 +288,7 @@ pub(super) struct SurfaceAppearance {
     pub(super) storm_color_srgb: [f32; 3],
     pub(super) storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
     pub(super) storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(super) storm_flow_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(super) has_major_storm: bool,
     pub(super) band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     pub(super) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
@@ -2600,6 +2607,7 @@ struct SolarMappedUniform {
     accent_color: Vec4,
     storm_colors: [Vec4; MAX_GAS_GIANT_STORMS],
     storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
+    storm_flow_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     band_palette: [Vec4; MAX_GAS_GIANT_BANDS],
     band_traits: [Vec4; MAX_GAS_GIANT_BANDS],
     jet_speed_profiles: [Vec4; MAX_GAS_GIANT_BANDS],
@@ -2664,6 +2672,7 @@ impl SolarMappedUniform {
             accent_color: Vec4::new(accent.red, accent.green, accent.blue, 1.0),
             storm_colors,
             storm_profiles: appearance.storm_profiles,
+            storm_flow_profiles: appearance.storm_flow_profiles,
             band_palette,
             band_traits,
             jet_speed_profiles,
@@ -2965,6 +2974,54 @@ fn vary_gas_palette_color(
     )
 }
 
+fn derive_gas_storm_color(base_color: [f32; 3], band_color: [f32; 3], whimsy: f32) -> [f32; 3] {
+    let family_color = interpolate_color(base_color, band_color, 0.5);
+    let [family_hue, family_saturation, family_value] = srgb_to_hsv(family_color);
+
+    if family_saturation < 0.14 {
+        let saturation = whimsy * 0.28;
+        return hsv_to_srgb(family_hue + whimsy * 0.18, saturation, family_value * 0.54);
+    }
+
+    let warm_family = family_hue <= 0.16 || family_hue >= 0.94;
+    let cool_family = (0.48..=0.76).contains(&family_hue);
+    let target_hue = if warm_family {
+        0.025
+    } else if cool_family {
+        family_hue + if family_hue < 0.62 { 0.025 } else { -0.012 }
+    } else {
+        family_hue
+    };
+    let hue_delta = (target_hue - family_hue + 0.5).rem_euclid(1.0) - 0.5;
+    let family_pull = if warm_family { 0.56 } else { 0.28 };
+    let hue = family_hue + hue_delta * family_pull;
+    let saturation = (family_saturation * 1.08 + 0.06).clamp(0.18, 0.94);
+    let value_scale = if cool_family {
+        0.60
+    } else if warm_family {
+        0.72
+    } else {
+        0.66
+    };
+    hsv_to_srgb(
+        hue,
+        saturation,
+        (family_value * value_scale).clamp(0.0, 1.0),
+    )
+}
+
+fn gas_white_cloud_bias(base_color: [f32; 3], band_color: [f32; 3]) -> f32 {
+    let family_color = interpolate_color(base_color, band_color, 0.5);
+    let [family_hue, family_saturation, _] = srgb_to_hsv(family_color);
+    if family_saturation < 0.14 {
+        0.34
+    } else if (0.48..=0.76).contains(&family_hue) {
+        0.28
+    } else {
+        0.0
+    }
+}
+
 fn whimsical_gas_palette(random: &mut AppearanceRandom) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let base_hue = random.range_f32(0.0, 1.0);
     let band_hue = base_hue + random.range_f32(-0.24, 0.24);
@@ -2992,6 +3049,7 @@ fn generate_gas_giant_palette(
     random: &mut AppearanceRandom,
     irradiation_factor: f32,
     settings: GasGiantAppearanceSettings,
+    ensure_major_storm: bool,
 ) -> (AppearancePalette, GasGiantTraits) {
     // Irradiation biases color, but atmosphere chemistry and cloud composition
     // can move an individual world's palette away from the typical ramp.
@@ -3114,17 +3172,29 @@ fn generate_gas_giant_palette(
             value.clamp(0.0, 1.0),
         );
     }
-    let has_major_storm = random.range_f32(0.0, 1.0) < GAS_GIANT_MAJOR_STORM_PROBABILITY;
+    // Preserve the former storm-ramp random draws above so band, wind and
+    // palette traits remain stable; generated storm colors now start from the
+    // planet's own base/band family instead of the irradiation-red ramp.
+    let _legacy_storm_color = storm;
+    let storm = if storm_color_is_overridden {
+        settings.storm_color_srgb.unwrap_or(storm)
+    } else {
+        let family_storm = derive_gas_storm_color(base, band, whimsy);
+        interpolate_color(family_storm, whimsical_palette.2, whimsy * 0.55)
+    };
+    let sampled_major_storm = random.range_f32(0.0, 1.0) < GAS_GIANT_MAJOR_STORM_PROBABILITY;
+    let has_major_storm = sampled_major_storm || ensure_major_storm;
     // Fine-scale cloud turnover is a generated presentation trait layered over
     // the physical wind/radius rate; it does not change cloud_wind_speed_m_s.
     let cloud_fine_turnover_multiplier = random.range_f32(0.90, 1.45);
     let storm_colors_srgb = std::array::from_fn(|storm_index| {
         let major_storm = has_major_storm && storm_index == 0;
-        let hue_offset = if major_storm {
-            random.range_f32(-0.014, 0.014)
+        let hue_range = if major_storm {
+            0.018 + whimsy * 0.05
         } else {
-            random.range_f32(-0.045, 0.045)
+            0.045 + whimsy * 0.12
         };
+        let hue_offset = random.range_f32(-hue_range, hue_range);
         let saturation_scale = if major_storm {
             random.range_f32(0.88, 1.12)
         } else {
@@ -3227,7 +3297,19 @@ fn surface_appearance(
     } else {
         seed
     };
+    let storm_dynamics_seed = if body.kind == BodyKind::GasGiant {
+        surface_seed(
+            system_seed,
+            body.id,
+            GAS_GIANT_STORM_DYNAMICS_APPEARANCE_VERSION,
+        )
+    } else {
+        seed
+    };
     let mut random = AppearanceRandom(generation_seed);
+    let mut storm_dynamics_random = AppearanceRandom(mix_seed(
+        storm_dynamics_seed ^ GAS_GIANT_STORM_DYNAMICS_SEED_SALT,
+    ));
     let mut gas_traits = None;
     let mut marbled_style = false;
     let (profile, shader_kind, palette) = match body.kind {
@@ -3245,14 +3327,30 @@ fn surface_appearance(
         ),
         BodyKind::GasGiant => {
             let irradiation_factor = mean_gas_giant_irradiation_factor(body, stellar_luminosity_w);
-            let (palette, mut traits) =
-                generate_gas_giant_palette(&mut random, irradiation_factor, gas_settings);
+            // Keep a guaranteed major vortex in the default seed-42 showcase;
+            // all other giants retain the regular one-in-five sample chance.
+            let ensure_major_storm = system_seed == DEFAULT_SCENARIO_SEED
+                && body.id.system.0 == DEFAULT_SCENARIO_SYSTEM_ID
+                && matches!(
+                    body.id.path,
+                    BodyPath::Planet {
+                        index: DEFAULT_JOVIAN_PLANET_INDEX
+                    }
+                );
+            let (palette, mut traits) = generate_gas_giant_palette(
+                &mut random,
+                irradiation_factor,
+                gas_settings,
+                ensure_major_storm,
+            );
             let marbled_style_probability = gas_settings
                 .marbled_style_probability
                 .map(|probability| probability as f32)
                 .unwrap_or_else(|| (0.08 + 0.42 * gas_settings.whimsy) as f32);
-            let mut style_random =
-                AppearanceRandom(mix_seed(seed ^ GAS_GIANT_MARBLED_STYLE_SEED_SALT));
+            let mut style_random = AppearanceRandom(mix_seed(
+                surface_seed(system_seed, body.id, GAS_GIANT_STYLE_APPEARANCE_VERSION)
+                    ^ GAS_GIANT_MARBLED_STYLE_SEED_SALT,
+            ));
             marbled_style = style_random.range_f32(0.0, 1.0) < marbled_style_probability;
             let mut jet_random = AppearanceRandom(mix_seed(
                 surface_seed(
@@ -3414,8 +3512,11 @@ fn surface_appearance(
 
     let storm_count = gas_traits.map_or(0, |traits| traits.storm_count);
     let mut storm_profiles = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
+    let mut storm_flow_profiles = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
     if gas_traits.is_some() {
         let irradiation_factor = gas_traits.map_or(0.0, |traits| traits.irradiation_factor);
+        let white_cloud_bias = gas_white_cloud_bias(palette.base, palette.accent);
+        let whimsy = gas_settings.whimsy as f32;
         for (storm_index, feature) in features.iter_mut().take(storm_count).enumerate() {
             let major_storm =
                 storm_index == 0 && gas_traits.is_some_and(|traits| traits.has_major_storm);
@@ -3467,6 +3568,51 @@ fn surface_appearance(
             };
             storm_profiles[storm_index] =
                 Vec4::new(aspect_ratio.sqrt(), edge_softness, irregularity, prominence);
+
+            // The signed integer harmonic keeps the local circulation phase
+            // continuous as the parent gas flow wraps through full turns.
+            let circulation_sign = if storm_dynamics_random.range_f32(0.0, 1.0) < 0.5 {
+                -1.0
+            } else {
+                1.0
+            };
+            let circulation_harmonic = storm_dynamics_random.range_f32(1.0, 3.999).floor();
+            let circulation_rate = circulation_sign * circulation_harmonic;
+            let circulation_strength = if major_storm {
+                storm_dynamics_random.range_f32(0.72, 1.0)
+            } else if large_storm {
+                storm_dynamics_random.range_f32(0.56, 0.88)
+            } else {
+                storm_dynamics_random.range_f32(0.36, 0.74)
+            };
+            let white_trail_strength = if major_storm {
+                storm_dynamics_random.range_f32(0.32, 0.78)
+            } else {
+                let white_trail_probability =
+                    (0.16 + whimsy * 0.24 + white_cloud_bias).clamp(0.0, 0.9);
+                if storm_dynamics_random.range_f32(0.0, 1.0) < white_trail_probability {
+                    storm_dynamics_random.range_f32(0.24, 0.76)
+                } else {
+                    0.0
+                }
+            };
+            let white_core_probability = (0.035
+                + whimsy * 0.14
+                + white_cloud_bias * 0.4
+                + if major_storm { 0.16 } else { 0.0 })
+            .clamp(0.0, 0.75);
+            let white_core_strength =
+                if storm_dynamics_random.range_f32(0.0, 1.0) < white_core_probability {
+                    storm_dynamics_random.range_f32(0.30, 0.72)
+                } else {
+                    0.0
+                };
+            storm_flow_profiles[storm_index] = Vec4::new(
+                circulation_rate,
+                circulation_strength,
+                white_trail_strength,
+                white_core_strength,
+            );
         }
     }
 
@@ -3503,6 +3649,7 @@ fn surface_appearance(
         storm_color_srgb: gas_traits.storm_color_srgb,
         storm_colors_srgb: gas_traits.storm_colors_srgb,
         storm_profiles,
+        storm_flow_profiles,
         has_major_storm: gas_traits.has_major_storm,
         band_palette_srgb: gas_traits.band_palette_srgb,
         band_traits: gas_traits.band_traits,

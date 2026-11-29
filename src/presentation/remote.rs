@@ -293,13 +293,18 @@ fn inspect_scene(
                 .enumerate()
                 .map(|(storm_index, feature)| {
                     let profile = body.appearance.storm_profiles[storm_index];
+                    let flow = body.appearance.storm_flow_profiles[storm_index];
                     json!({
                         "unit_direction": [feature.x, feature.y, feature.z],
                         "angular_radius_rad": feature.w,
                         "aspect_ratio": profile.x * profile.x,
                         "edge_softness": profile.y,
                         "edge_irregularity": profile.z,
-                        "prominence": profile.w
+                        "prominence": profile.w,
+                        "signed_circulation_harmonic": flow.x,
+                        "circulation_strength": flow.y,
+                        "white_trail_strength": flow.z,
+                        "white_core_strength": flow.w
                     })
                 })
                 .collect();
