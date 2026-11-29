@@ -53,6 +53,8 @@ const SPHERE_LOD_BASE_DIAMETER_PX: f32 = 24.0;
 // structures. This is a temporary visual rate, not a bulk-wind velocity.
 const GAS_FINE_CLOUD_TURNOVER_RATE: f64 = 1_000.0;
 const GAS_FINE_CLOUD_ADVECTION_FACTOR: f64 = 3.0;
+// Programmer-tunable temporal antialiasing strength for gas-cloud detail.
+const GAS_TEMPORAL_FILTER_STRENGTH: f32 = 1.5;
 const CLOUD_WIND_SPEED_MULTIPLIERS: [f64; 16] = [
     1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 6.0, 8.0, 10.0, 20.0, 50.0, 100.0, 250.0, 500.0, 1_000.0,
 ];
@@ -1971,6 +1973,7 @@ fn vertical_fov(projection: &Projection) -> f32 {
 
 #[allow(clippy::too_many_arguments)]
 fn animate_system_scene(
+    time: Res<Time<Real>>,
     clock: Res<SandboxClock>,
     cloud_wind_speed_multiplier: Res<CloudWindSpeedMultiplier>,
     display_scale: Res<DisplayScale>,
@@ -2029,6 +2032,11 @@ fn animate_system_scene(
             .then_some(body.parent)
             .flatten()
     });
+    let simulated_frame_delta_seconds = if clock.is_paused() {
+        0.0
+    } else {
+        (clock.time_scale() * time.delta_secs_f64()).max(0.0)
+    };
 
     for index in 0..presentation.frames.len() {
         let frame_link = presentation.frames[index].clone();
@@ -2358,6 +2366,23 @@ fn animate_system_scene(
             body.radius_m,
             body_link.appearance.cloud_fine_turnover_multiplier,
         );
+        let wind_rate =
+            f64::from(body_link.appearance.cloud_wind_speed_m_s) / body.radius_m.max(1.0);
+        let wind_multiplier = cloud_wind_speed_multiplier.multiplier();
+        let coarse_cloud_step = wind_rate * wind_multiplier * simulated_frame_delta_seconds;
+        let fine_cloud_step = wind_rate
+            * GAS_FINE_CLOUD_ADVECTION_FACTOR
+            * (wind_multiplier
+                * GAS_FINE_CLOUD_TURNOVER_RATE
+                * f64::from(body_link.appearance.cloud_fine_turnover_multiplier)
+                - wind_multiplier)
+            * simulated_frame_delta_seconds;
+        let gas_motion = Vec4::new(
+            coarse_cloud_step.clamp(0.0, 1.0e12) as f32,
+            fine_cloud_step.abs().clamp(0.0, 1.0e12) as f32,
+            GAS_TEMPORAL_FILTER_STRENGTH,
+            0.0,
+        );
         let gas_flow = Vec4::new(
             wind_phase,
             body_link.appearance.cloud_wind_shear,
@@ -2370,6 +2395,7 @@ fn animate_system_scene(
             params.position_transform != position_transform
                 || params.illumination.x != lighting_gain
                 || params.gas_flow != gas_flow
+                || params.gas_motion != gas_motion
                 || params.lod != lod
         }) {
             if let Some(mut material) = materials.get_mut(&body_link.material) {
@@ -2377,6 +2403,7 @@ fn animate_system_scene(
                 params.position_transform = position_transform;
                 params.illumination.x = lighting_gain;
                 params.gas_flow = gas_flow;
+                params.gas_motion = gas_motion;
                 params.lod = lod;
             }
         }
@@ -2576,6 +2603,7 @@ struct SolarMappedUniform {
     relief: Vec4,
     gas: Vec4,
     gas_flow: Vec4,
+    gas_motion: Vec4,
     lod: Vec4,
     features: [Vec4; SURFACE_FEATURE_COUNT],
 }
@@ -2648,6 +2676,7 @@ impl SolarMappedUniform {
                 appearance.cloud_wind_speed_m_s,
                 0.0,
             ),
+            gas_motion: Vec4::new(0.0, 0.0, GAS_TEMPORAL_FILTER_STRENGTH, 0.0),
             lod: Vec4::ZERO,
             features: appearance.features,
         }

@@ -31,6 +31,7 @@ struct SolarMappedLighting {
     relief: vec4<f32>,
     gas: vec4<f32>,
     gas_flow: vec4<f32>,
+    gas_motion: vec4<f32>,
     lod: vec4<f32>,
     features: array<vec4<f32>, 32>,
 }
@@ -447,6 +448,17 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     return out;
 }
 
+fn gas_temporal_detail_visibility(coordinate_step_per_frame: f32) -> f32 {
+    // Scale only the temporal contribution. Screen-space filtering remains
+    // independent so genuinely subpixel detail is still removed at every setting.
+    let filtered_visibility = max(
+        0.65,
+        1.0 - smoothstep(0.22, 0.90, abs(coordinate_step_per_frame))
+    );
+    let strength = clamp(solar_mapped_lighting.gas_motion.z, 0.0, 3.0);
+    return clamp(1.0 - (1.0 - filtered_visibility) * strength, 0.0, 1.0);
+}
+
 fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f32>) -> vec4<f32> {
     let surface_kind = solar_mapped_lighting.surface.x;
     if surface_kind < 0.5 {
@@ -478,30 +490,85 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
         let latitude = asin(clamp(local_direction.z, -1.0, 1.0));
         let horizontal_length = max(length(local_direction.xy), 0.001);
         let longitude_direction = local_direction.xy / horizontal_length;
-        let cloud_flow = value_noise_with_gradient(vec3<f32>(
+        let cloud_flow_coordinates = vec3<f32>(
             longitude_direction.x * 1.5,
             longitude_direction.y * 1.5,
             latitude * 11.0
-        ) + offset);
+        ) + offset;
+        let cloud_flow_footprint = max(
+            length(dpdx(cloud_flow_coordinates)),
+            length(dpdy(cloud_flow_coordinates))
+        );
+        let cloud_flow_filter = (1.0 - smoothstep(0.8, 1.8, cloud_flow_footprint))
+            * gas_temporal_detail_visibility(
+                solar_mapped_lighting.gas_motion.x * 1.5 * 1.5
+            );
+        var cloud_flow = vec4<f32>(0.5, 0.0, 0.0, 0.0);
+        if cloud_flow_filter > 0.001 {
+            let sampled_cloud_flow = value_noise_with_gradient(cloud_flow_coordinates);
+            cloud_flow = vec4<f32>(
+                mix(0.5, sampled_cloud_flow.x, cloud_flow_filter),
+                sampled_cloud_flow.yzw * cloud_flow_filter
+            );
+        }
         let cloud_noise = cloud_flow.x;
         let longitude_tangent = vec2<f32>(-longitude_direction.y, longitude_direction.x);
         let cloud_longitude_gradient = dot(cloud_flow.yz, longitude_tangent) * 1.5;
         let cloud_latitude_gradient = cloud_flow.w * 11.0;
-        let detail_noise = gradient_noise(vec3<f32>(
+        let detail_coordinates = vec3<f32>(
             longitude_direction.x * 5.0,
             longitude_direction.y * 5.0,
             latitude * 42.0
-        ) + offset * 1.73);
-        let filament_noise = gradient_noise(vec3<f32>(
+        ) + offset * 1.73;
+        let detail_footprint = max(
+            length(dpdx(detail_coordinates)),
+            length(dpdy(detail_coordinates))
+        );
+        let detail_spatial_filter = 1.0 - smoothstep(0.8, 1.8, detail_footprint);
+        let detail_temporal_filter = gas_temporal_detail_visibility(
+            solar_mapped_lighting.gas_motion.x * 5.0 * 1.5
+        );
+        let detail_filter = detail_spatial_filter * detail_temporal_filter;
+        var detail_noise = 0.5;
+        if detail_filter > 0.001 {
+            detail_noise = mix(0.5, gradient_noise(detail_coordinates), detail_filter);
+        }
+        let filament_coordinates = vec3<f32>(
             longitude_direction.x * 14.0,
             longitude_direction.y * 14.0,
             latitude * 108.0
-        ) + offset * 2.31);
-        let micro_noise = gradient_noise(vec3<f32>(
+        ) + offset * 2.31;
+        let filament_footprint = max(
+            length(dpdx(filament_coordinates)),
+            length(dpdy(filament_coordinates))
+        );
+        let filament_spatial_filter = 1.0 - smoothstep(0.8, 1.8, filament_footprint);
+        let filament_temporal_filter = gas_temporal_detail_visibility(
+            solar_mapped_lighting.gas_motion.x * 14.0 * 1.5
+        );
+        let filament_filter = filament_spatial_filter * filament_temporal_filter;
+        var filament_noise = 0.5;
+        if filament_filter > 0.001 {
+            filament_noise = mix(0.5, gradient_noise(filament_coordinates), filament_filter);
+        }
+        let micro_coordinates = vec3<f32>(
             longitude_direction.x * 32.0,
             longitude_direction.y * 32.0,
             latitude * 245.0
-        ) + offset * 2.79);
+        ) + offset * 2.79;
+        let micro_footprint = max(
+            length(dpdx(micro_coordinates)),
+            length(dpdy(micro_coordinates))
+        );
+        let micro_spatial_filter = 1.0 - smoothstep(0.8, 1.8, micro_footprint);
+        let micro_temporal_filter = gas_temporal_detail_visibility(
+            solar_mapped_lighting.gas_motion.x * 32.0 * 1.5
+        );
+        let micro_filter = micro_spatial_filter * micro_temporal_filter;
+        var micro_noise = 0.5;
+        if micro_filter > 0.001 {
+            micro_noise = mix(0.5, gradient_noise(micro_coordinates), micro_filter);
+        }
         var close_cloud_noise = 0.5;
         var close_filament_noise = 0.5;
         if close_detail > 0.001 {
@@ -558,17 +625,29 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                 length(dpdy(cloud_coordinates))
             );
             let broad_cloud_filter = 1.0 - smoothstep(0.8, 1.8, broad_cloud_footprint);
-            let cloud_filter = 1.0 - smoothstep(0.8, 1.8, cloud_footprint);
-            let broad_cloud_detail = mix(
-                0.5,
-                gradient_noise(broad_cloud_coordinates),
-                broad_cloud_filter
+            let broad_cloud_temporal_filter = gas_temporal_detail_visibility(
+                solar_mapped_lighting.gas_motion.x * 17.0 * 1.5
             );
-            let cloud_detail = mix(
-                0.5,
-                gradient_noise(cloud_coordinates),
-                cloud_filter
-            );
+            let cloud_filter = (1.0 - smoothstep(0.8, 1.8, cloud_footprint))
+                * gas_temporal_detail_visibility(
+                    solar_mapped_lighting.gas_motion.y * close_detail * 0.62 * 34.0
+                );
+            var broad_cloud_detail = 0.5;
+            if broad_cloud_filter * broad_cloud_temporal_filter > 0.001 {
+                broad_cloud_detail = mix(
+                    0.5,
+                    gradient_noise(broad_cloud_coordinates),
+                    broad_cloud_filter * broad_cloud_temporal_filter
+                );
+            }
+            var cloud_detail = 0.5;
+            if cloud_filter > 0.001 {
+                cloud_detail = mix(
+                    0.5,
+                    gradient_noise(cloud_coordinates),
+                    cloud_filter
+                );
+            }
             // Filter each octave by its own pixel footprint. Using the finest
             // octave's footprint for both erased useful mid-scale motion as soon
             // as only the micro-filaments became subpixel.
@@ -592,13 +671,27 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                 length(dpdx(micro_filament_coordinates)),
                 length(dpdy(micro_filament_coordinates))
             );
-            let filament_filter = 1.0 - smoothstep(0.8, 1.8, filament_footprint);
-            let micro_filament_filter = 1.0 - smoothstep(0.8, 1.8, micro_filament_footprint);
-            let filament_detail = mix(
-                mix(0.5, gradient_noise(filament_coordinates), filament_filter),
-                mix(0.5, gradient_noise(micro_filament_coordinates), micro_filament_filter),
-                0.36
-            );
+            let filament_filter = (1.0 - smoothstep(0.8, 1.8, filament_footprint))
+                * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 84.0);
+            let micro_filament_filter = (1.0 - smoothstep(0.8, 1.8, micro_filament_footprint))
+                * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 128.0);
+            var filament_detail = 0.5;
+            if filament_filter > 0.001 {
+                filament_detail = mix(
+                    0.5,
+                    gradient_noise(filament_coordinates),
+                    filament_filter
+                );
+            }
+            var micro_filament_detail = 0.5;
+            if micro_filament_filter > 0.001 {
+                micro_filament_detail = mix(
+                    0.5,
+                    gradient_noise(micro_filament_coordinates),
+                    micro_filament_filter
+                );
+            }
+            filament_detail = mix(filament_detail, micro_filament_detail, 0.36);
             close_filament_noise = filament_detail;
 
             if ultra_close_detail > 0.001 {
@@ -614,12 +707,17 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
                     length(dpdx(ultra_coordinates)),
                     length(dpdy(ultra_coordinates))
                 );
-                let ultra_filter = 1.0 - smoothstep(0.8, 1.8, ultra_footprint);
-                ultra_cloud_noise = mix(
-                    0.5,
-                    gradient_noise(ultra_coordinates),
-                    ultra_filter * ultra_close_detail
-                );
+                let ultra_filter = (1.0 - smoothstep(0.8, 1.8, ultra_footprint))
+                    * gas_temporal_detail_visibility(
+                        solar_mapped_lighting.gas_motion.y * 220.0
+                    );
+                if ultra_filter > 0.001 {
+                    ultra_cloud_noise = mix(
+                        0.5,
+                        gradient_noise(ultra_coordinates),
+                        ultra_filter * ultra_close_detail
+                    );
+                }
             }
         }
 
