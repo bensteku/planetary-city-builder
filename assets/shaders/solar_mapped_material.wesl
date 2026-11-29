@@ -30,6 +30,7 @@ struct SolarMappedLighting {
     jet_speed_profiles: array<vec4<f32>, 10>,
     relief: vec4<f32>,
     gas: vec4<f32>,
+    gas_style: vec4<f32>,
     gas_flow: vec4<f32>,
     gas_motion: vec4<f32>,
     lod: vec4<f32>,
@@ -292,10 +293,49 @@ fn advect_gas_direction(direction: vec3<f32>) -> vec4<f32> {
     );
 }
 
+// Marble-style cloud relief has no latitudinal belt ridges. It keeps only a
+// shallow, broad cloud envelope and localized storm uplift on the render proxy.
+fn marbled_gas_cloud_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
+    let offset = solar_mapped_lighting.noise_offset.xyz;
+    let gas = solar_mapped_lighting.gas;
+    let relief_detail = solar_mapped_lighting.lod.z;
+    let broad_noise = value_noise_with_gradient(direction * 3.2 + offset * 0.71);
+    let warped_direction = normalize(direction + broad_noise.yzw * 0.12);
+    let detail_noise = value_noise_with_gradient(warped_direction * 7.4 + offset * 1.63);
+    let relief = gas.z * mix(0.08, 0.24, relief_detail);
+    var height = ((broad_noise.x - 0.5) * 0.12 + (detail_noise.x - 0.5) * 0.055)
+        * relief;
+    var gradient = (broad_noise.yzw * (3.2 * 0.12)
+        + detail_noise.yzw * (7.4 * 0.055)) * relief;
+
+    if relief_detail > 0.001 {
+        for (var storm_index = 0u; storm_index < 8u; storm_index = storm_index + 1u) {
+            if f32(storm_index) < solar_mapped_lighting.noise_offset.w {
+                let storm = solar_mapped_lighting.features[storm_index];
+                let difference = direction - storm.xyz;
+                let distance = sqrt(max(dot(difference, difference), 0.000001));
+                let radius = storm.w * 1.55;
+                if distance < radius {
+                    let uplift = 1.0 - smoothstep(radius * 0.12, radius, distance);
+                    let uplift_scale = gas.z * relief_detail * (0.32 + gas.y * 0.14);
+                    height = height + uplift * uplift_scale;
+                    gradient = gradient - difference / distance
+                        * smoothstep_derivative(radius * 0.12, radius, distance) * uplift_scale;
+                }
+            }
+        }
+    }
+    return vec4<f32>(height, gradient);
+}
+
 // Gas-giant relief is a render-only, opaque cloud-top envelope. Close-up layers
 // add modest relief and storm uplift; this is not a volume, collision surface,
 // atmospheric simulation, or landing surface.
 fn gas_cloud_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
+    if solar_mapped_lighting.gas_style.x > 0.5 {
+        return marbled_gas_cloud_height_and_gradient(direction);
+    }
+
     let offset = solar_mapped_lighting.noise_offset.xyz;
     let gas = solar_mapped_lighting.gas;
     let relief = gas.z;
@@ -463,6 +503,166 @@ fn gas_temporal_detail_visibility(coordinate_step_per_frame: f32) -> f32 {
     return clamp(1.0 - (1.0 - filtered_visibility) * strength, 0.0, 1.0);
 }
 
+fn marbled_fbm(point: vec3<f32>) -> f32 {
+    var coordinate = point;
+    var amplitude = 0.5;
+    var total = 0.0;
+    var amplitude_sum = 0.0;
+    for (var octave = 0u; octave < 4u; octave = octave + 1u) {
+        total = total + value_noise(coordinate) * amplitude;
+        amplitude_sum = amplitude_sum + amplitude;
+        coordinate = coordinate * 2.03 + vec3<f32>(17.0, 31.0, 47.0);
+        amplitude = amplitude * 0.5;
+    }
+    return total / amplitude_sum;
+}
+
+fn independent_value_noise_vector(point: vec3<f32>) -> vec3<f32> {
+    // Independent scalar fields keep the warp from collapsing into the
+    // directional gradient of a single noise sample (which made the marble
+    // pattern read as broad latitude-like stripes on a sphere).
+    return vec3<f32>(
+        value_noise(point),
+        value_noise(point + vec3<f32>(11.7, 2.3, 7.1)),
+        value_noise(point + vec3<f32>(5.3, 17.1, 3.8))
+    ) * 2.0 - vec3<f32>(1.0);
+}
+
+// Marble-like cloud fields use a small, nested domain warp rather than the
+// broad latitudinal palette bands below. This stays on the sphere's body-local
+// coordinates and reuses generated wind, palette, storm and screen-space LOD data.
+fn marbled_gas_surface_color(
+    base_color: vec3<f32>,
+    direction: vec3<f32>,
+    local_jet_rate: f32
+) -> vec3<f32> {
+    let offset = solar_mapped_lighting.noise_offset.xyz;
+    let accent = solar_mapped_lighting.accent_color.rgb;
+    let turbulence = solar_mapped_lighting.gas.y;
+    let close_detail = solar_mapped_lighting.lod.y;
+    let ultra_close_detail = solar_mapped_lighting.lod.w;
+
+    // Nested independent fields bend the next scale in all three axes. This
+    // produces irregular, folded cloud masses instead of latitude-like streaks,
+    // without the ten-octave stack in the reference shader.
+    let broad_coordinates = direction * 2.4 + offset * 0.41;
+    let broad_warp = independent_value_noise_vector(broad_coordinates);
+    let broad_value = broad_warp.x * 0.5 + 0.5;
+    let medium_coordinates = direction * 3.2 + broad_warp * 1.4 + offset * 1.37;
+    let medium_warp = independent_value_noise_vector(medium_coordinates);
+    let medium_value = medium_warp.x * 0.5 + 0.5;
+    let color_coordinates = direction * 3.4
+        + broad_warp * 2.0
+        + medium_warp * 3.1
+        + offset * 2.11;
+    let color_field = marbled_fbm(color_coordinates);
+    let marble_tone = clamp(
+        color_field * 0.76 + medium_value * 0.16 + broad_value * 0.08,
+        0.0,
+        1.0
+    );
+    let mid_mix = clamp(
+        broad_value * 0.28 + medium_value * 0.42 + color_field * 0.30,
+        0.0,
+        1.0
+    );
+    let middle_cloud = mix(base_color, accent, 0.18 + mid_mix * 0.64);
+    let dark_cloud = base_color * 0.44;
+    let pale_vein = mix(accent, vec3<f32>(1.0), 0.14);
+    let signed_tone = clamp(
+        (marble_tone - 0.5) * 2.4
+            + (medium_value - 0.5) * 0.9
+            + (broad_value - 0.5) * 0.5,
+        -1.0,
+        1.0
+    );
+    var color = mix(middle_cloud, pale_vein, max(signed_tone, 0.0) * 0.68);
+    color = mix(color, dark_cloud, max(-signed_tone, 0.0) * 0.76);
+
+    var close_noise = 0.5;
+    var ultra_noise = 0.5;
+    if close_detail > 0.001 {
+        // Fine texture follows the same signed local jet used by broad advection.
+        let fine_angle = -solar_mapped_lighting.gas_flow.w * local_jet_rate;
+        let fine_sin = sin(fine_angle);
+        let fine_cos = cos(fine_angle);
+        let fine_direction = normalize(vec3<f32>(
+            direction.x * fine_cos - direction.y * fine_sin,
+            direction.x * fine_sin + direction.y * fine_cos,
+            direction.z
+        ));
+        let close_coordinates = fine_direction * 31.0 + offset * 3.23;
+        let close_footprint = max(length(dpdx(close_coordinates)), length(dpdy(close_coordinates)));
+        let close_filter = (1.0 - smoothstep(0.8, 1.8, close_footprint))
+            * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 31.0);
+        if close_filter > 0.001 {
+            close_noise = mix(0.5, gradient_noise(close_coordinates), close_filter);
+        }
+        let close_tone = (close_noise - 0.5) * close_detail * turbulence * 0.34;
+        color = color * (1.0 + close_tone);
+        color = mix(color, accent, abs(close_tone) * 0.14);
+
+        if ultra_close_detail > 0.001 {
+            let ultra_coordinates = fine_direction * 118.0 + offset * 4.61;
+            let ultra_footprint = max(
+                length(dpdx(ultra_coordinates)),
+                length(dpdy(ultra_coordinates))
+            );
+            let ultra_filter = (1.0 - smoothstep(0.8, 1.8, ultra_footprint))
+                * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 118.0);
+            if ultra_filter > 0.001 {
+                ultra_noise = mix(0.5, gradient_noise(ultra_coordinates), ultra_filter);
+            }
+            color = color * (1.0 + (ultra_noise - 0.5) * turbulence
+                * ultra_close_detail * 0.24);
+        }
+    }
+
+    // Generated vortices tint and deform the same marbled cloud field. The
+    // positive-hemisphere check prevents the antipodal duplicate seen in old storms.
+    for (var storm_index = 0u; storm_index < 8u; storm_index = storm_index + 1u) {
+        if f32(storm_index) < solar_mapped_lighting.noise_offset.w {
+            let storm = solar_mapped_lighting.features[storm_index];
+            let storm_profile = solar_mapped_lighting.storm_profiles[storm_index];
+            if dot(direction, storm.xyz) > 0.0 {
+                var reference_axis = vec3<f32>(0.0, 0.0, 1.0);
+                if abs(storm.z) > 0.90 {
+                    reference_axis = vec3<f32>(1.0, 0.0, 0.0);
+                }
+                let east = normalize(cross(reference_axis, storm.xyz));
+                let north = normalize(cross(storm.xyz, east));
+                let difference = direction - storm.xyz;
+                let tangent_x = dot(difference, east);
+                let tangent_y = dot(difference, north);
+                let aspect_scale = max(storm_profile.x, 0.5);
+                let storm_radius = length(vec2<f32>(
+                    tangent_x / (storm.w * aspect_scale),
+                    tangent_y / (storm.w / aspect_scale)
+                ));
+                if storm_radius < 1.8 {
+                    let edge_noise = ((color_field - 0.5) * 0.22
+                        + (close_noise - 0.5) * 0.12) * storm_profile.z;
+                    let coverage = 1.0 - smoothstep(
+                        0.60 - storm_profile.y * 0.18,
+                        1.12 + storm_profile.y * 0.20,
+                        storm_radius + edge_noise
+                    );
+                    let storm_color = solar_mapped_lighting.storm_colors[storm_index].rgb
+                        * (0.94 + (medium_value - 0.5) * 0.12
+                            + (ultra_noise - 0.5) * ultra_close_detail * 0.12);
+                    color = mix(
+                        color,
+                        storm_color,
+                        coverage * storm_profile.w * (0.58 + turbulence * 0.18)
+                    );
+                }
+            }
+        }
+    }
+
+    return color;
+}
+
 fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f32>) -> vec4<f32> {
     let surface_kind = solar_mapped_lighting.surface.x;
     if surface_kind < 0.5 {
@@ -476,6 +676,20 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
     let crater_strength = solar_mapped_lighting.surface.z;
     let accent = solar_mapped_lighting.accent_color.rgb;
     var color = base_color.rgb;
+
+    if surface_kind > 1.5 && surface_kind < 2.5
+        && solar_mapped_lighting.gas_style.x > 0.5 {
+        let gas_advection = advect_gas_direction(local_direction);
+        color = marbled_gas_surface_color(
+            color,
+            gas_advection.xyz,
+            gas_advection.w
+        );
+        return vec4<f32>(
+            color * solar_mapped_lighting.illumination.x,
+            base_color.a
+        );
+    }
 
     if surface_kind > 1.5 && surface_kind < 2.5 {
         let gas_advection = advect_gas_direction(local_direction);

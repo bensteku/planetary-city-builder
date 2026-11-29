@@ -36,13 +36,15 @@ const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";
 pub(super) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 20;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 21;
 // Keep the approved palette, storm and noise traits stable while the new jet
 // profile gets its own versioned random stream.
 const GAS_GIANT_BASE_APPEARANCE_VERSION: u32 = 19;
+const GAS_GIANT_JET_PROFILE_APPEARANCE_VERSION: u32 = 20;
 const GAS_GIANT_MAJOR_STORM_PROBABILITY: f32 = 0.20;
 const GAS_GIANT_RETROGRADE_JET_PROBABILITY: f32 = 0.22;
 const GAS_GIANT_JET_PROFILE_SEED_SALT: u64 = 0x8f3f_73b5_cf1c_9ade;
+const GAS_GIANT_MARBLED_STYLE_SEED_SALT: u64 = 0x27b4_5d91_c86a_30ef;
 const SURFACE_FEATURE_COUNT: usize = 32;
 const MAX_GAS_GIANT_STORMS: usize = 8;
 const MAX_GAS_GIANT_BANDS: usize = 10;
@@ -284,6 +286,7 @@ pub(super) struct SurfaceAppearance {
     pub(super) band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     pub(super) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
     pub(super) jet_speed_multipliers: [f32; MAX_GAS_GIANT_BANDS],
+    pub(super) marbled_style: bool,
     shader_kind: f32,
     pub(super) band_strength: f32,
     pub(super) crater_strength: f32,
@@ -2602,6 +2605,7 @@ struct SolarMappedUniform {
     jet_speed_profiles: [Vec4; MAX_GAS_GIANT_BANDS],
     relief: Vec4,
     gas: Vec4,
+    gas_style: Vec4,
     gas_flow: Vec4,
     gas_motion: Vec4,
     lod: Vec4,
@@ -2669,6 +2673,12 @@ impl SolarMappedUniform {
                 appearance.turbulence_strength,
                 appearance.cloud_relief_strength,
                 appearance.storm_strength,
+            ),
+            gas_style: Vec4::new(
+                if appearance.marbled_style { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+                0.0,
             ),
             gas_flow: Vec4::new(
                 0.0,
@@ -3219,6 +3229,7 @@ fn surface_appearance(
     };
     let mut random = AppearanceRandom(generation_seed);
     let mut gas_traits = None;
+    let mut marbled_style = false;
     let (profile, shader_kind, palette) = match body.kind {
         BodyKind::Star => (
             "stellar-emissive",
@@ -3236,7 +3247,20 @@ fn surface_appearance(
             let irradiation_factor = mean_gas_giant_irradiation_factor(body, stellar_luminosity_w);
             let (palette, mut traits) =
                 generate_gas_giant_palette(&mut random, irradiation_factor, gas_settings);
-            let mut jet_random = AppearanceRandom(mix_seed(seed ^ GAS_GIANT_JET_PROFILE_SEED_SALT));
+            let marbled_style_probability = gas_settings
+                .marbled_style_probability
+                .map(|probability| probability as f32)
+                .unwrap_or_else(|| (0.08 + 0.42 * gas_settings.whimsy) as f32);
+            let mut style_random =
+                AppearanceRandom(mix_seed(seed ^ GAS_GIANT_MARBLED_STYLE_SEED_SALT));
+            marbled_style = style_random.range_f32(0.0, 1.0) < marbled_style_probability;
+            let mut jet_random = AppearanceRandom(mix_seed(
+                surface_seed(
+                    system_seed,
+                    body.id,
+                    GAS_GIANT_JET_PROFILE_APPEARANCE_VERSION,
+                ) ^ GAS_GIANT_JET_PROFILE_SEED_SALT,
+            ));
             traits.jet_speed_multipliers =
                 generate_gas_giant_jet_speed_multipliers(&mut jet_random);
             let (wind_speed_m_s, wind_shear) =
@@ -3244,7 +3268,15 @@ fn surface_appearance(
             traits.cloud_wind_speed_m_s = wind_speed_m_s;
             traits.cloud_wind_shear = wind_shear;
             gas_traits = Some(traits);
-            (palette.profile, 2.0, palette)
+            (
+                if marbled_style {
+                    "marbled-cloud-flow"
+                } else {
+                    palette.profile
+                },
+                2.0,
+                palette,
+            )
         }
         BodyKind::RockyPlanet => {
             let palette = match random.next_u64() % 4 {
@@ -3475,6 +3507,7 @@ fn surface_appearance(
         band_palette_srgb: gas_traits.band_palette_srgb,
         band_traits: gas_traits.band_traits,
         jet_speed_multipliers: gas_traits.jet_speed_multipliers,
+        marbled_style,
         shader_kind,
         band_strength: palette.bands,
         crater_strength: palette.craters,

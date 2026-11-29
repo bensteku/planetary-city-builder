@@ -399,8 +399,11 @@ pub struct GenerationProfileWeights {
 #[serde(default, deny_unknown_fields)]
 pub struct GasGiantAppearanceSettings {
     /// Bias from mostly Solar-System-inspired colors (0) to broadly stylized palettes (1).
-    /// Realistic-mode palettes still allow rare larger per-world color deviations.
+    /// This also raises the default chance of a marbled cloud-flow style.
     pub whimsy: f64,
+    /// Optional exact per-gas-giant chance for the marbled appearance style.
+    /// When omitted, the chance rises from 8% at whimsy 0 to 50% at whimsy 1.
+    pub marbled_style_probability: Option<f64>,
     /// Optional system-wide sRGB overrides. `None` leaves the color generation-driven.
     pub base_color_srgb: Option<[f32; 3]>,
     pub band_color_srgb: Option<[f32; 3]>,
@@ -411,6 +414,7 @@ impl Default for GasGiantAppearanceSettings {
     fn default() -> Self {
         Self {
             whimsy: 0.0,
+            marbled_style_probability: None,
             base_color_srgb: None,
             band_color_srgb: None,
             storm_color_srgb: None,
@@ -1106,6 +1110,9 @@ fn validate_gas_giant_appearance(
 ) -> Result<(), GenerationConfigError> {
     if !settings.whimsy.is_finite() || !(0.0..=1.0).contains(&settings.whimsy) {
         return Err(GenerationConfigError::InvalidAppearanceSetting { name: "whimsy" });
+    }
+    if let Some(probability) = settings.marbled_style_probability {
+        validate_probability("marbled_style_probability", probability)?;
     }
 
     for (name, color) in [
