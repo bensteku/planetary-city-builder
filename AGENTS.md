@@ -24,6 +24,7 @@ Read `DESIGN.md` before starting substantive work. It is the project owner's agr
 7. Run relevant checks (`cargo fmt --check`, `cargo check`, `cargo test`, `cargo clippy` as configured) and release-mode performance checks when meaningful. Use deterministic fixtures and numerical invariant tests. Never claim tests or visual checks were run if they were not. If headless, report that limitation and supply local verification steps.
 8. Report changed files, test commands/results, performance evidence if available, remaining risks and the next proposed step. Stop at the agreed review gate. Record material decisions in lightweight milestone notes or ADRs; change `DESIGN.md` only with owner agreement.
 9. GUI launches, in-game interaction and screenshots are authorized development actions. Use them autonomously when they help implementation or visual verification; no per-run approval or one-check limit applies. Before launching a GUI, give the owner a concise, nonblocking commentary notice describing the objective, expected state and any desktop accommodation that may help. Do not wait for a reply before proceeding. Use the shared game command implementation for scripted actions wherever it exists; do not use a test-only mutation path that bypasses ordinary action handling.
+10. Before any game-capture setup or screenshot attempt, read `docs/capture-handbook.md` in full and follow its launch, RPC, lighting, camera-validation and framing procedures.
 
 ## Miscaleneous
 
