@@ -231,7 +231,7 @@ fn rocky_surface_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(height, gradient);
 }
 
-fn advect_gas_direction(direction: vec3<f32>) -> vec3<f32> {
+fn advect_gas_direction(direction: vec3<f32>) -> vec4<f32> {
     let gas = solar_mapped_lighting.gas;
     let flow = solar_mapped_lighting.gas_flow;
     let body_direction = normalize(direction);
@@ -286,7 +286,10 @@ fn advect_gas_direction(direction: vec3<f32>) -> vec3<f32> {
     let tangent_flow = cross(advected_direction, tangent_gradient);
     let bounded_tangent_flow = tangent_flow / max(length(tangent_flow), 1.0);
     let warp_strength = mix(0.014, 0.030, clamp(gas.y, 0.0, 1.0));
-    return normalize(advected_direction + bounded_tangent_flow * warp_strength);
+    return vec4<f32>(
+        normalize(advected_direction + bounded_tangent_flow * warp_strength),
+        jet_rate
+    );
 }
 
 // Gas-giant relief is a render-only, opaque cloud-top envelope. Close-up layers
@@ -349,7 +352,8 @@ fn gas_cloud_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
 
 fn surface_height_and_gradient(direction: vec3<f32>, surface_kind: f32) -> vec4<f32> {
     if surface_kind > 1.5 && surface_kind < 2.5 {
-        return gas_cloud_height_and_gradient(advect_gas_direction(direction));
+        let gas_advection = advect_gas_direction(direction);
+        return gas_cloud_height_and_gradient(gas_advection.xyz);
     }
     if (surface_kind > 0.5 && surface_kind < 1.5) || surface_kind > 2.5 {
         return rocky_surface_height_and_gradient(direction);
@@ -474,7 +478,9 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
     var color = base_color.rgb;
 
     if surface_kind > 1.5 && surface_kind < 2.5 {
-        local_direction = advect_gas_direction(local_direction);
+        let gas_advection = advect_gas_direction(local_direction);
+        local_direction = gas_advection.xyz;
+        let local_jet_rate = gas_advection.w;
         // Spin is local +Z. Longitude/latitude noise has low frequency along the
         // east-west flow and high frequency across it, so cloud filaments follow rotation.
         let turbulence = solar_mapped_lighting.gas.y;
@@ -581,7 +587,9 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
             let fine_phase = solar_mapped_lighting.gas_flow.w;
             // gas_flow.w is the continuous, wrapped relative fine-flow phase;
             // unlike subtracting two independently wrapped phases, it cannot snap.
-            let fine_detail_angle = -fine_phase;
+            // Fine clouds move relative to their local zonal jet. Multiplying
+            // by the signed rate preserves retrograde motion at close zoom.
+            let fine_detail_angle = -fine_phase * local_jet_rate;
             let fine_detail_sin = sin(fine_detail_angle);
             let fine_detail_cos = cos(fine_detail_angle);
             let warped_longitude = normalize(
