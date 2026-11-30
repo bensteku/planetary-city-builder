@@ -1,7 +1,8 @@
 use super::{
     appearance::{
         CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE,
-        GAS_TEMPORAL_FILTER_STRENGTH, SolarMappedMaterial, cloud_wind_phase,
+        GAS_TEMPORAL_FILTER_STRENGTH, SolarMappedMaterial, StormMotionUniforms, cloud_wind_phase,
+        evaluate_storm_motion,
     },
     geometry::{smoothstep01, sphere_lod_for_projected_diameter},
     navigation::vertical_fov,
@@ -136,6 +137,16 @@ pub(super) fn update_body_proxies(
             body_link.appearance.cloud_wind_speed_m_s,
             fine_cloud_phase,
         );
+        let storm_motion = if body_link.kind == BodyKind::GasGiant {
+            evaluate_storm_motion(
+                &body_link.appearance,
+                clock.elapsed_seconds(),
+                *cloud_wind_speed_multiplier,
+                body.radius_m,
+            )
+        } else {
+            StormMotionUniforms::default()
+        };
         let lod = Vec4::new(mesh_morph, close_detail, relief_detail, ultra_close_detail);
         if materials.get(&body_link.material).is_some_and(|material| {
             let params = &material.extension.params;
@@ -143,6 +154,8 @@ pub(super) fn update_body_proxies(
                 || params.illumination.x != body_link.lighting_gain
                 || params.gas_flow != gas_flow
                 || params.gas_motion != gas_motion
+                || params.storm_runtime_centers != storm_motion.centers
+                || params.storm_runtime_phases != storm_motion.phases
                 || params.lod != lod
         }) {
             if let Some(mut material) = materials.get_mut(&body_link.material) {
@@ -151,6 +164,8 @@ pub(super) fn update_body_proxies(
                 params.illumination.x = body_link.lighting_gain;
                 params.gas_flow = gas_flow;
                 params.gas_motion = gas_motion;
+                params.storm_runtime_centers = storm_motion.centers;
+                params.storm_runtime_phases = storm_motion.phases;
                 params.lod = lod;
             }
         }

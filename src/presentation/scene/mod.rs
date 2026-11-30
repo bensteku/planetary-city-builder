@@ -25,6 +25,7 @@ use bevy::prelude::*;
 use state::PendingSystemReplacement;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
+pub(super) use appearance::evaluate_storm_motion;
 #[cfg(feature = "dev-control")]
 pub(super) use state::SystemCamera;
 pub(super) use state::{PresentationState, RegenerationDiagnostics};

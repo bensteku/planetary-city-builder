@@ -1,7 +1,7 @@
 use super::{
     gas_giant::{AppearancePalette, GasGiantTraits, MAX_GAS_GIANT_BANDS, MAX_GAS_GIANT_STORMS},
     gas_palette::gas_white_cloud_bias,
-    seed::AppearanceRandom,
+    seed::{AppearanceRandom, mix_seed},
 };
 use crate::universe::{BodyKind, GasGiantAppearanceSettings};
 use bevy::prelude::*;
@@ -15,6 +15,7 @@ pub(super) struct SurfaceFeatures {
     pub(super) storm_count: usize,
     pub(super) storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(super) storm_flow_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(super) storm_edge_offsets: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(super) relief_strength: f32,
     pub(super) gas_traits: GasGiantTraits,
 }
@@ -67,10 +68,12 @@ pub(super) fn generate_surface_features(
     let storm_count = gas_traits.map_or(0, |traits| traits.storm_count);
     let mut storm_profiles = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
     let mut storm_flow_profiles = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
+    let mut storm_edge_offsets = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
     if gas_traits.is_some() {
         let irradiation_factor = gas_traits.map_or(0.0, |traits| traits.irradiation_factor);
         let white_cloud_bias = gas_white_cloud_bias(palette.base, palette.accent);
         let whimsy = gas_settings.whimsy as f32;
+        let edge_seed_root = storm_dynamics_random.0;
         for (storm_index, feature) in features.iter_mut().take(storm_count).enumerate() {
             let major_storm =
                 storm_index == 0 && gas_traits.is_some_and(|traits| traits.has_major_storm);
@@ -167,6 +170,20 @@ pub(super) fn generate_surface_features(
                 white_trail_strength,
                 white_core_strength,
             );
+
+            // Keep edge motion independent of the existing storm-dynamics draw
+            // order. Each stable slot receives its own stream derived from the
+            // storm-dynamics seed.
+            let slot_seed = mix_seed(
+                edge_seed_root ^ 0xb09c_4f12_7a65_d3e1 ^ (storm_index as u64).rotate_left(29),
+            );
+            let mut edge_random = AppearanceRandom(slot_seed);
+            storm_edge_offsets[storm_index] = Vec4::new(
+                edge_random.range_f32(0.0, std::f32::consts::TAU),
+                edge_random.range_f32(0.0, std::f32::consts::TAU),
+                edge_random.range_f32(0.0, std::f32::consts::TAU),
+                edge_random.range_f32(0.0, std::f32::consts::TAU),
+            );
         }
     }
 
@@ -199,6 +216,7 @@ pub(super) fn generate_surface_features(
         storm_count,
         storm_profiles,
         storm_flow_profiles,
+        storm_edge_offsets,
         relief_strength,
         gas_traits,
     }

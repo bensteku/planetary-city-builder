@@ -21,7 +21,7 @@ Each request uses this shape:
 }
 ```
 
-The `params` and result payloads use schema version `2`. `game.describe` returns the current method and action names and physical units. `game.inspect` is read-only and returns camera/navigation state, the actual ECS camera transform, display scaling, simulation clock and ambient fill, generation provenance, normalized profile weights and effective generation ranges, orbital frames, physical and display-space body positions, editable values with source flags, analytic spin orientation, deterministic appearance version/seed/profile/palette and surface strengths, gas-giant storm centers/radii and generated shape, edge, circulation and white-cloud profiles in body-local coordinates, the current presentation illumination gain, and recent regeneration timings/counts.
+The `params` and result payloads use schema version `2`. `game.describe` returns the current method and action names and physical units. `game.inspect` is read-only and returns camera/navigation state, the actual ECS camera transform, display scaling, simulation clock and ambient fill, generation provenance, normalized profile weights and effective generation ranges, orbital frames, physical and display-space body positions, editable values with source flags, analytic spin orientation, deterministic appearance version/seed/profile/palette and surface strengths, gas-giant storm seed/current centers, signed drift rate, radius and generated shape, ripple offsets and current edge phase in body-local coordinates, circulation and white-cloud profiles, the current presentation illumination gain, and recent regeneration timings/counts.
 
 ## Actions
 

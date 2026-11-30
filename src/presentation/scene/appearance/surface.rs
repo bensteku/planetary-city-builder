@@ -8,12 +8,12 @@ use crate::universe::{BodyKind, BodyRecord, GasGiantAppearanceSettings};
 use bevy::prelude::*;
 
 pub(in crate::presentation::scene) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 22;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 23;
 const GAS_GIANT_BASE_APPEARANCE_VERSION: u32 = 19;
 const GAS_GIANT_STORM_DYNAMICS_APPEARANCE_VERSION: u32 = 21;
 const GAS_GIANT_STORM_DYNAMICS_SEED_SALT: u64 = 0x6a29_3c87_f054_b1de;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
 pub(in crate::presentation) struct SurfaceAppearance {
     pub(in crate::presentation) version: u32,
@@ -25,6 +25,7 @@ pub(in crate::presentation) struct SurfaceAppearance {
     pub(in crate::presentation) storm_colors_srgb: [[f32; 3]; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation) storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation) storm_flow_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(in crate::presentation) storm_edge_offsets: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation) has_major_storm: bool,
     pub(in crate::presentation) band_palette_srgb: [[f32; 3]; MAX_GAS_GIANT_BANDS],
     pub(in crate::presentation) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
@@ -98,6 +99,7 @@ pub(in crate::presentation::scene) fn surface_appearance(
         storm_count,
         storm_profiles,
         storm_flow_profiles,
+        storm_edge_offsets,
         relief_strength,
         gas_traits,
     } = generate_surface_features(
@@ -119,6 +121,7 @@ pub(in crate::presentation::scene) fn surface_appearance(
         storm_colors_srgb: gas_traits.storm_colors_srgb,
         storm_profiles,
         storm_flow_profiles,
+        storm_edge_offsets,
         has_major_storm: gas_traits.has_major_storm,
         band_palette_srgb: gas_traits.band_palette_srgb,
         band_traits: gas_traits.band_traits,

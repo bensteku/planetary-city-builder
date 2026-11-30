@@ -10,7 +10,10 @@ use super::super::{
     DisplayScale,
     actions::{ACTION_SCHEMA_VERSION, ActionQueue},
     navigation::NavigationState,
-    scene::{CloudWindSpeedMultiplier, PresentationState, RegenerationDiagnostics, SystemCamera},
+    scene::{
+        CloudWindSpeedMultiplier, PresentationState, RegenerationDiagnostics, SystemCamera,
+        evaluate_storm_motion,
+    },
 };
 use super::{navigation_mode_name, rejected};
 use crate::universe::{BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock};
@@ -65,6 +68,12 @@ pub(super) fn inspect_scene(
         .enumerate()
         .filter_map(|(index, body)| {
             let record = world.get::<BodyRecord>(body.domain_entity)?;
+            let storm_motion = evaluate_storm_motion(
+                &body.appearance,
+                clock.elapsed_seconds(),
+                *cloud_wind_speed_multiplier,
+                record.radius_m,
+            );
             let storm_features_body_local: Vec<_> = body
                 .appearance
                 .features
@@ -74,8 +83,16 @@ pub(super) fn inspect_scene(
                 .map(|(storm_index, feature)| {
                     let profile = body.appearance.storm_profiles[storm_index];
                     let flow = body.appearance.storm_flow_profiles[storm_index];
+                    let edge_offsets = body.appearance.storm_edge_offsets[storm_index];
+                    let runtime_center = storm_motion.centers[storm_index];
+                    let runtime_phases = storm_motion.phases[storm_index];
                     json!({
                         "unit_direction": [feature.x, feature.y, feature.z],
+                        "current_unit_direction": [runtime_center.x, runtime_center.y, runtime_center.z],
+                        "signed_drift_multiplier": runtime_center.w,
+                        "edge_phase_seed_rad": edge_offsets.w,
+                        "edge_phase_rad": runtime_phases.z,
+                        "edge_ripple_phase_offsets_rad": [edge_offsets.x, edge_offsets.y, edge_offsets.z],
                         "angular_radius_rad": feature.w,
                         "aspect_ratio": profile.x * profile.x,
                         "edge_softness": profile.y,

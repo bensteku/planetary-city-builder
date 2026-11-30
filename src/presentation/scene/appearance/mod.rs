@@ -3,6 +3,7 @@ mod gas_giant;
 mod gas_palette;
 mod lighting;
 mod seed;
+mod storm_motion;
 mod surface;
 mod surface_features;
 mod surface_palette;
@@ -17,4 +18,5 @@ pub(in crate::presentation::scene) use lighting::{
     SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
     presentation_illumination_gain, solar_luminous_power_lm,
 };
+pub(in crate::presentation) use storm_motion::{StormMotionUniforms, evaluate_storm_motion};
 pub(in crate::presentation::scene) use surface::{SurfaceAppearance, surface_appearance};

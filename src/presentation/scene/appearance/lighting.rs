@@ -35,6 +35,9 @@ pub(in crate::presentation::scene) struct SolarMappedUniform {
     pub(in crate::presentation::scene) storm_colors: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) storm_flow_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(in crate::presentation::scene) storm_edge_offsets: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(in crate::presentation::scene) storm_runtime_centers: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(in crate::presentation::scene) storm_runtime_phases: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) band_palette: [Vec4; MAX_GAS_GIANT_BANDS],
     pub(in crate::presentation::scene) band_traits: [Vec4; MAX_GAS_GIANT_BANDS],
     pub(in crate::presentation::scene) jet_speed_profiles: [Vec4; MAX_GAS_GIANT_BANDS],
@@ -84,6 +87,20 @@ impl SolarMappedUniform {
         let jet_speed_profiles = std::array::from_fn(|index| {
             Vec4::new(appearance.jet_speed_multipliers[index], 0.0, 0.0, 0.0)
         });
+        let storm_runtime_centers = std::array::from_fn(|index| {
+            if index < appearance.storm_count {
+                appearance.features[index].truncate().extend(0.0)
+            } else {
+                Vec4::ZERO
+            }
+        });
+        let storm_runtime_phases = std::array::from_fn(|index| {
+            if index < appearance.storm_count {
+                Vec4::new(0.0, 0.0, appearance.storm_edge_offsets[index].w, 0.0)
+            } else {
+                Vec4::ZERO
+            }
+        });
         Self {
             position_transform: Vec4::new(1.0, 0.0, 0.0, 0.0),
             surface: Vec4::new(
@@ -100,6 +117,9 @@ impl SolarMappedUniform {
             storm_colors,
             storm_profiles: appearance.storm_profiles,
             storm_flow_profiles: appearance.storm_flow_profiles,
+            storm_edge_offsets: appearance.storm_edge_offsets,
+            storm_runtime_centers,
+            storm_runtime_phases,
             band_palette,
             band_traits,
             jet_speed_profiles,
