@@ -1,0 +1,221 @@
+use bevy::{
+    ecs::system::In,
+    prelude::{Transform, With, World},
+    window::{PrimaryWindow, Window},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::super::{
+    DisplayScale,
+    actions::{ACTION_SCHEMA_VERSION, ActionQueue},
+    navigation::NavigationState,
+    scene::{CloudWindSpeedMultiplier, PresentationState, RegenerationDiagnostics, SystemCamera},
+};
+use super::{navigation_mode_name, rejected};
+use crate::universe::{BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InspectRequest {
+    schema_version: u32,
+}
+
+pub(super) fn inspect_scene(
+    In(params): In<Option<Value>>,
+    world: &mut World,
+) -> Result<Value, bevy::remote::BrpError> {
+    let Some(params) = params else {
+        return Ok(rejected("params object is required"));
+    };
+    let request: InspectRequest = match serde_json::from_value(params) {
+        Ok(request) => request,
+        Err(error) => return Ok(rejected(&format!("invalid inspect request: {error}"))),
+    };
+    if request.schema_version != ACTION_SCHEMA_VERSION {
+        return Ok(rejected(&format!(
+            "unsupported schema_version {}; expected {ACTION_SCHEMA_VERSION}",
+            request.schema_version
+        )));
+    }
+
+    let viewport = {
+        let mut windows = world.query_filtered::<&Window, With<PrimaryWindow>>();
+        windows.iter(world).next().map(|window| {
+            let size = window.physical_size();
+            [size.x, size.y]
+        })
+    };
+    let camera_transform = {
+        let mut cameras = world.query_filtered::<&Transform, With<SystemCamera>>();
+        cameras.iter(world).next().copied()
+    };
+    let navigation = world.resource::<NavigationState>();
+    let display_scale = world.resource::<DisplayScale>();
+    let clock = world.resource::<SandboxClock>();
+    let cloud_wind_speed_multiplier = world.resource::<CloudWindSpeedMultiplier>();
+    let queue = world.resource::<ActionQueue>();
+    let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
+    let presentation = world.resource::<PresentationState>();
+    let metadata = world.resource::<GeneratedSystemMetadata>();
+    let regeneration = world.resource::<RegenerationDiagnostics>();
+    let bodies: Vec<_> = presentation
+        .bodies
+        .iter()
+        .enumerate()
+        .filter_map(|(index, body)| {
+            let record = world.get::<BodyRecord>(body.domain_entity)?;
+            let storm_features_body_local: Vec<_> = body
+                .appearance
+                .features
+                .iter()
+                .take(body.appearance.storm_count)
+                .enumerate()
+                .map(|(storm_index, feature)| {
+                    let profile = body.appearance.storm_profiles[storm_index];
+                    let flow = body.appearance.storm_flow_profiles[storm_index];
+                    json!({
+                        "unit_direction": [feature.x, feature.y, feature.z],
+                        "angular_radius_rad": feature.w,
+                        "aspect_ratio": profile.x * profile.x,
+                        "edge_softness": profile.y,
+                        "edge_irregularity": profile.z,
+                        "prominence": profile.w,
+                        "signed_circulation_harmonic": flow.x,
+                        "circulation_strength": flow.y,
+                        "white_trail_strength": flow.z,
+                        "white_core_strength": flow.w
+                    })
+                })
+                .collect();
+            Some(json!({
+                "id": body.body_id,
+                "parent_id": record.parent,
+                "parent_frame_id": record.parent_frame,
+                "kind": record.kind.as_str(),
+                "display_position": presentation.display_positions.get(index).map(|position| [position.x, position.y, position.z]),
+                "physical_position_m": presentation.physical_positions_m.get(index).map(|position| position.to_array()),
+                "display_radius": presentation.display_radii.get(index),
+                "mass_kg": record.mass_kg,
+                "mass_is_override": record.mass_is_override,
+                "radius_m": record.radius_m,
+                "radius_is_override": record.radius_is_override,
+                "surface_gravity_m_s2": record.surface_gravity_m_s2(),
+                "luminosity_w": record.luminosity_w,
+                "luminosity_is_override": record.luminosity_is_override,
+                "appearance": {
+                    "version": body.appearance.version,
+                    "seed": body.appearance.seed,
+                    "profile": body.appearance.profile,
+                    "base_color_srgb": body.appearance.base_color_srgb,
+                    "accent_color_srgb": body.appearance.accent_color_srgb,
+                    "storm_color_srgb": body.appearance.storm_color_srgb,
+                    "storm_colors_srgb": body.appearance.storm_colors_srgb,
+                    "has_major_storm": body.appearance.has_major_storm,
+                    "storm_features_body_local": storm_features_body_local,
+                    "band_palette_srgb": body.appearance.band_palette_srgb,
+                    "band_traits": body.appearance.band_traits,
+                    "jet_speed_multipliers": body.appearance.jet_speed_multipliers,
+                    "irradiation_factor": body.appearance.irradiation_factor,
+                    "band_strength": body.appearance.band_strength,
+                    "band_count": body.appearance.band_count,
+                    "turbulence_strength": body.appearance.turbulence_strength,
+                    "storm_strength": body.appearance.storm_strength,
+                    "storm_count": body.appearance.storm_count,
+                    "cloud_relief_strength": body.appearance.cloud_relief_strength,
+                    "cloud_wind_speed_m_s": body.appearance.cloud_wind_speed_m_s,
+                    "cloud_wind_shear": body.appearance.cloud_wind_shear,
+                    "cloud_fine_turnover_multiplier": body.appearance.cloud_fine_turnover_multiplier,
+                    "crater_strength": body.appearance.crater_strength,
+                    "crater_count": body.appearance.crater_count,
+                    "noise_strength": body.appearance.noise_strength,
+                    "temporary_relief_strength": body.appearance.relief_strength
+                },
+                "presentation_illumination_gain": body.lighting_gain,
+                "spin": record.spin,
+                "spin_orientation_system_xyzw": record.spin.orientation_at_seconds(clock.elapsed_seconds()).map(|rotation| [rotation.x, rotation.y, rotation.z, rotation.w]),
+                "spin_is_override": record.spin_is_override,
+                "orbit": record.orbit,
+                "orbit_is_override": record.orbit_is_override,
+            }))
+        })
+        .collect();
+    let frames: Vec<_> = presentation
+        .frames
+        .iter()
+        .enumerate()
+        .filter_map(|(index, frame)| {
+            let record = world.get::<OrbitalFrameRecord>(frame.domain_entity)?;
+            Some(json!({
+                "id": record.id,
+                "parent_frame_id": record.parent_frame,
+                "mass_kg": record.mass_kg,
+                "relative_orbit": record.relative_orbit,
+                "relative_orbit_is_override": record.relative_orbit_is_override,
+                "orbit": record.orbit,
+                "orbit_is_override": record.orbit_is_override,
+                "physical_position_m": presentation.frame_physical_positions_m.get(index).map(|position| position.to_array()),
+            }))
+        })
+        .collect();
+
+    Ok(json!({
+        "schema_version": ACTION_SCHEMA_VERSION,
+        "navigation": {
+            "mode": navigation_mode_name(navigation.mode),
+            "selected_body_id": navigation.selected_body,
+            "camera": {
+                "target": [navigation.pose.target.x, navigation.pose.target.y, navigation.pose.target.z],
+                "yaw_rad": navigation.pose.yaw_rad,
+                "pitch_rad": navigation.pose.pitch_rad,
+                "distance": navigation.pose.distance,
+                "world_transform": camera_transform.map(|transform| json!({
+                    "position": transform.translation.to_array(),
+                    "rotation_xyzw": transform.rotation.to_array(),
+                    "forward": transform.forward().as_vec3().to_array(),
+                    "up": transform.up().as_vec3().to_array()
+                }))
+            },
+            "viewport_physical_px": viewport
+        },
+        "scale": {
+            "mode": display_scale.mode(),
+            "physical_blend": display_scale.blend()
+        },
+        "clock": {
+            "elapsed_seconds": clock.elapsed_seconds(),
+            "time_scale": clock.time_scale(),
+            "paused": clock.is_paused()
+        },
+        "presentation": {
+            "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier()
+        },
+        "ambient_light": {
+            "color_srgb": [
+                ambient_light.color.to_srgba().red,
+                ambient_light.color.to_srgba().green,
+                ambient_light.color.to_srgba().blue
+            ],
+            "brightness": ambient_light.brightness
+        },
+        "commands": {"pending": queue.pending_count()},
+        "system": {
+            "id": metadata.id,
+            "seed": metadata.seed,
+            "generator_version": metadata.generator_version,
+            "generation_config": metadata.config,
+            "effective_generation_config": metadata.resolved_config,
+        },
+        "regeneration_diagnostics": {
+            "generation_ms": regeneration.generation_ms,
+            "replacement_ms": regeneration.replacement_ms,
+            "previous_body_count": regeneration.previous_body_count,
+            "current_body_count": regeneration.current_body_count,
+            "previous_frame_count": regeneration.previous_frame_count,
+            "current_frame_count": regeneration.current_frame_count,
+            "reclaimed_material_count": regeneration.reclaimed_material_count
+        },
+        "orbital_frames": frames,
+        "bodies": bodies
+    }))
+}

@@ -1,6 +1,6 @@
 # Code structure refactor plan
 
-**Status:** Phases 0, 1, and 2 complete; phases 3–5 not started
+**Status:** Phases 0, 1, 2, and 3 complete; phases 4–5 not started
 
 **Scope:** Reorganize the existing Rust source under `src/` into bounded, cohesive modules without changing game behavior or design.
 
@@ -55,8 +55,10 @@ src/
     navigation/
       mod.rs
       camera.rs
+      camera_tests.rs
       collision.rs
       picking.rs
+      picking_tests.rs
     remote/
       mod.rs
       commands.rs
@@ -191,8 +193,10 @@ Keep unit tests beside the relevant evaluator. Preserve the distinction between 
 
 The existing `presentation/navigation.rs` should divide into:
 
-- `camera.rs`: `CameraPose`, `NavigationState`, focus/return transitions, interruption, pan/orbit/zoom rules, and transition tests.
+- `camera.rs`: `CameraPose`, `NavigationState`, focus/return transitions, interruption, and pan/orbit/zoom rules.
+- `camera_tests.rs`: camera pose, focus transition, interruption, pan, and zoom regression tests.
 - `picking.rs`: pick rays/candidates, body picking/tolerance, ray-sphere intersection, and tie-breaking.
+- `picking_tests.rs`: exact-hit ordering and subpixel selection tests.
 - `collision.rs`: body collision radii and camera clipping/sliding helpers.
 - `mod.rs`: narrow re-exports required by scene systems and tests.
 
@@ -259,7 +263,7 @@ Verification completed for this phase:
 - `cargo test` ran 22 tests: 20 passed and the same two baseline navigation/headless-scene tests recorded in Phase 0 failed. No new test failure appeared in this phase.
 - The canonical summaries for seeds 0, 13, and 42 matched their pre-move baselines exactly.
 
-Phase 2 did not change generation behavior, dependencies, persistent data formats, or game-design scope. Phases 3–5 remain pending.
+Phase 2 did not change generation behavior, dependencies, persistent data formats, or game-design scope. Phases 3–5 were pending at that review gate.
 
 ### Phase 3: Split navigation, actions, and remote transport
 
@@ -267,6 +271,25 @@ Phase 2 did not change generation behavior, dependencies, persistent data format
 2. Separate the action contract from the queue while keeping `GameAction` validation and queue/history semantics unchanged.
 3. Separate remote command, inspection, and capture endpoint modules. Check both default-feature compilation and the `dev-control` build path.
 4. Verify scripted actions still use the same queue and application path as ordinary controls.
+
+#### Phase 3 completion record
+
+The former `presentation/navigation.rs`, `presentation/actions.rs`, and `presentation/remote.rs` are now directory-backed module trees. Their facades preserve the existing `presentation::navigation` and `presentation::actions` paths, while `presentation::remote` continues to expose `install_http_control` only under `dev-control`.
+
+Navigation behavior is grouped into `camera.rs` (camera pose, navigation state, transitions, and movement), `collision.rs` (camera clipping and sliding around body spheres), and `picking.rs` (rays, candidate bodies, and exact or screen-tolerant selection). Camera and picking tests moved into their respective test files so the implementation modules remain bounded. Actions are split between `actions/action.rs` (typed actions, validation, and versioned protocol records) and `actions/queue.rs` (bounded pending work, request de-duplication, scenario frame delays, and result history). Remote handlers are split into `commands.rs`, `inspection.rs`, and `capture.rs`; `remote/mod.rs` keeps method registration and small shared response helpers.
+
+Ordinary input still submits validated `GameAction` values through `ActionQueue::push_local`. Remote requests still use `ActionQueue::submit` or `submit_scenario`, which validate each action before the same scene application system processes it. The registered BRP method names and `dev-control` feature boundary are unchanged.
+
+All Phase 3 Rust files are below 500 lines. The largest are `navigation/camera.rs` (454 lines), `actions/queue.rs` (238), `actions/action.rs` (228), and `remote/inspection.rs` (221); each owns the camera state machine, queue semantics, action contract, or inspection response respectively. Test files and the remaining modules are below 200 lines. `presentation/scene.rs` remains at 3,853 lines and is the outstanding oversized implementation for Phase 4.
+
+Verification completed for this phase:
+
+- `cargo fmt --check`, `cargo check`, and `cargo check --features dev-control` passed.
+- `cargo test` and `cargo test --features dev-control` each ran 22 tests: 20 passed and the same two baseline navigation/headless-scene tests recorded in Phase 0 failed. No new failure appeared.
+- `cargo clippy --all-targets --all-features` exited successfully with the existing warnings in scene, the `GameAction` enum, and the previously moved generation/model code.
+- `git diff --check` passed.
+
+Phase 3 moved code without changing the action protocol, remote method surface, navigation behavior, dependencies, or persistent formats. Phases 4–5 remain pending.
 
 ### Phase 4: Decompose presentation scene
 
@@ -360,4 +383,4 @@ Verification after Phase 1:
 - The default seed-42 system summary exactly matched the Phase 0 fixture.
 - `cargo test` again ran 22 tests: 20 passed and the same two baseline failures described above failed. No new test failure appeared.
 
-Phases 2–5 remain pending. The other oversized files listed in the baseline snapshot have not yet been reorganized.
+At the Phase 1 review gate, Phases 2–5 remained pending. The other oversized files listed in the baseline snapshot had not yet been reorganized.

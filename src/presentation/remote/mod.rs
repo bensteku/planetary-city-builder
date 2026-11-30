@@ -1,0 +1,88 @@
+use bevy::{
+    app::App,
+    remote::{
+        RemoteMethods, RemotePlugin,
+        http::{DEFAULT_ADDR, DEFAULT_PORT, RemoteHttpPlugin},
+    },
+};
+use serde_json::{Value, json};
+
+use self::{
+    capture::capture_scene,
+    commands::{command_status, describe, run_scenario, submit_action},
+    inspection::inspect_scene,
+};
+use super::{actions::ACTION_SCHEMA_VERSION, navigation::NavigationMode};
+
+mod capture;
+mod commands;
+mod inspection;
+
+const GAME_METHODS: [&str; 6] = [
+    "game.describe",
+    "game.action",
+    "game.run_scenario",
+    "game.command_status",
+    "game.inspect",
+    "game.capture",
+];
+
+/// Add the loopback BRP HTTP transport with only the versioned game methods enabled.
+pub fn install_http_control(app: &mut App) {
+    app.add_plugins(
+        RemotePlugin::default()
+            .with_method_main("game.describe", describe)
+            .with_method_main("game.action", submit_action)
+            .with_method_main("game.run_scenario", run_scenario)
+            .with_method_main("game.command_status", command_status)
+            .with_method_main("game.inspect", inspect_scene)
+            .with_method_main("game.capture", capture_scene),
+    );
+
+    // Bevy's default BRP plugin includes general ECS reads and writes. Keep only the
+    // game-action surface before starting either HTTP listener.
+    let main_world = app.world_mut();
+    let current_methods = main_world.resource::<RemoteMethods>();
+    let mut allowed_methods = RemoteMethods::new();
+    for method in GAME_METHODS {
+        if let Some(&handler) = current_methods.get(method) {
+            allowed_methods.insert(method, handler);
+        }
+    }
+    main_world.insert_resource(allowed_methods);
+
+    if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
+        render_app.insert_resource(RemoteMethods::new());
+    }
+
+    app.add_plugins(
+        RemoteHttpPlugin::default()
+            .with_address(DEFAULT_ADDR)
+            .with_port(DEFAULT_PORT),
+    );
+}
+
+fn rejected(message: &str) -> Value {
+    json!({
+        "schema_version": ACTION_SCHEMA_VERSION,
+        "status": "rejected",
+        "message": message
+    })
+}
+
+fn unknown_status(request_id: &str) -> Value {
+    json!({
+        "schema_version": ACTION_SCHEMA_VERSION,
+        "request_id": request_id,
+        "status": "unknown"
+    })
+}
+
+fn navigation_mode_name(mode: NavigationMode) -> &'static str {
+    match mode {
+        NavigationMode::Overview => "overview",
+        NavigationMode::Focusing => "focusing",
+        NavigationMode::Focused => "focused",
+        NavigationMode::Returning => "returning",
+    }
+}

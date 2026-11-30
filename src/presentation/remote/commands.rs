@@ -1,0 +1,174 @@
+use bevy::ecs::system::In;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest};
+use super::{rejected, unknown_status};
+
+pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
+    Ok(json!({
+        "schema_version": ACTION_SCHEMA_VERSION,
+        "methods": {
+            "game.describe": {"params": {}, "result": "This document"},
+            "game.action": {
+                "params": {
+                    "schema_version": ACTION_SCHEMA_VERSION,
+                    "request_id": "unique client string, 1-128 bytes",
+                    "action": "versioned typed game action"
+                },
+                "result": "queued command receipt"
+            },
+            "game.run_scenario": {
+                "params": {
+                    "schema_version": ACTION_SCHEMA_VERSION,
+                    "scenario_id": "unique scenario string",
+                    "steps": [{"wait_frames_before": 0, "action": "typed game action"}]
+                },
+                "result": "queued command receipts, one per step"
+            },
+            "game.command_status": {
+                "params": {
+                    "schema_version": ACTION_SCHEMA_VERSION,
+                    "request_id": "one string",
+                    "request_ids": "or an array of up to 128 strings"
+                },
+                "result": "queued, completed, rejected, or unknown"
+            },
+            "game.inspect": {
+                "params": {"schema_version": ACTION_SCHEMA_VERSION},
+                "result": "read-only scene, generation provenance, physical values, overrides, spin and orbit data"
+            },
+            "game.capture": {
+                "params": {
+                    "schema_version": ACTION_SCHEMA_VERSION,
+                    "file_name": "PNG file name saved under captures/"
+                },
+                "result": "screenshot capture scheduled"
+            }
+        },
+        "actions": [
+            "orbit_camera", "pan_camera", "zoom_camera", "focus_body",
+            "return_to_overview", "clear_selection", "cycle_scale_mode",
+            "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
+            "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
+            "set_ambient_light", "set_body_mass", "set_body_radius",
+            "set_star_luminosity", "set_body_spin", "set_body_orbit",
+            "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system"
+        ],
+        "keyboard_shortcuts": {
+            "S": "cycle visual scale mode",
+            "T": "cycle simulation speed: stopped, real time, 1/32 default, 1/16 default, 1/8 default, 1/4 default, half default, default",
+            "W": "cycle gas giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000",
+            "Space": "pause or resume without changing the selected speed"
+        },
+        "physical_units": {
+            "mass_kg": "kilograms",
+            "radius_m": "meters",
+            "luminosity_w": "watts",
+            "orbital_distances_m": "meters",
+            "angles_rad": "radians",
+            "spin.angular_speed_rad_s": "signed radians per second",
+            "spin.phase_at_epoch_rad": "radians at simulation time zero",
+            "spin.pole_system": "unit vector in the system reference frame"
+        },
+        "regenerate_system": {
+            "seed": "u64; deterministic with the same normalized config and generator version",
+            "config": "GenerationConfig with profile_weights, optional physical overrides, and gas_giant_appearance controls"
+        },
+        "set_frame_pair_orbit": {
+            "frame_id": "orbital frame whose two direct members form a barycentric pair",
+            "orbit": "relative Kepler orbit of the pair; child barycentric orbits are derived from their masses"
+        },
+        "set_frame_orbit": {
+            "frame_id": "nested frame whose barycenter has a parent frame",
+            "orbit": "orbit of this frame's barycenter around its parent frame's barycenter; root frames have no such orbit"
+        }
+    }))
+}
+
+pub(super) fn run_scenario(
+    In(params): In<Option<Value>>,
+    mut queue: bevy::prelude::ResMut<ActionQueue>,
+) -> Result<Value, bevy::remote::BrpError> {
+    let Some(params) = params else {
+        return Ok(rejected("params object is required"));
+    };
+    let scenario: ScenarioRequest = match serde_json::from_value(params) {
+        Ok(scenario) => scenario,
+        Err(error) => return Ok(rejected(&format!("invalid scenario: {error}"))),
+    };
+    match queue.submit_scenario(scenario) {
+        Ok(steps) => Ok(json!({
+            "schema_version": ACTION_SCHEMA_VERSION,
+            "status": "queued",
+            "steps": steps
+        })),
+        Err(error) => Ok(rejected(&error)),
+    }
+}
+
+pub(super) fn submit_action(
+    In(params): In<Option<Value>>,
+    mut queue: bevy::prelude::ResMut<ActionQueue>,
+) -> Result<Value, bevy::remote::BrpError> {
+    let Some(params) = params else {
+        return Ok(rejected("params object is required"));
+    };
+    let request: ActionRequest = match serde_json::from_value(params) {
+        Ok(request) => request,
+        Err(error) => return Ok(rejected(&format!("invalid action request: {error}"))),
+    };
+    match queue.submit(request) {
+        Ok(result) => Ok(serde_json::to_value(result).expect("action result is JSON-safe")),
+        Err(error) => Ok(rejected(&error)),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusRequest {
+    schema_version: u32,
+    #[serde(default)]
+    request_id: Option<String>,
+    #[serde(default)]
+    request_ids: Vec<String>,
+}
+
+pub(super) fn command_status(
+    In(params): In<Option<Value>>,
+    queue: bevy::prelude::Res<ActionQueue>,
+) -> Result<Value, bevy::remote::BrpError> {
+    let Some(params) = params else {
+        return Ok(rejected("params object is required"));
+    };
+    let request: StatusRequest = match serde_json::from_value(params) {
+        Ok(request) => request,
+        Err(error) => return Ok(rejected(&format!("invalid status request: {error}"))),
+    };
+    if request.schema_version != ACTION_SCHEMA_VERSION {
+        return Ok(rejected(&format!(
+            "unsupported schema_version {}; expected {ACTION_SCHEMA_VERSION}",
+            request.schema_version
+        )));
+    }
+    if let Some(request_id) = request.request_id {
+        return Ok(queue.status(&request_id).map_or_else(
+            || unknown_status(&request_id),
+            |result| serde_json::to_value(result).expect("action result is JSON-safe"),
+        ));
+    }
+    if request.request_ids.is_empty() || request.request_ids.len() > 128 {
+        return Ok(rejected(
+            "provide request_id or request_ids containing 1 to 128 ids",
+        ));
+    }
+    Ok(json!({
+        "schema_version": ACTION_SCHEMA_VERSION,
+        "results": request.request_ids.iter().map(|request_id| {
+            queue.status(request_id).map_or_else(
+                || unknown_status(request_id),
+                |result| serde_json::to_value(result).expect("action result is JSON-safe"),
+            )
+        }).collect::<Vec<_>>()
+    }))
+}
