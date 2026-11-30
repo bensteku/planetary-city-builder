@@ -13,6 +13,14 @@ Read `DESIGN.md` before starting substantive work. It is the project owner's agr
 - Keep headless domain logic testable without a GPU. Use specialized numerical/graph/spatial structures when ECS is not the right data layout. Avoid speculative architecture and unnecessary engine abstractions.
 - Design for bounded memory and work, parallel processing where beneficial, and spatial/temporal abstraction. Profile before claiming performance gains. Prefer safe Rust; justify and obtain approval for `unsafe`, engine forks or major dependencies.
 
+## Module size and organization
+
+- Organize Rust source into cohesive, domain- or functionality-based modules. Each file should have a clear responsibility; avoid arbitrary line shuffling, generic catch-all modules, oversized `mod.rs` files, and giant functions.
+- Around 200 lines, seriously consider whether a cohesive responsibility should move into its own module. This is a review point, not a mandatory split: a clear, cohesive module may remain larger.
+- A Rust source file must not exceed 500 lines. When a file reaches that size, or planned feature work would take it past that size, stop feature work in that file and reorganize it into smaller cohesive modules before continuing. This applies to existing and new source files, including committed generated source.
+- When working in a file that is already over 500 lines, reorganize it before adding feature code there. Keep module roots focused on declarations, re-exports, and composition; put implementation and its tests with the module that owns the behavior, splitting test code into its own module when needed to keep files within the limit.
+- Before and after substantive Rust changes, inspect the sizes of affected files. For files above roughly 200 lines, favor a natural split when it improves ownership and readability; do not split cohesive code solely to meet the 200-line guide.
+
 ## Working agreement
 
 1. Inspect existing files and versions first. Use official version-matched documentation and examples. Pin Rust/Bevy, commit the application lockfile, and do not upgrade dependencies casually.
