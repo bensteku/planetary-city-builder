@@ -1,0 +1,176 @@
+use super::{
+    appearance::{
+        CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE,
+        GAS_TEMPORAL_FILTER_STRENGTH, SolarMappedMaterial, cloud_wind_phase,
+    },
+    geometry::{smoothstep01, sphere_lod_for_projected_diameter},
+    navigation::vertical_fov,
+    state::{
+        PresentationState, PrimaryWindowSingle, RenderProxy, SceneCameraSingle, SharedSphereMeshes,
+        StarLight,
+    },
+};
+use crate::presentation::{DisplayScale, navigation::NavigationState};
+use crate::universe::{BodyKind, BodyRecord, SandboxClock};
+use bevy::prelude::*;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn update_body_proxies(
+    time: Res<Time<Real>>,
+    clock: Res<SandboxClock>,
+    cloud_wind_speed_multiplier: Res<CloudWindSpeedMultiplier>,
+    navigation: Res<NavigationState>,
+    camera: SceneCameraSingle,
+    window: PrimaryWindowSingle,
+    sphere_meshes: Res<SharedSphereMeshes>,
+    presentation: Res<PresentationState>,
+    mut materials: ResMut<Assets<SolarMappedMaterial>>,
+    body_records: Query<&BodyRecord>,
+    mut render_proxies: Query<
+        (&mut RenderProxy, &mut Transform, &mut Mesh3d),
+        (Without<Gizmo>, Without<StarLight>),
+    >,
+) {
+    let (camera, _, projection) = *camera;
+    let viewport_height = camera
+        .physical_viewport_size()
+        .map_or_else(
+            || UVec2::new(window.physical_width(), window.physical_height()),
+            |size| size,
+        )
+        .y as f32;
+    let vertical_fov_rad = vertical_fov(projection);
+    let cloud_elapsed_seconds =
+        cloud_wind_speed_multiplier.effective_elapsed_seconds(clock.elapsed_seconds());
+    let camera_position = navigation.pose.transform().translation;
+    let view_direction = (navigation.pose.target - camera_position)
+        .try_normalize()
+        .unwrap_or(Vec3::NEG_Y);
+    let simulated_frame_delta_seconds = if clock.is_paused() {
+        0.0
+    } else {
+        (clock.time_scale() * time.delta_secs_f64()).max(0.0)
+    };
+
+    for index in 0..presentation.bodies.len() {
+        let body_link = presentation.bodies[index].clone();
+        let Ok(body) = body_records.get(body_link.domain_entity) else {
+            continue;
+        };
+        let display_position = presentation.display_positions[index];
+        let physical_position_m = presentation.physical_positions_m[index];
+        let display_radius = presentation.display_radii[index];
+        let physical_center =
+            (physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT).as_vec3();
+        let physical_radius = (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32;
+        let physical_per_display_unit = physical_radius / display_radius;
+        let physical_offset = physical_center - display_position * physical_per_display_unit;
+        let position_transform = Vec4::new(
+            physical_per_display_unit,
+            physical_offset.x,
+            physical_offset.y,
+            physical_offset.z,
+        );
+        let orientation = body
+            .spin
+            .orientation_at_seconds(clock.elapsed_seconds())
+            .unwrap_or(bevy::math::DQuat::IDENTITY);
+        let camera_depth = (display_position - camera_position).dot(view_direction);
+        let projected_diameter_px = if camera_depth > 0.0 && viewport_height > 0.0 {
+            (2.0 * (display_radius / camera_depth).atan() / vertical_fov_rad * viewport_height)
+                .max(0.0)
+        } else {
+            0.0
+        };
+        let (mesh_lod_index, mesh_morph) = sphere_lod_for_projected_diameter(projected_diameter_px);
+        let close_detail = if body_link.kind == BodyKind::GasGiant {
+            smoothstep01((projected_diameter_px - 180.0) / (520.0 - 180.0))
+        } else {
+            0.0
+        };
+        let ultra_close_detail = if body_link.kind == BodyKind::GasGiant {
+            smoothstep01((projected_diameter_px - 900.0) / (2_200.0 - 900.0))
+        } else {
+            0.0
+        };
+        let projected_view_fraction = projected_diameter_px / viewport_height.max(1.0);
+        let relief_detail = if body_link.kind == BodyKind::GasGiant {
+            smoothstep01((projected_view_fraction - 1.2) / (1.8 - 1.2))
+        } else {
+            0.0
+        };
+        let wind_phase = cloud_wind_phase(
+            cloud_elapsed_seconds,
+            body_link.appearance.cloud_wind_speed_m_s,
+            body.radius_m,
+        );
+        // Preserve a continuous relative phase for fine cloud advection. Compute
+        // the difference before wrapping so separate phase wraps cannot snap the
+        // high-frequency texture or make it appear to reflect.
+        let fine_cloud_phase = cloud_wind_speed_multiplier.fine_relative_advection_phase(
+            clock.elapsed_seconds(),
+            body_link.appearance.cloud_wind_speed_m_s,
+            body.radius_m,
+            body_link.appearance.cloud_fine_turnover_multiplier,
+        );
+        let wind_rate =
+            f64::from(body_link.appearance.cloud_wind_speed_m_s) / body.radius_m.max(1.0);
+        let wind_multiplier = cloud_wind_speed_multiplier.multiplier();
+        let coarse_cloud_step = wind_rate * wind_multiplier * simulated_frame_delta_seconds;
+        let fine_cloud_step = wind_rate
+            * GAS_FINE_CLOUD_ADVECTION_FACTOR
+            * (wind_multiplier
+                * GAS_FINE_CLOUD_TURNOVER_RATE
+                * f64::from(body_link.appearance.cloud_fine_turnover_multiplier)
+                - wind_multiplier)
+            * simulated_frame_delta_seconds;
+        let gas_motion = Vec4::new(
+            coarse_cloud_step.clamp(0.0, 1.0e12) as f32,
+            fine_cloud_step.abs().clamp(0.0, 1.0e12) as f32,
+            GAS_TEMPORAL_FILTER_STRENGTH,
+            0.0,
+        );
+        let gas_flow = Vec4::new(
+            wind_phase,
+            body_link.appearance.cloud_wind_shear,
+            body_link.appearance.cloud_wind_speed_m_s,
+            fine_cloud_phase,
+        );
+        let lod = Vec4::new(mesh_morph, close_detail, relief_detail, ultra_close_detail);
+        if materials.get(&body_link.material).is_some_and(|material| {
+            let params = &material.extension.params;
+            params.position_transform != position_transform
+                || params.illumination.x != body_link.lighting_gain
+                || params.gas_flow != gas_flow
+                || params.gas_motion != gas_motion
+                || params.lod != lod
+        }) {
+            if let Some(mut material) = materials.get_mut(&body_link.material) {
+                let params = &mut material.extension.params;
+                params.position_transform = position_transform;
+                params.illumination.x = body_link.lighting_gain;
+                params.gas_flow = gas_flow;
+                params.gas_motion = gas_motion;
+                params.lod = lod;
+            }
+        }
+
+        if let Ok((mut proxy, mut transform, mut mesh)) =
+            render_proxies.get_mut(body_link.proxy_entity)
+        {
+            debug_assert_eq!(proxy.body_id, body_link.body_id);
+            if proxy.mesh_lod_index != mesh_lod_index {
+                mesh.0 = sphere_meshes.levels[mesh_lod_index].clone();
+                proxy.mesh_lod_index = mesh_lod_index;
+            }
+            transform.translation = display_position;
+            transform.scale = Vec3::splat(display_radius);
+            transform.rotation = Quat::from_xyzw(
+                orientation.x as f32,
+                orientation.y as f32,
+                orientation.z as f32,
+                orientation.w as f32,
+            );
+        }
+    }
+}

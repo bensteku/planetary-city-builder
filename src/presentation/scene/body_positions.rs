@@ -1,0 +1,279 @@
+use super::{appearance::presentation_illumination_gain, state::PresentationState};
+use crate::presentation::{
+    DisplayScale, ScaleMode,
+    navigation::{NavigationMode, NavigationState},
+};
+use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord, OrbitalPosition, SandboxClock};
+use bevy::math::{DVec3, Vec3};
+use bevy::prelude::Query;
+
+pub(super) fn update_body_positions(
+    clock: &SandboxClock,
+    display_scale: &DisplayScale,
+    navigation: &NavigationState,
+    presentation: &mut PresentationState,
+    body_records: &Query<&BodyRecord>,
+    frame_records: &Query<&OrbitalFrameRecord>,
+) {
+    let camera_position = navigation.pose.transform().translation;
+    let view_direction = (navigation.pose.target - camera_position)
+        .try_normalize()
+        .unwrap_or(Vec3::NEG_Y);
+    let tan_half_fov = (std::f32::consts::FRAC_PI_4 * 0.5).tan();
+    let focused_body_id = matches!(
+        navigation.mode,
+        NavigationMode::Focusing | NavigationMode::Focused
+    )
+    .then_some(navigation.selected_body)
+    .flatten();
+    let focused_parent_id = focused_body_id.and_then(|body_id| {
+        let body_link = presentation
+            .bodies
+            .iter()
+            .find(|body| body.body_id == body_id)?;
+        let body = body_records.get(body_link.domain_entity).ok()?;
+        matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+            .then_some(body.parent)
+            .flatten()
+    });
+
+    for index in 0..presentation.bodies.len() {
+        let body_link = presentation.bodies[index].clone();
+        let parent_display_position = body_link
+            .parent_index
+            .and_then(|parent_index| presentation.display_positions.get(parent_index).copied())
+            .or_else(|| {
+                body_link.parent_frame_index.and_then(|parent_index| {
+                    presentation
+                        .frame_display_positions
+                        .get(parent_index)
+                        .copied()
+                })
+            })
+            .unwrap_or(Vec3::ZERO);
+        let parent_physical_position_m = body_link
+            .parent_index
+            .and_then(|parent_index| presentation.physical_positions_m.get(parent_index).copied())
+            .or_else(|| {
+                body_link.parent_frame_index.and_then(|parent_index| {
+                    presentation
+                        .frame_physical_positions_m
+                        .get(parent_index)
+                        .copied()
+                })
+            })
+            .unwrap_or(DVec3::ZERO);
+        let Ok(body) = body_records.get(body_link.domain_entity) else {
+            presentation.bodies[index].local_orbit_bound = 0.0;
+            presentation.display_positions.push(parent_display_position);
+            presentation
+                .physical_positions_m
+                .push(parent_physical_position_m);
+            presentation
+                .display_radii
+                .push(body_link.presentation_radius);
+            let parent_bound = body_link
+                .parent_index
+                .and_then(|parent_index| presentation.orbit_bounds.get(parent_index).copied())
+                .or_else(|| {
+                    body_link.parent_frame_index.and_then(|parent_index| {
+                        presentation.frame_orbit_bounds.get(parent_index).copied()
+                    })
+                })
+                .unwrap_or(0.0);
+            let bound = parent_bound + body_link.presentation_radius;
+            presentation.orbit_bounds.push(bound);
+            presentation.system_pan_radius = presentation.system_pan_radius.max(bound);
+            continue;
+        };
+
+        let presentation_radius =
+            display_scale.map_body_radius_blended(body.radius_m, body.kind, 0.0);
+        presentation.bodies[index].presentation_radius = presentation_radius;
+
+        let is_moon = matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon);
+        let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
+            && is_moon
+            && (focused_body_id == Some(body_link.body_id)
+                || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id)));
+        let body_orbit_blend = if preserves_focused_moon_context {
+            0.0
+        } else {
+            display_scale.blend()
+        };
+
+        let (display_position, physical_position_m) = match (
+            body_link.parent_index,
+            body_link.parent_frame_index,
+            body.orbit,
+        ) {
+            (Some(parent_index), None, Some(orbit)) => {
+                let parent = &presentation.bodies[parent_index];
+                if let Ok(parent_body) = body_records.get(parent.domain_entity) {
+                    match orbit.position_at_seconds(
+                        parent_body.mass_kg,
+                        body.mass_kg,
+                        clock.elapsed_seconds(),
+                    ) {
+                        Ok(local_position_m) => (
+                            parent_display_position
+                                + display_scale.map_orbital_offset_blended(
+                                    local_position_m,
+                                    body_link.kind,
+                                    parent.presentation_radius,
+                                    presentation_radius,
+                                    body_orbit_blend,
+                                ),
+                            parent_physical_position_m
+                                + DVec3::new(
+                                    local_position_m.x_m,
+                                    local_position_m.y_m,
+                                    local_position_m.z_m,
+                                ),
+                        ),
+                        Err(error) => {
+                            error!(
+                                "could not evaluate orbit for {}: {error}",
+                                body_link.body_id
+                            );
+                            (parent_display_position, parent_physical_position_m)
+                        }
+                    }
+                } else {
+                    (parent_display_position, parent_physical_position_m)
+                }
+            }
+            (None, Some(frame_index), Some(orbit)) => {
+                let frame_link = &presentation.frames[frame_index];
+                if let Ok(parent_frame) = frame_records.get(frame_link.domain_entity) {
+                    match orbit.position_at_seconds_with_total_mass(
+                        parent_frame.mass_kg
+                            + if body.kind == BodyKind::Star {
+                                0.0
+                            } else {
+                                body.mass_kg
+                            },
+                        clock.elapsed_seconds(),
+                    ) {
+                        Ok(local_position_m) => {
+                            let mapping_kind = if body.kind == BodyKind::Star {
+                                BodyKind::RockyPlanet
+                            } else {
+                                body_link.kind
+                            };
+                            (
+                                parent_display_position
+                                    + display_scale.map_orbital_offset_blended(
+                                        local_position_m,
+                                        mapping_kind,
+                                        0.0,
+                                        presentation_radius,
+                                        body_orbit_blend,
+                                    ),
+                                parent_physical_position_m
+                                    + DVec3::new(
+                                        local_position_m.x_m,
+                                        local_position_m.y_m,
+                                        local_position_m.z_m,
+                                    ),
+                            )
+                        }
+                        Err(error) => {
+                            error!(
+                                "could not evaluate orbit for {}: {error}",
+                                body_link.body_id
+                            );
+                            (parent_display_position, parent_physical_position_m)
+                        }
+                    }
+                } else {
+                    (parent_display_position, parent_physical_position_m)
+                }
+            }
+            (None, None, None) => (Vec3::ZERO, DVec3::ZERO),
+            _ => {
+                error!("invalid orbital parent relation for {}", body_link.body_id);
+                (Vec3::ZERO, DVec3::ZERO)
+            }
+        };
+        let holds_adaptive_context = display_scale.mode() == ScaleMode::Adaptive
+            && (focused_body_id == Some(body_link.body_id)
+                || focused_parent_id == Some(body_link.body_id)
+                || (is_moon
+                    && focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))));
+        let radius_blend = if holds_adaptive_context {
+            0.0
+        } else {
+            display_scale.body_radius_blend(
+                display_position,
+                camera_position,
+                view_direction,
+                tan_half_fov,
+            )
+        };
+        let display_radius =
+            display_scale.map_body_radius_blended(body.radius_m, body_link.kind, radius_blend);
+        presentation.display_positions.push(display_position);
+        presentation.display_radii.push(display_radius);
+        presentation.physical_positions_m.push(physical_position_m);
+
+        let lighting_gain = presentation_illumination_gain(
+            body_link.kind,
+            physical_position_m,
+            display_position,
+            body_orbit_blend,
+            presentation,
+            body_records,
+        );
+        presentation.bodies[index].lighting_gain = lighting_gain;
+
+        let parent_bound = body_link
+            .parent_index
+            .and_then(|parent_index| presentation.orbit_bounds.get(parent_index).copied())
+            .or_else(|| {
+                body_link.parent_frame_index.and_then(|parent_index| {
+                    presentation.frame_orbit_bounds.get(parent_index).copied()
+                })
+            })
+            .unwrap_or(0.0);
+        let local_orbit_bound = body.orbit.map_or(0.0, |orbit| {
+            let apoapsis = OrbitalPosition {
+                x_m: orbit.semi_major_axis_m * (1.0 + orbit.eccentricity),
+                y_m: 0.0,
+                z_m: 0.0,
+            };
+            let (parent_radius, body_radius, mapping_kind) =
+                if let Some(parent_index) = body_link.parent_index {
+                    (
+                        presentation.bodies[parent_index].presentation_radius,
+                        presentation_radius,
+                        body_link.kind,
+                    )
+                } else {
+                    (
+                        0.0,
+                        presentation_radius,
+                        if body.kind == BodyKind::Star {
+                            BodyKind::RockyPlanet
+                        } else {
+                            body_link.kind
+                        },
+                    )
+                };
+            display_scale
+                .map_orbital_offset_blended(
+                    apoapsis,
+                    mapping_kind,
+                    parent_radius,
+                    body_radius,
+                    body_orbit_blend,
+                )
+                .length()
+        });
+        presentation.bodies[index].local_orbit_bound = local_orbit_bound;
+        let orbit_bound = parent_bound + local_orbit_bound + display_radius;
+        presentation.orbit_bounds.push(orbit_bound);
+        presentation.system_pan_radius = presentation.system_pan_radius.max(orbit_bound);
+    }
+}
+use bevy::prelude::*;

@@ -1,0 +1,194 @@
+use super::{
+    appearance::{
+        SolarMappedLighting, SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
+        solar_luminous_power_lm, surface_appearance,
+    },
+    geometry::create_sphere_lod_meshes,
+    state::{
+        PresentationBody, PresentationFrame, PresentationState, RenderProxy, SelectionIndicator,
+        SharedSphereMeshes, StarLight, SystemCamera,
+    },
+};
+use crate::presentation::{DisplayScale, navigation::CameraPose};
+use crate::universe::{
+    BodyKind, BodyRecord, GasGiantAppearanceSettings, GeneratedSystemMetadata, OrbitalFrameRecord,
+    SOLAR_LUMINOSITY_W,
+};
+use bevy::camera::Exposure;
+use bevy::prelude::*;
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::presentation::scene) fn spawn_system_scene(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<SolarMappedMaterial>>,
+    mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
+    body_records: Query<(Entity, &BodyRecord)>,
+    frame_records: Query<(Entity, &OrbitalFrameRecord)>,
+    metadata: Res<GeneratedSystemMetadata>,
+    display_scale: Res<DisplayScale>,
+    mut presentation: ResMut<PresentationState>,
+) {
+    let sphere_meshes = create_sphere_lod_meshes(&mut meshes);
+    commands.insert_resource(sphere_meshes.clone());
+    let bodies = body_records
+        .iter()
+        .map(|(entity, record)| (entity, record.clone()))
+        .collect();
+    let frames = frame_records
+        .iter()
+        .map(|(entity, record)| (entity, *record))
+        .collect();
+    populate_presentation(
+        &mut commands,
+        &sphere_meshes,
+        bodies,
+        frames,
+        metadata.seed,
+        *display_scale,
+        metadata.resolved_config.gas_giant_appearance,
+        &mut materials,
+        &mut presentation,
+    );
+
+    let mut selection_ring = GizmoAsset::new();
+    let ring_points: Vec<_> = (0..=64)
+        .map(|step| {
+            let angle = std::f32::consts::TAU * step as f32 / 64.0;
+            Vec3::new(angle.cos(), angle.sin(), 0.0)
+        })
+        .collect();
+    selection_ring.linestrip(ring_points, Color::srgb(1.0, 0.92, 0.25));
+    let selection_ring_handle = gizmo_assets.add(selection_ring);
+    commands.spawn((
+        SelectionIndicator,
+        Gizmo {
+            handle: selection_ring_handle,
+            line_config: GizmoLineConfig {
+                width: 2.0,
+                ..default()
+            },
+            depth_bias: -0.02,
+        },
+        Transform::default(),
+        Visibility::Hidden,
+    ));
+
+    commands.spawn((
+        Camera3d::default(),
+        Exposure::SUNLIGHT,
+        CameraPose::overview_default().transform(),
+        SystemCamera,
+    ));
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::presentation::scene) fn populate_presentation(
+    commands: &mut Commands,
+    sphere_meshes: &SharedSphereMeshes,
+    mut bodies: Vec<(Entity, BodyRecord)>,
+    mut frames: Vec<(Entity, OrbitalFrameRecord)>,
+    system_seed: u64,
+    display_scale: DisplayScale,
+    gas_giant_appearance: GasGiantAppearanceSettings,
+    materials: &mut Assets<SolarMappedMaterial>,
+    presentation: &mut PresentationState,
+) {
+    *presentation = PresentationState::default();
+    bodies.sort_by_key(|(_, record)| record.id);
+    frames.sort_by_key(|(_, record)| record.id);
+
+    for (domain_entity, frame) in frames {
+        let parent_frame_index = frame.parent_frame.and_then(|parent_id| {
+            presentation
+                .frames
+                .iter()
+                .position(|candidate| candidate.id == parent_id)
+        });
+        presentation.frames.push(PresentationFrame {
+            id: frame.id,
+            domain_entity,
+            parent_frame_index,
+        });
+    }
+    presentation.bodies.reserve(bodies.len());
+    presentation.display_positions.reserve(bodies.len());
+    presentation.display_radii.reserve(bodies.len());
+    presentation.physical_positions_m.reserve(bodies.len());
+    presentation.orbit_bounds.reserve(bodies.len());
+
+    let stellar_luminosity_w = bodies
+        .iter()
+        .filter(|(_, record)| record.kind == BodyKind::Star)
+        .map(|(_, record)| record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W))
+        .sum();
+
+    for (domain_entity, record) in bodies {
+        let parent_index = record.parent.and_then(|parent_id| {
+            presentation
+                .bodies
+                .iter()
+                .position(|candidate| candidate.body_id == parent_id)
+        });
+        let parent_frame_index = record.parent_frame.and_then(|parent_id| {
+            presentation
+                .frames
+                .iter()
+                .position(|candidate| candidate.id == parent_id)
+        });
+        let presentation_radius =
+            display_scale.map_body_radius_blended(record.radius_m, record.kind, 0.0);
+        let appearance = surface_appearance(
+            system_seed,
+            &record,
+            stellar_luminosity_w,
+            gas_giant_appearance,
+        );
+        let material = materials.add(SolarMappedMaterial {
+            base: body_material_for_kind(record.kind, appearance),
+            extension: SolarMappedLighting {
+                params: SolarMappedUniform::from_appearance(appearance),
+            },
+        });
+        let proxy_entity = commands
+            .spawn((
+                Name::new(format!("visual proxy for {}", record.id)),
+                RenderProxy {
+                    body_id: record.id,
+                    mesh_lod_index: 0,
+                },
+                Mesh3d(sphere_meshes.levels[0].clone()),
+                MeshMaterial3d(material.clone()),
+                Transform::from_scale(Vec3::splat(presentation_radius)),
+            ))
+            .id();
+        presentation.bodies.push(PresentationBody {
+            body_id: record.id,
+            kind: record.kind,
+            presentation_radius,
+            local_orbit_bound: 0.0,
+            domain_entity,
+            proxy_entity,
+            parent_index,
+            parent_frame_index,
+            appearance,
+            lighting_gain: 1.0,
+            material,
+        });
+        if record.kind == BodyKind::Star {
+            commands.spawn((
+                StarLight { body_id: record.id },
+                PointLight {
+                    color: Color::WHITE,
+                    intensity: solar_luminous_power_lm(
+                        record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W),
+                    ),
+                    range: 4_096.0,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::default(),
+            ));
+        }
+    }
+}

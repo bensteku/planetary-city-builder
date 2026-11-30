@@ -1,0 +1,71 @@
+mod action_application;
+mod action_execution;
+mod appearance;
+mod body_edit;
+mod body_positions;
+mod frame_edit;
+mod frame_positions;
+mod geometry;
+mod input;
+mod navigation;
+mod orbit_visuals;
+mod physical_record_edits;
+mod position_update;
+mod proxy_update;
+mod regeneration;
+mod setup;
+mod state;
+#[cfg(test)]
+mod tests;
+
+use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
+use crate::universe::SandboxClock;
+use appearance::{DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, SolarMappedMaterial};
+use bevy::prelude::*;
+use state::PendingSystemReplacement;
+
+pub(super) use appearance::CloudWindSpeedMultiplier;
+#[cfg(feature = "dev-control")]
+pub(super) use state::SystemCamera;
+pub(super) use state::{PresentationState, RegenerationDiagnostics};
+
+pub struct SystemScenePlugin;
+
+impl Plugin for SystemScenePlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(GlobalAmbientLight {
+            color: Color::srgb(
+                DEFAULT_AMBIENT_COLOR_SRGB[0],
+                DEFAULT_AMBIENT_COLOR_SRGB[1],
+                DEFAULT_AMBIENT_COLOR_SRGB[2],
+            ),
+            brightness: DEFAULT_AMBIENT_BRIGHTNESS,
+            ..default()
+        })
+        .init_resource::<SandboxClock>()
+        .init_resource::<CloudWindSpeedMultiplier>()
+        .init_resource::<DisplayScale>()
+        .init_resource::<NavigationState>()
+        .init_resource::<ActionQueue>()
+        .init_resource::<PresentationState>()
+        .init_resource::<PendingSystemReplacement>()
+        .init_resource::<RegenerationDiagnostics>()
+        .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
+        .add_systems(Startup, setup::spawn_system_scene)
+        .add_systems(
+            Update,
+            (
+                input::advance_sandbox_clock,
+                input::process_navigation_input,
+                action_execution::process_game_actions,
+                regeneration::apply_pending_regeneration,
+                position_update::update_scene_positions,
+                proxy_update::update_body_proxies,
+                orbit_visuals::update_orbit_visuals,
+                navigation::advance_navigation_state,
+                navigation::update_navigation_camera,
+            )
+                .chain(),
+        );
+    }
+}

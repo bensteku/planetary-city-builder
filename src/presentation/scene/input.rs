@@ -1,0 +1,156 @@
+use super::{
+    navigation::{body_candidates, vertical_fov},
+    state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
+};
+use crate::presentation::{
+    actions::{ActionQueue, GameAction},
+    navigation::{NavigationMode, NavigationState, PickRay, pick_body},
+};
+use crate::universe::SandboxClock;
+use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
+use bevy::prelude::*;
+
+pub(super) fn advance_sandbox_clock(time: Res<Time<Real>>, mut clock: ResMut<SandboxClock>) {
+    if let Err(error) = clock.advance(time.delta_secs_f64()) {
+        error!("sandbox clock failed to advance: {error}");
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct NavigationInput<'w, 's> {
+    mouse_buttons: Res<'w, ButtonInput<MouseButton>>,
+    keyboard: Res<'w, ButtonInput<KeyCode>>,
+    scroll_pixels_per_line: Res<'w, MouseScrollPixelsPerLine>,
+    mouse_motion: MessageReader<'w, 's, MouseMotion>,
+    mouse_wheel: MessageReader<'w, 's, MouseWheel>,
+    window: PrimaryWindowSingle<'w, 's>,
+    camera: SceneCameraSingle<'w, 's>,
+    navigation: ResMut<'w, NavigationState>,
+    clock: Res<'w, SandboxClock>,
+    actions: ResMut<'w, ActionQueue>,
+    presentation: Res<'w, PresentationState>,
+}
+
+pub(super) fn process_navigation_input(input: NavigationInput) {
+    let NavigationInput {
+        mouse_buttons,
+        keyboard,
+        scroll_pixels_per_line,
+        mut mouse_motion,
+        mut mouse_wheel,
+        window,
+        camera,
+        mut navigation,
+        clock,
+        mut actions,
+        presentation,
+    } = input;
+    let (camera, _, projection) = *camera;
+    let logical_viewport = camera
+        .logical_viewport_size()
+        .unwrap_or_else(|| window.size());
+    if keyboard.just_pressed(KeyCode::Escape) {
+        if navigation.mode == NavigationMode::Overview {
+            actions.push_local(GameAction::ClearSelection);
+        } else {
+            actions.push_local(GameAction::ReturnToOverview);
+        }
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyS) {
+        actions.push_local(GameAction::CycleScaleMode);
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyT) {
+        actions.push_local(GameAction::CycleSimulationSpeed);
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyW) {
+        actions.push_local(GameAction::CycleCloudWindSpeedMultiplier);
+    }
+
+    if keyboard.just_pressed(KeyCode::Space) {
+        actions.push_local(if clock.is_paused() {
+            GameAction::ResumeTime
+        } else {
+            GameAction::PauseTime
+        });
+    }
+
+    if mouse_buttons.just_pressed(MouseButton::Left) {
+        navigation.left_dragged = false;
+        navigation.left_drag_accumulated = Vec2::ZERO;
+        navigation.left_drag_distance = 0.0;
+    }
+
+    let (mouse_delta_physical, mouse_path_length) = mouse_motion
+        .read()
+        .fold((Vec2::ZERO, 0.0), |(sum, distance), event| {
+            (sum + event.delta, distance + event.delta.length())
+        });
+    if mouse_buttons.pressed(MouseButton::Left) && mouse_delta_physical != Vec2::ZERO {
+        navigation.left_drag_accumulated += mouse_delta_physical;
+        navigation.left_drag_distance += mouse_path_length;
+        if !navigation.left_dragged && navigation.left_drag_distance >= 5.0 {
+            navigation.left_dragged = true;
+            let accumulated = navigation.left_drag_accumulated;
+            actions.push_local(GameAction::OrbitCamera {
+                delta_physical_px: accumulated.to_array(),
+            });
+            navigation.left_drag_accumulated = Vec2::ZERO;
+        } else if navigation.left_dragged {
+            actions.push_local(GameAction::OrbitCamera {
+                delta_physical_px: mouse_delta_physical.to_array(),
+            });
+            navigation.left_drag_accumulated = Vec2::ZERO;
+        }
+    }
+
+    if mouse_buttons.pressed(MouseButton::Right) && mouse_delta_physical != Vec2::ZERO {
+        actions.push_local(GameAction::PanCamera {
+            delta_physical_px: mouse_delta_physical.to_array(),
+        });
+    }
+
+    let interaction_camera_transform = GlobalTransform::from(navigation.pose.transform());
+    let scroll_steps = mouse_wheel.read().fold(0.0, |sum, event| {
+        sum + match event.unit {
+            MouseScrollUnit::Line => event.y,
+            MouseScrollUnit::Pixel => event.y / *scroll_pixels_per_line,
+        }
+    });
+    if scroll_steps != 0.0 {
+        actions.push_local(GameAction::ZoomCamera {
+            wheel_steps: scroll_steps,
+        });
+    }
+
+    if mouse_buttons.just_released(MouseButton::Left) {
+        if !navigation.left_dragged
+            && let Some(cursor_position) = window.cursor_position()
+            && let Ok(ray) =
+                camera.viewport_to_world(&interaction_camera_transform, cursor_position)
+        {
+            let selected = pick_body(
+                PickRay {
+                    origin: ray.origin,
+                    direction: ray.direction.as_vec3(),
+                },
+                body_candidates(&presentation),
+                logical_viewport.y,
+                vertical_fov(projection),
+                8.0,
+            );
+            if let Some(body_id) = selected {
+                info!("selected {body_id}");
+                actions.push_local(GameAction::FocusBody { body_id });
+            } else {
+                actions.push_local(GameAction::ClearSelection);
+            }
+        }
+        navigation.left_dragged = false;
+        navigation.left_drag_accumulated = Vec2::ZERO;
+        navigation.left_drag_distance = 0.0;
+    }
+}

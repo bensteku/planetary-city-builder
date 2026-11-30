@@ -1,0 +1,119 @@
+use super::super::actions::GameAction;
+use super::appearance::{SolarMappedMaterial, SurfaceAppearance};
+use super::geometry::SPHERE_LOD_LEVEL_COUNT;
+use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
+use bevy::math::DVec3;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+
+#[derive(Component)]
+pub(in crate::presentation) struct SystemCamera;
+
+#[derive(Component)]
+pub(in crate::presentation::scene) struct SelectionIndicator;
+
+#[derive(Component)]
+pub(in crate::presentation::scene) struct RenderProxy {
+    pub(in crate::presentation::scene) body_id: BodyId,
+    pub(in crate::presentation::scene) mesh_lod_index: usize,
+}
+
+#[derive(Component)]
+pub(in crate::presentation::scene) struct StarLight {
+    pub(in crate::presentation::scene) body_id: BodyId,
+}
+
+#[derive(Clone, Resource)]
+pub(in crate::presentation::scene) struct SharedSphereMeshes {
+    pub(in crate::presentation::scene) levels: [Handle<Mesh>; SPHERE_LOD_LEVEL_COUNT],
+}
+
+#[derive(Resource, Default)]
+pub(in crate::presentation::scene) struct PendingSystemReplacement(
+    pub(in crate::presentation::scene) Option<PendingReplacement>,
+);
+
+pub(in crate::presentation::scene) struct PendingReplacement {
+    pub(in crate::presentation::scene) system: GeneratedSystem,
+    pub(in crate::presentation::scene) action: GameAction,
+    #[cfg(feature = "dev-control")]
+    pub(in crate::presentation::scene) request_id: Option<String>,
+}
+
+#[derive(Resource, Default)]
+pub(in crate::presentation) struct RegenerationDiagnostics {
+    pub(in crate::presentation) generation_ms: Option<f64>,
+    pub(in crate::presentation) replacement_ms: Option<f64>,
+    pub(in crate::presentation) previous_body_count: usize,
+    pub(in crate::presentation) current_body_count: usize,
+    pub(in crate::presentation) previous_frame_count: usize,
+    pub(in crate::presentation) current_frame_count: usize,
+    pub(in crate::presentation) reclaimed_material_count: usize,
+}
+
+pub(in crate::presentation::scene) type PrimaryWindowSingle<'w, 's> =
+    Single<'w, 's, &'static Window, With<PrimaryWindow>>;
+pub(in crate::presentation::scene) type SceneCameraSingle<'w, 's> = Single<
+    'w,
+    's,
+    (
+        &'static Camera,
+        &'static GlobalTransform,
+        &'static Projection,
+    ),
+    With<SystemCamera>,
+>;
+pub(in crate::presentation::scene) type MutableSceneCamera<'w, 's> = Single<
+    'w,
+    's,
+    (
+        &'static Camera,
+        &'static mut Transform,
+        &'static mut Projection,
+    ),
+    (With<SystemCamera>, Without<SelectionIndicator>),
+>;
+pub(in crate::presentation::scene) type MutableSelectionIndicator<'w, 's> = Single<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Visibility),
+    (With<SelectionIndicator>, Without<SystemCamera>),
+>;
+
+#[derive(Clone)]
+pub(in crate::presentation) struct PresentationBody {
+    pub(in crate::presentation) body_id: BodyId,
+    pub(in crate::presentation) kind: BodyKind,
+    pub(in crate::presentation) presentation_radius: f32,
+    pub(in crate::presentation::scene) local_orbit_bound: f32,
+    pub(in crate::presentation) domain_entity: Entity,
+    pub(in crate::presentation) proxy_entity: Entity,
+    pub(in crate::presentation) parent_index: Option<usize>,
+    pub(in crate::presentation) parent_frame_index: Option<usize>,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) appearance: SurfaceAppearance,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) lighting_gain: f32,
+    pub(in crate::presentation::scene) material: Handle<SolarMappedMaterial>,
+}
+
+#[derive(Clone)]
+pub(in crate::presentation) struct PresentationFrame {
+    pub(in crate::presentation) id: OrbitalFrameId,
+    pub(in crate::presentation) domain_entity: Entity,
+    pub(in crate::presentation::scene) parent_frame_index: Option<usize>,
+}
+
+#[derive(Resource, Default)]
+pub(in crate::presentation) struct PresentationState {
+    pub(in crate::presentation) bodies: Vec<PresentationBody>,
+    pub(in crate::presentation) frames: Vec<PresentationFrame>,
+    pub(in crate::presentation) display_positions: Vec<Vec3>,
+    pub(in crate::presentation) display_radii: Vec<f32>,
+    pub(in crate::presentation) physical_positions_m: Vec<DVec3>,
+    pub(in crate::presentation::scene) frame_display_positions: Vec<Vec3>,
+    pub(in crate::presentation) frame_physical_positions_m: Vec<DVec3>,
+    pub(in crate::presentation::scene) frame_orbit_bounds: Vec<f32>,
+    pub(in crate::presentation::scene) orbit_bounds: Vec<f32>,
+    pub(in crate::presentation::scene) system_pan_radius: f32,
+}

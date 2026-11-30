@@ -1,0 +1,34 @@
+use super::{
+    input::process_navigation_input,
+    navigation::update_navigation_camera,
+    state::{PresentationState, SelectionIndicator, SystemCamera},
+};
+use crate::presentation::{DisplayScale, navigation::NavigationState};
+use bevy::prelude::*;
+
+#[test]
+fn navigation_systems_run_in_a_headless_world() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_plugins(bevy::input::InputPlugin)
+        .init_resource::<NavigationState>()
+        .init_resource::<DisplayScale>()
+        .init_resource::<PresentationState>()
+        .add_systems(
+            Update,
+            (process_navigation_input, update_navigation_camera).chain(),
+        );
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.world_mut().spawn((
+        Camera::default(),
+        Projection::Perspective(PerspectiveProjection::default()),
+        GlobalTransform::IDENTITY,
+        Transform::default(),
+        SystemCamera,
+    ));
+    app.world_mut()
+        .spawn((SelectionIndicator, Transform::default(), Visibility::Hidden));
+
+    app.update();
+}
+use bevy::window::PrimaryWindow;

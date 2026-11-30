@@ -1,6 +1,6 @@
 # Code structure refactor plan
 
-**Status:** Phases 0, 1, 2, and 3 complete; phases 4–5 not started
+**Status:** Phases 0, 1, 2, 3, and 4 complete; phase 5 pending
 
 **Scope:** Reorganize the existing Rust source under `src/` into bounded, cohesive modules without changing game behavior or design.
 
@@ -68,20 +68,34 @@ src/
       mod.rs
       state.rs
       setup.rs
-      geometry.rs
+      geometry/
+        mod.rs
+        orbit.rs
+        sphere_mesh.rs
       input.rs
       action_execution.rs
+      action_application.rs
+      regeneration.rs
       body_edit.rs
       frame_edit.rs
+      physical_record_edits.rs
       navigation.rs
       position_update.rs
+      frame_positions.rs
+      body_positions.rs
       proxy_update.rs
       orbit_visuals.rs
+      tests.rs
       appearance/
         mod.rs
-        surface.rs
+        cloud_wind.rs
+        seed.rs
+        gas_palette.rs
         gas_giant.rs
         lighting.rs
+        surface.rs
+        surface_features.rs
+        surface_palette.rs
   universe/
     mod.rs
     ecs.rs
@@ -127,18 +141,31 @@ This directory-backed layout replaces the corresponding large `.rs` module files
 |---|---|
 | `state.rs` | Scene components/resources and the presentation-side records linking stable body/frame IDs to ECS entities, proxies, and display data |
 | `setup.rs` | Initial scene creation, replacement/regeneration setup, and creation of render proxies/material handles |
-| `geometry.rs` | Shared sphere LOD mesh generation, icosphere helpers, orbit path points, and orbit line tessellation helpers |
+| `geometry/mod.rs` | Small facade for sphere-mesh and orbit-geometry helpers |
+| `geometry/sphere_mesh.rs` | Shared sphere LOD mesh generation, icosphere helpers, and projected-size LOD selection |
+| `geometry/orbit.rs` | Orbit path points, projected orbit radius, line tessellation, and orbit colors |
 | `input.rs` | Read ordinary mouse/keyboard input and enqueue typed `GameAction` values; do not directly mutate authoritative domain state |
-| `action_execution.rs` | Drain and apply queued actions, coordinate regeneration requests, and report action results through the shared implementation |
+| `action_execution.rs` | Drain the bounded typed-action queue and route each action to its shared application path |
+| `action_application.rs` | Validate and apply non-physical player actions; route physical edits to the body/frame edit handlers |
+| `regeneration.rs` | Replace scene entities and presentation data after a validated regeneration request |
 | `body_edit.rs` | Apply validated edits to body physical properties and spin/orbit values |
-| `frame_edit.rs` | Orbital-frame pair edits, barycentric splitting, frame/body consistency checks, and write-back helpers |
+| `frame_edit.rs` | Apply orbital-frame orbit and pair-orbit edits |
+| `physical_record_edits.rs` | Shared child/frame relationships, barycentric splitting, record validation, and write-back helpers |
 | `navigation.rs` | Advance the navigation state, compute anchors/focus targets, retarget focus across scale modes, and update the camera transform |
-| `position_update.rs` | Evaluate hierarchical frame and body positions and map those positions/radii into display space for the current simulation time and scale mode |
+| `position_update.rs` | Clear the frame/body presentation caches and compose the ordered frame then body position passes |
+| `frame_positions.rs` | Evaluate hierarchical orbital-frame positions, physical coordinates, and frame bounds |
+| `body_positions.rs` | Evaluate body positions/radii, illumination gains, and hierarchical orbit bounds |
 | `proxy_update.rs` | Update body proxy transforms, rotation, appearance uniforms, projected-size LOD, and mesh handles from presentation state |
 | `orbit_visuals.rs` | Update orbit path visibility/geometry and star-light transforms/intensity |
-| `appearance/surface.rs` | Stable seeded surface appearance data and construction for rocky/icy bodies and the final assembled appearance record |
-| `appearance/gas_giant.rs` | Gas giant palettes, bands, storms, cloud winds, jet profiles, irradiation-derived traits, and supporting color helpers |
+| `appearance/surface.rs` | Surface appearance record and final assembly from palette and feature stages |
+| `appearance/surface_palette.rs` | Stable body palettes and versioned gas-giant style and jet streams |
+| `appearance/surface_features.rs` | Seeded crater and storm feature placement and profile construction |
+| `appearance/gas_giant.rs` | Gas-giant bands, storms, palettes, and appearance traits |
+| `appearance/gas_palette.rs` | Color-space conversion, palette variation, storm colors, and whimsical palette sampling |
+| `appearance/cloud_wind.rs` | Cloud-wind speed controls, continuous phase tracking, and cloud-wind phase evaluation |
+| `appearance/seed.rs` | Stable appearance seed derivation and deterministic appearance random sampling |
 | `appearance/lighting.rs` | Solar-mapped material extension/uniform definitions, material setup, and presentation illumination calculations |
+| `tests.rs` | Scene-owned headless system coverage |
 
 The existing `animate_system_scene` is the main structural risk. Its position evaluation, per-body material/LOD work, orbit visuals, and star-light work should become separately named, bounded operations. Prefer separate Bevy systems when their data access and ordering make that clear. If keeping one ordered Bevy system is safer, have it call focused helpers with explicit inputs. In either case preserve the current update order and avoid adding unnecessary copies or synchronization.
 
@@ -303,6 +330,25 @@ Do this incrementally, maintaining a compiling build at each step:
 6. Separate the large per-frame update into position evaluation, proxy/material/LOD updates, and orbit/light visuals. Preserve ordering and resource ownership.
 7. Move solar-mapped material and lighting code, gas-giant appearance generation, and surface appearance assembly into `appearance/` modules. Preserve appearance versions and seed streams.
 8. Keep the public `SystemScenePlugin` export unchanged and keep presentation-only code out of the authoritative universe model.
+
+### Phase 4 completion record
+
+`presentation/scene.rs` is now the directory-backed `presentation/scene/` module tree. `presentation/mod.rs` still exports `SystemScenePlugin` at the same path, and the scene facade preserves the feature-gated scene-state re-exports used by remote inspection. The scene root contains only declarations, narrow re-exports, resource setup, and the ordered system chain.
+
+Scene setup/state, input, typed action processing/application, regeneration replacement, body edits, frame edits, physical-record helpers, navigation, and test coverage now have distinct owners. Geometry is divided into sphere-mesh/LOD and orbit-path helpers. The per-frame chain evaluates frame positions and then body positions, updates body proxies/materials/LOD, updates orbit visuals and star lights, and only then advances navigation and camera presentation. `PresentationBody.local_orbit_bound` carries a presentation-derived bound between the position and orbit-visual passes; authoritative universe records and their units remain unchanged.
+
+Appearance generation is separated into lighting/material setup, gas-giant traits, color palette helpers, cloud-wind timing, seed/random helpers, surface palette selection, feature placement, and final surface appearance assembly. Existing version values, seed salts, random stream use, and iteration order were retained while moving the code.
+
+All Phase 4 Rust files are below 500 lines. The largest scene files are `appearance/gas_giant.rs` (340 lines), `navigation.rs` (278), `body_positions.rs` (272), `action_application.rs` and `appearance/lighting.rs` (227 each), and `geometry/sphere_mesh.rs` (218). They retain cohesive generation, navigation, body-position, action-dispatch, lighting, or mesh responsibilities; smaller adjacent stages are split into separate files where that creates a clear ownership boundary. No scene source file exceeds 500 lines.
+
+Verification completed for this phase:
+
+- `cargo fmt --all --check`, `cargo check`, `cargo check --features dev-control`, and `git diff --check` passed.
+- `cargo test --no-fail-fast` and `cargo test --features dev-control --no-fail-fast` each ran 22 unit tests: 20 passed, including the same focused-pan regression and headless-scene missing-`SandboxClock` failures already recorded in Phase 0. Each run also executed `tests/universe_generation.rs`: 7 of 8 integration tests passed; `invalid_or_unbounded_configurations_are_rejected_without_sampling_loops` failed its expected error assertion in untouched universe-generation code. This integration failure was exposed by the full test invocation in Phase 4 and was not introduced by the scene refactor.
+- `cargo clippy --all-targets --all-features` exited successfully with warnings. The warnings include existing findings in the typed `GameAction` enum and generation/model code, plus style findings in the moved scene implementation; no lint is configured as a deny-level failure.
+- The source-size review found no Rust file under `src/` above 500 lines. `git diff --check` reported no whitespace errors.
+
+Phase 4 did not change dependencies, public scene-plugin paths, action protocol, authoritative world data, persistent formats, or game-design scope. No graphical run or visual review was performed. Phase 5 closeout remains pending.
 
 ### Phase 5: Closeout
 

@@ -1,0 +1,148 @@
+use super::{
+    action_application::{apply_game_action, apply_physical_edit, is_physical_edit_action},
+    appearance::CloudWindSpeedMultiplier,
+    state::{
+        PendingReplacement, PendingSystemReplacement, PresentationState, PrimaryWindowSingle,
+        RegenerationDiagnostics, SceneCameraSingle,
+    },
+};
+use crate::presentation::{
+    DisplayScale,
+    actions::{ActionQueue, GameAction, MAX_ACTIONS_PER_FRAME},
+    navigation::NavigationState,
+};
+use crate::universe::{
+    BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock, generate_system,
+};
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use std::time::Instant;
+
+#[derive(SystemParam)]
+pub(super) struct GameActionExecution<'w, 's> {
+    time: Res<'w, Time<Real>>,
+    window: PrimaryWindowSingle<'w, 's>,
+    camera: SceneCameraSingle<'w, 's>,
+    navigation: ResMut<'w, NavigationState>,
+    display_scale: ResMut<'w, DisplayScale>,
+    clock: ResMut<'w, SandboxClock>,
+    cloud_wind_speed_multiplier: ResMut<'w, CloudWindSpeedMultiplier>,
+    ambient_light: ResMut<'w, GlobalAmbientLight>,
+    actions: ResMut<'w, ActionQueue>,
+    presentation: Res<'w, PresentationState>,
+    system_metadata: Res<'w, GeneratedSystemMetadata>,
+    pending_replacement: ResMut<'w, PendingSystemReplacement>,
+    diagnostics: ResMut<'w, RegenerationDiagnostics>,
+    body_records: ParamSet<
+        'w,
+        's,
+        (
+            Query<'w, 's, &'static BodyRecord>,
+            Query<'w, 's, &'static mut BodyRecord>,
+        ),
+    >,
+    frame_records: ParamSet<
+        'w,
+        's,
+        (
+            Query<'w, 's, &'static OrbitalFrameRecord>,
+            Query<'w, 's, &'static mut OrbitalFrameRecord>,
+        ),
+    >,
+}
+
+pub(super) fn process_game_actions(context: GameActionExecution) {
+    let GameActionExecution {
+        time,
+        window,
+        camera,
+        mut navigation,
+        mut display_scale,
+        mut clock,
+        mut cloud_wind_speed_multiplier,
+        mut ambient_light,
+        mut actions,
+        presentation,
+        system_metadata,
+        mut pending_replacement,
+        mut diagnostics,
+        mut body_records,
+        mut frame_records,
+    } = context;
+    let (camera, _, projection) = *camera;
+    let logical_viewport = camera
+        .logical_viewport_size()
+        .unwrap_or_else(|| window.size());
+    let physical_viewport = camera
+        .physical_viewport_size()
+        .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
+    for _ in 0..MAX_ACTIONS_PER_FRAME {
+        let Some(command) = actions.pop_next_for_frame() else {
+            break;
+        };
+        let mut defer_completion = false;
+        let result = if let GameAction::RegenerateSystem { seed, config } = command.action {
+            if pending_replacement.0.is_some() {
+                Err("a system regeneration is already pending".to_owned())
+            } else {
+                let generation_start = Instant::now();
+                let generated = generate_system(system_metadata.id, seed, &config);
+                diagnostics.generation_ms =
+                    Some(generation_start.elapsed().as_secs_f64() * 1_000.0);
+                match generated {
+                    Ok(system) => {
+                        pending_replacement.0 = Some(PendingReplacement {
+                            system,
+                            action: command.action,
+                            #[cfg(feature = "dev-control")]
+                            request_id: command.request_id.clone(),
+                        });
+                        defer_completion = true;
+                        Ok(())
+                    }
+                    Err(error) => Err(format!("system generation failed: {error}")),
+                }
+            }
+        } else if is_physical_edit_action(command.action) {
+            let mut body_records = body_records.p1();
+            let mut frame_records = frame_records.p1();
+            apply_physical_edit(
+                command.action,
+                &mut body_records,
+                &mut frame_records,
+                &presentation,
+            )
+        } else {
+            let body_records = body_records.p0();
+            apply_game_action(
+                command.action,
+                &mut navigation,
+                &mut display_scale,
+                &mut clock,
+                &mut cloud_wind_speed_multiplier,
+                &mut ambient_light,
+                camera,
+                projection,
+                logical_viewport,
+                physical_viewport.as_vec2(),
+                &presentation,
+                &body_records,
+            )
+        };
+        if let Err(message) = &result {
+            warn!("game action rejected: {message}");
+        }
+        #[cfg(feature = "dev-control")]
+        if !defer_completion {
+            actions.complete(command.request_id, command.action, result);
+        }
+
+        #[cfg(not(feature = "dev-control"))]
+        let _ = result;
+        if defer_completion {
+            break;
+        }
+    }
+
+    display_scale.advance(time.delta_secs(), navigation.pose.distance);
+}
