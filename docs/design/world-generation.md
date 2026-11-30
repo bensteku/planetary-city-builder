@@ -1,0 +1,48 @@
+# World generation
+
+## 5. Universe, generation and physical plausibility
+
+### 5.1 Global hierarchy and identity
+
+Conceptual hierarchy: universe → stellar systems → celestial bodies → surface addresses / regions. Settlements and infrastructure are persistent geographic and economic objects, not children whose lifetime depends on the current render scene.
+
+Use stable domain identifiers for systems, planets, moons, chunks, buildings and tracked transports. Runtime ECS entity handles are not durable save-game IDs. Maintain parent relationships for orbital evaluation and geographic anchoring. Different systems need not be loaded at high detail concurrently.
+
+### 5.2 Procedural generation
+
+**DECIDED.** A seed-driven, parameterizable generation sandbox is a first-class development tool, and eventually a foundation of gameplay. Generation and explicit regeneration may use computationally intensive, configurable models; their outputs become stable, versioned world data and parameters that runtime can evaluate cheaply.
+
+**DECIDED — generation/runtime boundary (cross-cutting).** This applies to stellar systems and every planetary layer, including geology, terrain, hydrology, atmospheres, climate, rivers, mountains, cloud cover and weather. Generation may use arbitrarily sophisticated or expensive calculations—including long-running numerical simulations—when they materially improve the generated world's quality, coherence or realism. Examples include N-body calculations to derive a stable analytic orbital model, and erosion, fluid or climate models used to produce global fields and initial environmental state. The fidelity of the generation method does not require the game to repeat that method during play.
+
+Each expensive generation process must reduce its results to deterministic, versioned runtime data: for example, orbital elements, compact physical parameters, regional summaries, sampled or hierarchical fields, deterministic seeds and initial conditions. Runtime behavior should use cheap analytical or statistical evaluation, lookups and bounded local updates over those results. Do not put a global physics, climate, erosion or fluid solve in a frame-time path. Any continuing gameplay process must have an explicit runtime representation and update budget; it need not reproduce the expensive generation process. This permits high-fidelity world creation while keeping simulation, streaming and rendering performant.
+
+Generation still has user-facing latency, memory and reproducibility constraints. Global generation or baking may be expensive, but it must be bounded and cancellable where appropriate. On-demand chunk generation is also allowed when it samples or locally refines the established global results using bounded asynchronous work; it must not silently repeat a planet-wide solve. See [the planetary surface specification](planetary-surface.md) for terrain streaming constraints.
+
+Generation pipeline, from coarser to finer:
+
+1. **Astronomy:** stars, celestial composition, masses, radii, orbital elements, rotation, moon systems.
+2. **Physical properties:** gravity, atmospheric potential, thermal conditions and broad geological properties.
+3. **Global geography:** large-scale elevation, craters, continents, oceans, drainage, climate, biomes, resources and fertility as appropriate to body type.
+4. **Local detail:** deterministically sampled elevation and materials, vegetation, rocks and similar features at requested resolutions.
+5. **Runtime presentation:** lighting, rotation, orbital phase, clouds, simplified weather, seasons where useful and player modifications.
+
+The first milestone implements only the relevant subset of astronomy and simple visual generation. Subsequent milestones introduce global geographical and environmental models. Not every property needs to be physically simulated; a coherent generated approximation is preferable to an expensive scientific model that does not improve the game.
+
+### 5.3 Orbits and time
+
+Use generation-time established orbits with cheap runtime position evaluation. Runtime orbital motion is a hierarchy of fixed Keplerian ellipses with analytical/semi-analytical phase evaluation; do not integrate gravitational interactions per frame. For generated scenarios, realistic profiles should favor plausible ordering, sizes, periods and non-intersecting orbital envelopes, but these are profile tendencies rather than universal hard limits. Generation may use more involved calculations to derive the runtime parameters.
+
+No runtime N-body integration, continuous gravitational field simulation or general rigid-body physics is required. One-time generation may use more involved orbital fitting or simulation, even N-body methods, when that produces stable parameters that are cheap to evaluate at runtime. Physical radius, mass, gravity and distances should be distinct from exaggerated display scale or camera coordinates. Use an explicit game/sandbox time and configurable presentation time scale, not real wall-clock time as a source of world truth.
+
+The physical model must represent multiple stars and moons, including hierarchical systems such as a close binary with a more distant third star orbiting their shared barycenter. Use explicit orbital-frame/barycenter nodes where needed so analytic orbits compose through the hierarchy; these nodes need not be visible celestial bodies, but their mass and coordinate semantics must be explicit. The model is not a runtime N-body simulation and does not claim long-term stability. Every celestial body also has a spin pole, signed angular speed and phase at the simulation epoch. Define the pole in the system reference frame, phase about the body's local spin axis in radians at the declared epoch, and signed angular speed in radians per second. Evaluate orientation analytically from those values and sandbox time, including tilted and retrograde rotation.
+
+Keep physical values separate from profile preferences and display transforms. Realistic generation profiles should draw correlated stellar and orbital parameters from reference distributions (for example, stellar sequences and Solar-System-informed orbital ranges). A profile is a prior, not a locked system class: profiles may be blended, and explicit settings or ordinary random variation may yield unusual or unrealistic but representable systems. Structural validity and numerical safety are hard requirements; astrophysical plausibility is not. Generation may perform expensive calculations once to produce simple runtime parameters.
+
+### 5.4 Determinism and evolution
+
+The same seed, normalized settings and generation version must reproduce the same base world in the defined supported environment. Derive per-system, per-body and per-stage random streams from stable IDs and domain tags so unrelated generation order or parallel scheduling does not perturb existing objects. Use an explicitly chosen reproducible PRNG and stable seed derivation, not a process-randomized hash or an unspecified default RNG.
+
+Record generator versions and parameters. Start with repeatability in a pinned build and platform; promise exact cross-platform floating-point or GPU output only if explicitly tested. CPU authoritative geography must not depend on nondeterministic GPU rendering. Maintain regression fixtures for representative seeds.
+
+A seed is not a save format by itself. Future saves must preserve player modifications and any generated baseline data that cannot safely be reconstructed after generator changes. Versioned algorithms, baseline snapshots or migration policies are future choices; do not silently regenerate established worlds with incompatible rules.
+

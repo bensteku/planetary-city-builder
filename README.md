@@ -20,7 +20,7 @@ cargo run --release --locked
 
 The GUI application opens a seeded analytic system with elliptical planetary and moon orbits. Generation uses blendable Solar-System-informed profiles and can produce hierarchical multiple-star systems. Every body has a deterministic spin pole, signed angular speed and epoch phase. Surface palettes and patterns are stable for a system seed and body ID; gas-giant bands are restrained except for rare soft Jovian profiles. Distances are compressed and body sizes exaggerated for legibility; physical values remain available through the headless summary and the development inspect API. The sandbox advances one simulated day per real second by default. Frame-time logs are diagnostics, not a performance benchmark.
 
-### M1.3 controls
+### Current system controls
 
 - Left-click a body to select it and move into a close-up. The selected body is marked with a ring.
 - Left-drag horizontally to change azimuth around the system's ecliptic normal; drag vertically to change elevation above or below the ecliptic.
@@ -59,11 +59,7 @@ Generate and print deterministic physical parameters without opening a window:
 cargo run --locked --bin system_summary -- --seed 42 --system-id 1
 ```
 
-The generator, analytic orbit and spin evaluators, clock, and ECS integration are in the library, so model operations do not require Bevy's renderer:
-
-```powershell
-cargo test --locked
-```
+The generator, analytic orbit and spin evaluators, clock, and ECS integration are in the library, so their model tests do not require Bevy's renderer.
 
 Run `cargo run --release --locked` separately when you intend to open and inspect the GUI scene.
 

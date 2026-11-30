@@ -2,6 +2,8 @@
 
 The development HTTP surface is opt-in. Build and run it from the repository root:
 
+Every supported feature-level action, state manipulation and data/state query must be represented in the shared `game.*` interface. Add new commands and read-only queries as features are implemented; the interface should cover the feature's full supported behavior, not only its primary flow. Follow the shared action rules in [AGENTS.md](../AGENTS.md).
+
 ```powershell
 cargo run --features dev-control -- --control-http
 ```
