@@ -1,6 +1,6 @@
 # Code structure refactor plan
 
-**Status:** Phases 0 and 1 complete; phases 2–5 not started
+**Status:** Phases 0, 1, and 2 complete; phases 3–5 not started
 
 **Scope:** Reorganize the existing Rust source under `src/` into bounded, cohesive modules without changing game behavior or design.
 
@@ -102,6 +102,8 @@ src/
       stars.rs
       planets.rs
       moons.rs
+      orbit_layout.rs
+      physical.rs
       spin.rs
       validation.rs
       random.rs
@@ -166,6 +168,8 @@ Keep `generate_system` as the public entry point. It should coordinate generatio
 | `generation/stars.rs` | Star properties, star identity paths, multiple-star and pair orbit generation, barycentric component assignments |
 | `generation/planets.rs` | Planet count/orbit spacing and planet kind/physical/orbit record creation |
 | `generation/moons.rs` | Stable moon-orbit bounds, capacity/allocation, and moon record creation |
+| `generation/orbit_layout.rs` | Planet orbital spacing, stable moon-orbit annuli, and orbit-element construction shared by planet and moon generation |
+| `generation/physical.rs` | Mass derivation from radius and density, plus shared finite-value and body-bound checks |
 | `generation/spin.rs` | Spin generation, tilt sampling, tidal lock calculations, and phase/direction selection |
 | `generation/validation.rs` | Validation of completed generated bodies and orbital structures |
 | `generation/random.rs` | Stable seed-to-stage streams and shared range/count sampling helpers |
@@ -236,6 +240,26 @@ Each phase should be a separate, reviewable change. If a phase uncovers a need f
 2. Convert `generation.rs` into the orchestrator and star/planet/moon/spin/validation/random modules.
 3. Compare generated canonical body data for fixed seeds/configs against the Phase 0 baseline. Verify generation remains headless and deterministic.
 4. Keep stage-level generation responsibilities explicit; do not create a general-purpose generator framework.
+
+#### Phase 2 completion record
+
+The former `universe/orbit.rs` and `universe/generation.rs` implementations are now directory-backed module trees. `universe/orbit/mod.rs` keeps the existing evaluator exports, while `universe/generation/mod.rs` retains `GenerationError`, the public `generate_system` entry point, and stage orchestration. `universe/mod.rs` and its public re-exports did not need caller-facing changes.
+
+Orbit evaluation is split between `orbit/kepler.rs` (single-orbit coordinates, Kepler solving, and its tests) and `orbit/system.rs` (hierarchical frame traversal, composition, and system-position tests). Generation is split by domain responsibility across `stars.rs`, `planets.rs`, `moons.rs`, `spin.rs`, `validation.rs`, and `random.rs`; inspection showed that shared orbital layout and physical derivation/checks were cohesive responsibilities of their own, so they live in `orbit_layout.rs` and `physical.rs`. Module interfaces remain private or `pub(super)` except for the preserved facade API.
+
+The generation move preserved the stage identifiers, seed derivation, random stream partitioning, iteration order, and body assembly order. Fixed-seed canonical summaries were captured before the split for seed 0 with two stars and seed 13 with three stars, then compared after the split alongside the Phase 0 seed 42 summary. All three outputs matched exactly.
+
+All new Phase 2 Rust files are below 500 lines. The largest are `orbit/system.rs` (317 lines), `orbit/kepler.rs` (270), and `generation/stars.rs` (237); each owns a cohesive evaluator or generation stage. Other generation modules range from 35 to 197 lines. The additional `orbit_layout.rs` and `physical.rs` files keep shared domain rules explicit rather than expanding the stage orchestrator.
+
+Verification completed for this phase:
+
+- `cargo fmt --check` passed.
+- `cargo check` and `cargo check --features dev-control` passed.
+- `cargo clippy --all-targets --all-features` exited successfully with warnings. The warnings include existing findings in untouched presentation modules and remaining complexity/derivable-implementation warnings in moved generation/model code; no lint was configured as a deny-level failure.
+- `cargo test` ran 22 tests: 20 passed and the same two baseline navigation/headless-scene tests recorded in Phase 0 failed. No new test failure appeared in this phase.
+- The canonical summaries for seeds 0, 13, and 42 matched their pre-move baselines exactly.
+
+Phase 2 did not change generation behavior, dependencies, persistent data formats, or game-design scope. Phases 3–5 remain pending.
 
 ### Phase 3: Split navigation, actions, and remote transport
 

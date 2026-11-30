@@ -1,0 +1,97 @@
+use rand::RngExt;
+use rand_chacha::ChaCha8Rng;
+
+use super::super::model::{
+    BodyPath, BodyRecord, OrbitElements, ResolvedGenerationConfig, ValueRange,
+};
+use super::random::{GenerationStage, rng_for, sample_log_range};
+
+const PLANET_ORBIT_JITTER_FRACTION: f64 = 0.1;
+const MOON_ROCHE_FACTOR: f64 = 2.5;
+const MOON_CLEARANCE_FACTOR: f64 = 3.0;
+const MOON_STABLE_HILL_FRACTION: f64 = 0.3;
+
+#[derive(Clone, Copy)]
+pub(super) struct MoonOrbitBounds {
+    pub(super) inner_m: f64,
+    pub(super) outer_m: f64,
+}
+pub(super) fn generate_planet_orbits(seed: u64, count: u8, range: ValueRange) -> Vec<f64> {
+    if count == 0 {
+        return Vec::new();
+    }
+
+    let log_min = range.min.ln();
+    let log_span = range.max.ln() - range.min.ln();
+    if count == 1 {
+        let mut rng = rng_for(
+            seed,
+            BodyPath::Planet { index: 0 },
+            GenerationStage::PlanetOrbitAxis,
+        );
+        return vec![sample_log_range(&mut rng, range)];
+    }
+
+    let log_step = log_span / (f64::from(count) + 1.0);
+    (0..count)
+        .map(|index| {
+            let mut rng = rng_for(
+                seed,
+                BodyPath::Planet { index },
+                GenerationStage::PlanetOrbitAxis,
+            );
+            let jitter =
+                rng.random_range(-PLANET_ORBIT_JITTER_FRACTION..=PLANET_ORBIT_JITTER_FRACTION);
+            (log_min + (f64::from(index) + 1.0 + jitter) * log_step).exp()
+        })
+        .collect()
+}
+
+pub(super) fn stable_moon_orbit_bounds(
+    planet: &BodyRecord,
+    star_mass_kg: f64,
+    config: &ResolvedGenerationConfig,
+) -> Option<MoonOrbitBounds> {
+    let planet_orbit = planet.orbit?;
+    let planet_periapsis_m = planet_orbit.semi_major_axis_m * (1.0 - planet_orbit.eccentricity);
+    let hill_radius_m = planet_periapsis_m * (planet.mass_kg / (3.0 * star_mass_kg)).cbrt();
+    let physical_inner_m =
+        (MOON_ROCHE_FACTOR * planet.radius_m).max(MOON_CLEARANCE_FACTOR * config.moon_radius_m.max);
+    let physical_outer_m = MOON_STABLE_HILL_FRACTION * hill_radius_m;
+    let inner_m = physical_inner_m / (1.0 - config.moon_eccentricity.max);
+    let outer_m = physical_outer_m / (1.0 + config.moon_eccentricity.max);
+    (inner_m.is_finite() && outer_m.is_finite() && outer_m > inner_m)
+        .then_some(MoonOrbitBounds { inner_m, outer_m })
+}
+
+pub(super) fn moon_orbit_axis(
+    bounds: MoonOrbitBounds,
+    count: u8,
+    moon_index: u8,
+    rng: &mut ChaCha8Rng,
+) -> f64 {
+    let log_min = bounds.inner_m.ln();
+    let log_step = (bounds.outer_m.ln() - bounds.inner_m.ln()) / (f64::from(count) + 1.0);
+    let jitter = rng.random_range(-PLANET_ORBIT_JITTER_FRACTION..=PLANET_ORBIT_JITTER_FRACTION);
+    (log_min + (f64::from(moon_index) + 1.0 + jitter) * log_step).exp()
+}
+
+pub(super) fn orbit_elements(
+    semi_major_axis_m: f64,
+    eccentricity: f64,
+    inclination_rad: f64,
+    longitude_ascending_node_rad: f64,
+    argument_of_periapsis_rad: f64,
+    mean_anomaly_at_epoch_rad: f64,
+    mean_motion_override_rad_s: Option<f64>,
+) -> OrbitElements {
+    OrbitElements {
+        semi_major_axis_m,
+        eccentricity,
+        inclination_rad,
+        longitude_ascending_node_rad,
+        argument_of_periapsis_rad,
+        mean_anomaly_at_epoch_rad,
+        mean_motion_override_rad_s,
+    }
+}

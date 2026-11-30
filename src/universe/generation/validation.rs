@@ -1,0 +1,125 @@
+use super::super::model::{BodyKind, BodyRecord, OrbitalFrameRecord};
+use super::GenerationError;
+use super::physical::ensure_positive_finite;
+
+pub(super) fn validate_generated_bodies(
+    bodies: &[BodyRecord],
+    frames: &[OrbitalFrameRecord],
+) -> Result<(), GenerationError> {
+    for (index, frame) in frames.iter().enumerate() {
+        ensure_positive_finite("orbital-frame mass", frame.mass_kg)?;
+        if frame.orbit.is_some_and(|orbit| !orbit.is_valid()) {
+            return Err(GenerationError::InvalidDerivedValue("orbital-frame orbit"));
+        }
+        let mut child_count = 0;
+        let mut child_mass_kg = 0.0;
+        for body in bodies
+            .iter()
+            .filter(|body| body.kind == BodyKind::Star && body.parent_frame == Some(frame.id))
+        {
+            child_count += 1;
+            child_mass_kg += body.mass_kg;
+        }
+        for child_frame in frames
+            .iter()
+            .filter(|candidate| candidate.parent_frame == Some(frame.id))
+        {
+            child_count += 1;
+            child_mass_kg += child_frame.mass_kg;
+        }
+        match (frame.relative_orbit, child_count) {
+            (Some(relative_orbit), 2) => {
+                if !relative_orbit.is_valid() {
+                    return Err(GenerationError::InvalidDerivedValue(
+                        "orbital-frame relative orbit",
+                    ));
+                }
+                ensure_positive_finite(
+                    "orbital-frame relative period",
+                    relative_orbit.period_with_total_mass_s(frame.mass_kg),
+                )?;
+                let mass_error = (child_mass_kg - frame.mass_kg).abs() / frame.mass_kg;
+                if !mass_error.is_finite() || mass_error > 1.0e-12 {
+                    return Err(GenerationError::InvalidDerivedValue(
+                        "orbital-frame child mass sum",
+                    ));
+                }
+            }
+            (None, 0) => {}
+            _ => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "orbital-frame child pair",
+                ));
+            }
+        }
+        if let Some(parent_id) = frame.parent_frame {
+            let parent = frames[..index]
+                .iter()
+                .find(|candidate| candidate.id == parent_id)
+                .ok_or(GenerationError::InvalidDerivedValue("orbital-frame parent"))?;
+            let orbit = frame
+                .orbit
+                .ok_or(GenerationError::InvalidDerivedValue("orbital-frame orbit"))?;
+            ensure_positive_finite(
+                "orbital-frame period",
+                orbit.period_with_total_mass_s(parent.mass_kg),
+            )?;
+        } else if frame.orbit.is_some() {
+            return Err(GenerationError::InvalidDerivedValue(
+                "root orbital-frame orbit",
+            ));
+        }
+    }
+
+    for body in bodies {
+        ensure_positive_finite("body mass", body.mass_kg)?;
+        ensure_positive_finite("body radius", body.radius_m)?;
+        ensure_positive_finite("surface gravity", body.surface_gravity_m_s2())?;
+        if !body.spin.is_valid() {
+            return Err(GenerationError::InvalidDerivedValue("body spin"));
+        }
+        if body.kind == BodyKind::Star {
+            ensure_positive_finite("stellar luminosity", body.luminosity_w.unwrap_or(f64::NAN))?;
+        } else if body.luminosity_w.is_some() {
+            return Err(GenerationError::InvalidDerivedValue("non-star luminosity"));
+        }
+        if let Some(orbit) = body.orbit {
+            if !orbit.is_valid() {
+                return Err(GenerationError::InvalidDerivedValue("body orbit"));
+            }
+            ensure_positive_finite("semi-major axis", orbit.semi_major_axis_m)?;
+            let period_s = match (body.parent, body.parent_frame) {
+                (Some(parent_id), None) => {
+                    let parent_mass_kg = bodies
+                        .iter()
+                        .find(|parent| parent.id == parent_id)
+                        .map(|parent| parent.mass_kg)
+                        .ok_or(GenerationError::InvalidDerivedValue("orbit parent mass"))?;
+                    orbit.period_s(parent_mass_kg, body.mass_kg)
+                }
+                (None, Some(frame_id)) => {
+                    let total_mass_kg = frames
+                        .iter()
+                        .find(|frame| frame.id == frame_id)
+                        .map(|frame| {
+                            frame.mass_kg
+                                + if body.kind == BodyKind::Star {
+                                    0.0
+                                } else {
+                                    body.mass_kg
+                                }
+                        })
+                        .ok_or(GenerationError::InvalidDerivedValue("orbit frame mass"))?;
+                    orbit.period_with_total_mass_s(total_mass_kg)
+                }
+                _ => return Err(GenerationError::InvalidDerivedValue("orbit parent")),
+            };
+            ensure_positive_finite("orbital period", period_s)?;
+        } else if body.parent.is_some() || body.parent_frame.is_some() {
+            return Err(GenerationError::InvalidDerivedValue(
+                "body parent without orbit",
+            ));
+        }
+    }
+    Ok(())
+}
