@@ -334,14 +334,20 @@ fn invalid_or_unbounded_configurations_are_rejected_without_sampling_loops() {
         Err(GenerationConfigError::PlanetOrbitsCannotMeetSpacing)
     );
 
-    let overflowed_planet_mass = with_overrides(GenerationOverrides {
+    let out_of_bounds_gas_giant_radius = with_overrides(GenerationOverrides {
         gas_giant_radius_m: Some(ValueRange::new(1.0e120, 1.0e120)),
         gas_giant_probability: Some(1.0),
         ..Default::default()
     });
     assert!(matches!(
-        generate_system(SystemId(10), 42, &overflowed_planet_mass),
-        Err(planetary_city_builder::universe::GenerationError::InvalidDerivedValue("planet mass"))
+        generate_system(SystemId(10), 42, &out_of_bounds_gas_giant_radius),
+        Err(
+            planetary_city_builder::universe::GenerationError::InvalidConfig(
+                GenerationConfigError::InvalidValueRange {
+                    name: "gas giant radius"
+                }
+            )
+        )
     ));
 }
 

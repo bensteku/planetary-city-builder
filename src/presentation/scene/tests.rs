@@ -3,7 +3,8 @@ use super::{
     navigation::update_navigation_camera,
     state::{PresentationState, SelectionIndicator, SystemCamera},
 };
-use crate::presentation::{DisplayScale, navigation::NavigationState};
+use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
+use crate::universe::SandboxClock;
 use bevy::prelude::*;
 
 #[test]
@@ -12,6 +13,8 @@ fn navigation_systems_run_in_a_headless_world() {
     app.add_plugins(MinimalPlugins)
         .add_plugins(bevy::input::InputPlugin)
         .init_resource::<NavigationState>()
+        .init_resource::<SandboxClock>()
+        .init_resource::<ActionQueue>()
         .init_resource::<DisplayScale>()
         .init_resource::<PresentationState>()
         .add_systems(

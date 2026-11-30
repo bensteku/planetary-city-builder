@@ -90,6 +90,24 @@ fn focused_camera_tracks_time_updates_and_missing_targets_return_safely() {
 
 #[test]
 fn focused_pan_uses_camera_displacement_not_absolute_position_as_correction() {
+    let pan_delta = Vec2::new(12.0, -6.0);
+    let viewport_height = 1_080.0;
+    let mut origin_navigation = NavigationState::default();
+    origin_navigation.start_focus(FocusTarget {
+        target_offset: Vec3::ZERO,
+        ..focus_target(0, 4.0)
+    });
+    origin_navigation.advance(1.0, Some(Vec3::ZERO));
+    let origin_target_before = origin_navigation.pose.target;
+    origin_navigation.pan(
+        pan_delta,
+        viewport_height,
+        Some(Vec3::ZERO),
+        100.0,
+        std::iter::empty(),
+    );
+    let expected_target_delta = origin_navigation.pose.target - origin_target_before;
+
     let anchor = Vec3::new(50.0, -40.0, 10.0);
     let mut navigation = NavigationState::default();
     navigation.start_focus(FocusTarget {
@@ -101,8 +119,8 @@ fn focused_pan_uses_camera_displacement_not_absolute_position_as_correction() {
     let camera_before = navigation.pose.transform().translation;
 
     navigation.pan(
-        Vec2::new(12.0, -6.0),
-        1_080.0,
+        pan_delta,
+        viewport_height,
         Some(anchor),
         100.0,
         std::iter::empty(),
@@ -112,7 +130,7 @@ fn focused_pan_uses_camera_displacement_not_absolute_position_as_correction() {
     let camera_delta = navigation.pose.transform().translation - camera_before;
     assert!(target_delta.is_finite());
     assert!(target_delta.length() > 0.0);
-    assert!(target_delta.length() < 0.01);
+    assert!(target_delta.abs_diff_eq(expected_target_delta, 1.0e-5));
     assert!(camera_delta.abs_diff_eq(target_delta, 1.0e-5));
 }
 
