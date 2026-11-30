@@ -1,0 +1,247 @@
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct ValueRange {
+    pub min: f64,
+    pub max: f64,
+}
+
+impl ValueRange {
+    pub const fn new(min: f64, max: f64) -> Self {
+        Self { min, max }
+    }
+
+    pub fn contains(self, value: f64) -> bool {
+        value >= self.min && value <= self.max
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CountRange {
+    pub min: u8,
+    pub max: u8,
+}
+
+impl CountRange {
+    pub const fn new(min: u8, max: u8) -> Self {
+        Self { min, max }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct GenerationProfileWeights {
+    pub solar_like: f64,
+    pub compact_rocky: f64,
+    pub giant_rich: f64,
+    pub multiple_star: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GasGiantAppearanceSettings {
+    /// Bias from mostly Solar-System-inspired colors (0) to broadly stylized palettes (1).
+    /// This also raises the default chance of a marbled cloud-flow style.
+    pub whimsy: f64,
+    /// Optional exact per-gas-giant chance for the marbled appearance style.
+    /// When omitted, the chance rises from 8% at whimsy 0 to 50% at whimsy 1.
+    pub marbled_style_probability: Option<f64>,
+    /// Optional system-wide sRGB overrides. `None` leaves the color generation-driven.
+    pub base_color_srgb: Option<[f32; 3]>,
+    pub band_color_srgb: Option<[f32; 3]>,
+    pub storm_color_srgb: Option<[f32; 3]>,
+}
+
+impl Default for GasGiantAppearanceSettings {
+    fn default() -> Self {
+        Self {
+            whimsy: 0.0,
+            marbled_style_probability: None,
+            base_color_srgb: None,
+            band_color_srgb: None,
+            storm_color_srgb: None,
+        }
+    }
+}
+
+impl Default for GenerationProfileWeights {
+    fn default() -> Self {
+        Self {
+            solar_like: 1.0,
+            compact_rocky: 0.0,
+            giant_rich: 0.0,
+            multiple_star: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GenerationOverrides {
+    pub star_count: Option<CountRange>,
+    pub planet_count: Option<CountRange>,
+    pub moon_count: Option<CountRange>,
+    pub star_mass_kg: Option<ValueRange>,
+    /// Multipliers on the mass-derived main-sequence radius and luminosity.
+    pub star_radius_multiplier: Option<ValueRange>,
+    pub star_luminosity_multiplier: Option<ValueRange>,
+    pub planet_orbit_radius_m: Option<ValueRange>,
+    pub planet_eccentricity: Option<ValueRange>,
+    pub planet_inclination_rad: Option<ValueRange>,
+    pub rocky_planet_radius_m: Option<ValueRange>,
+    pub rocky_planet_density_kg_m3: Option<ValueRange>,
+    pub gas_giant_radius_m: Option<ValueRange>,
+    pub gas_giant_density_kg_m3: Option<ValueRange>,
+    pub moon_radius_m: Option<ValueRange>,
+    pub moon_density_kg_m3: Option<ValueRange>,
+    pub moon_eccentricity: Option<ValueRange>,
+    pub binary_separation_m: Option<ValueRange>,
+    pub outer_companion_separation_m: Option<ValueRange>,
+    pub star_spin_period_s: Option<ValueRange>,
+    pub rocky_planet_spin_period_s: Option<ValueRange>,
+    pub gas_giant_spin_period_s: Option<ValueRange>,
+    pub moon_spin_period_s: Option<ValueRange>,
+    /// Allowed pole-tilt support. Sampling favors small tilts and rare outliers.
+    pub body_spin_tilt_rad: Option<ValueRange>,
+    pub gas_giant_probability: Option<f64>,
+    pub icy_moon_probability: Option<f64>,
+    /// Per-moon chance of generating a synchronous spin state.
+    pub moon_tidal_lock_probability: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GenerationConfig {
+    pub profile_weights: GenerationProfileWeights,
+    pub overrides: GenerationOverrides,
+    pub gas_giant_appearance: GasGiantAppearanceSettings,
+}
+
+impl Default for GenerationConfig {
+    fn default() -> Self {
+        Self {
+            profile_weights: GenerationProfileWeights::default(),
+            overrides: GenerationOverrides::default(),
+            gas_giant_appearance: GasGiantAppearanceSettings::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct ResolvedGenerationConfig {
+    /// Normalized profile weights used to blend the distributions below.
+    pub profile_weights: GenerationProfileWeights,
+    /// Deterministic render-generation controls, kept separate from physical RNG streams.
+    pub gas_giant_appearance: GasGiantAppearanceSettings,
+    pub star_count: CountRange,
+    pub planet_count: CountRange,
+    pub moon_count: CountRange,
+    pub star_mass_kg: ValueRange,
+    pub star_radius_multiplier: ValueRange,
+    pub star_luminosity_multiplier: ValueRange,
+    pub planet_orbit_radius_m: ValueRange,
+    pub planet_eccentricity: ValueRange,
+    pub planet_inclination_rad: ValueRange,
+    pub rocky_planet_radius_m: ValueRange,
+    pub rocky_planet_density_kg_m3: ValueRange,
+    pub gas_giant_radius_m: ValueRange,
+    pub gas_giant_density_kg_m3: ValueRange,
+    pub moon_radius_m: ValueRange,
+    pub moon_density_kg_m3: ValueRange,
+    pub moon_eccentricity: ValueRange,
+    pub binary_separation_m: ValueRange,
+    pub outer_companion_separation_m: ValueRange,
+    pub star_spin_period_s: ValueRange,
+    pub rocky_planet_spin_period_s: ValueRange,
+    pub gas_giant_spin_period_s: ValueRange,
+    /// Spin-period range used for generated moons that are not synchronous.
+    pub moon_spin_period_s: ValueRange,
+    pub body_spin_tilt_rad: ValueRange,
+    pub gas_giant_probability: f64,
+    pub icy_moon_probability: f64,
+    /// Per-moon chance of generating a synchronous spin state.
+    pub moon_tidal_lock_probability: f64,
+    pub star_count_probabilities: [f64; 3],
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum GenerationConfigError {
+    InvalidProfileWeights,
+    InvalidCountRange {
+        name: &'static str,
+        min: u8,
+        max: u8,
+    },
+    CountExceedsLimit {
+        name: &'static str,
+        value: u8,
+        limit: u8,
+    },
+    InvalidValueRange {
+        name: &'static str,
+    },
+    InvalidProbability {
+        name: &'static str,
+    },
+    InvalidAppearanceSetting {
+        name: &'static str,
+    },
+    InvalidEccentricityRange {
+        name: &'static str,
+    },
+    InvalidInclinationRange,
+    PlanetsRequiredForMoons,
+    StarsRequired,
+    PlanetOrbitsCannotMeetSpacing,
+}
+
+impl fmt::Display for GenerationConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidProfileWeights => write!(
+                formatter,
+                "generation profile weights must be finite, nonnegative, and have a positive sum"
+            ),
+            Self::InvalidCountRange { name, min, max } => {
+                write!(formatter, "{name} count range is invalid: {min}..={max}")
+            }
+            Self::CountExceedsLimit { name, value, limit } => {
+                write!(formatter, "{name} count {value} exceeds the limit {limit}")
+            }
+            Self::InvalidValueRange { name } => {
+                write!(
+                    formatter,
+                    "{name} range must be finite, positive, and ordered"
+                )
+            }
+            Self::InvalidProbability { name } => {
+                write!(formatter, "{name} probability must be finite and in [0, 1]")
+            }
+            Self::InvalidAppearanceSetting { name } => {
+                write!(formatter, "gas giant appearance setting {name} is invalid")
+            }
+            Self::InvalidEccentricityRange { name } => write!(
+                formatter,
+                "{name} eccentricity range must be finite, ordered, and within [0, 1)"
+            ),
+            Self::InvalidInclinationRange => write!(
+                formatter,
+                "planet inclination range must be finite, ordered, and within [0, pi] radians"
+            ),
+            Self::PlanetsRequiredForMoons => {
+                write!(
+                    formatter,
+                    "a positive minimum moon count requires at least one planet"
+                )
+            }
+            Self::StarsRequired => write!(formatter, "at least one star must be generated"),
+            Self::PlanetOrbitsCannotMeetSpacing => write!(
+                formatter,
+                "the orbit range is too narrow for the maximum planet count and spacing rule"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for GenerationConfigError {}

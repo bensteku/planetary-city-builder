@@ -1,6 +1,6 @@
 # Code structure refactor plan
 
-**Status:** Proposal for owner review
+**Status:** Phases 0 and 1 complete; phases 2–5 not started
 
 **Scope:** Reorganize the existing Rust source under `src/` into bounded, cohesive modules without changing game behavior or design.
 
@@ -87,6 +87,7 @@ src/
     summary.rs
     model/
       mod.rs
+      constants.rs
       identity.rs
       celestial.rs
       generated.rs
@@ -145,6 +146,7 @@ Scene state types shared by sibling modules should have the narrowest visibility
 
 | Module | Responsibility |
 |---|---|
+| `constants.rs` | Shared physical constants and bounded model/generation limits |
 | `identity.rs` | `SystemId`, `BodyPath`, `BodyId`, `OrbitalFrameId`, parsing/formatting, and serde representations |
 | `celestial.rs` | `BodyKind`, `OrbitElements`, `SpinState`, `BodyRecord`, and `OrbitalFrameRecord` |
 | `generated.rs` | `GeneratedSystem` and related immutable generated output records |
@@ -296,3 +298,42 @@ The refactor is ready for review when all of the following hold:
 - No new actions or bypass around existing action validation/application.
 - No performance claims or optimization work; the refactor is for ownership and maintainability, not measured speed gains.
 - No GUI, capture, or screenshot work unless later implementation needs visual verification.
+
+## Execution record
+
+### Phase 0 baseline — 2026-11-30
+
+- The working tree was clean before the refactor began.
+- Toolchain: Rust `1.100.0`, Cargo `1.100.0`; `rust-toolchain.toml` pins Rust `1.100.0`. `Cargo.toml` pins Bevy `0.20.1`, and `Cargo.lock` is present.
+- Public facade: `lib.rs` exports `presentation` and `universe`. `universe/mod.rs` re-exports the current model types, generation entry points, orbit evaluators, summary formatter, ECS installation, and sandbox clock. `presentation/mod.rs` re-exports `DisplayScale`, `ScaleMode`, and `SystemScenePlugin`; the HTTP control installer remains gated by `dev-control`.
+- Baseline `cargo fmt --check` passed and baseline `cargo check` passed.
+- Baseline `cargo test` ran 22 tests: 20 passed and 2 failed. The failures were `presentation::navigation::tests::focused_pan_uses_camera_displacement_not_absolute_position_as_correction` (the target-delta assertion) and `presentation::scene::tests::navigation_systems_run_in_a_headless_world` (the headless world lacks the required `SandboxClock` resource). Both failures reproduced unchanged after Phase 1.
+- Existing navigation tests cover camera pose/pan/zoom, focus transitions and interruption, focus return/retargeting, picking/tolerance, and missing-target behavior. No dedicated action-module unit tests were found; the current architecture routes ordinary input and remote commands through queued `GameAction` values and the scene action processor.
+- Captured the default canonical summary for system ID `1`, seed `42`, generator version `6`, using `cargo run --quiet --bin system_summary -- --seed 42 --system-id 1`. The output is preserved in [`refactor-baselines/system-summary-seed-42.txt`](refactor-baselines/system-summary-seed-42.txt) for comparison before generation code is moved.
+
+### Phase 1 model split — complete
+
+Replaced `universe/model.rs` with `universe/model/` modules for shared constants, identity, celestial records, generated output, and generation configuration. Generation configuration is separated into config types, resolution, profile tendencies, and validation. `universe/mod.rs` was left unchanged; the model facade re-exports the same types and constants so existing callers retain their paths. No serialized data fields, derive attributes, validation rules, numeric constants, or wire representations were intentionally changed; only internal helper visibility was widened where sibling modules need access.
+
+| New model source file | Lines after formatting |
+|---|---:|
+| `model/celestial.rs` | 166 |
+| `model/constants.rs` | 28 |
+| `model/generated.rs` | 15 |
+| `model/identity.rs` | 170 |
+| `model/generation/config.rs` | 247 |
+| `model/generation/resolve.rs` | 300 |
+| `model/generation/profiles.rs` | 155 |
+| `model/generation/validation.rs` | 113 |
+| Module facades (`model/mod.rs`, `model/generation/mod.rs`) | 23 combined |
+
+Verification after Phase 1:
+
+- `cargo fmt --check` passed.
+- `cargo check` passed.
+- `cargo check --features dev-control` passed.
+- `cargo clippy --all-targets --all-features` completed successfully with warnings. These include suggestions in untouched files and a `derivable_impls` suggestion for the moved `GenerationConfig` default implementation; no behavior/style cleanup was bundled into this structural change.
+- The default seed-42 system summary exactly matched the Phase 0 fixture.
+- `cargo test` again ran 22 tests: 20 passed and the same two baseline failures described above failed. No new test failure appeared.
+
+Phases 2–5 remain pending. The other oversized files listed in the baseline snapshot have not yet been reorganized.

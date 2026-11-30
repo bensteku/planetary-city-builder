@@ -1,0 +1,166 @@
+use super::constants::*;
+use super::identity::{BodyId, OrbitalFrameId};
+use bevy::prelude::Component;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BodyKind {
+    Star,
+    RockyPlanet,
+    GasGiant,
+    RockyMoon,
+    IcyMoon,
+}
+
+impl BodyKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Star => "star",
+            Self::RockyPlanet => "rocky-planet",
+            Self::GasGiant => "gas-giant",
+            Self::RockyMoon => "rocky-moon",
+            Self::IcyMoon => "icy-moon",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct OrbitElements {
+    pub semi_major_axis_m: f64,
+    pub eccentricity: f64,
+    /// Inclination from the shared system reference plane (XY), in radians.
+    pub inclination_rad: f64,
+    /// Ascending-node longitude measured in the shared system reference plane, in radians.
+    pub longitude_ascending_node_rad: f64,
+    pub argument_of_periapsis_rad: f64,
+    pub mean_anomaly_at_epoch_rad: f64,
+    /// Optional explicit override. `None` derives the rate from Kepler's third law.
+    #[serde(default)]
+    pub mean_motion_override_rad_s: Option<f64>,
+}
+
+impl OrbitElements {
+    pub fn is_valid(self) -> bool {
+        self.semi_major_axis_m.is_finite()
+            && self.semi_major_axis_m >= MIN_ORBIT_SEMI_MAJOR_AXIS_M
+            && self.semi_major_axis_m <= MAX_ORBIT_SEMI_MAJOR_AXIS_M
+            && self.eccentricity.is_finite()
+            && (0.0..1.0).contains(&self.eccentricity)
+            && self.inclination_rad.is_finite()
+            && self.longitude_ascending_node_rad.is_finite()
+            && self.argument_of_periapsis_rad.is_finite()
+            && self.mean_anomaly_at_epoch_rad.is_finite()
+            && self.mean_motion_override_rad_s.is_none_or(|rate| {
+                rate.is_finite()
+                    && (MIN_AUTHORED_ORBITAL_RATE_RAD_S..=MAX_AUTHORED_ORBITAL_RATE_RAD_S)
+                        .contains(&rate)
+            })
+    }
+
+    pub fn mean_motion_rad_s(self, parent_mass_kg: f64, orbiting_mass_kg: f64) -> f64 {
+        self.mean_motion_for_total_mass(parent_mass_kg + orbiting_mass_kg)
+    }
+
+    pub fn mean_motion_for_total_mass(self, total_mass_kg: f64) -> f64 {
+        self.mean_motion_override_rad_s.unwrap_or_else(|| {
+            (GRAVITATIONAL_CONSTANT * total_mass_kg / self.semi_major_axis_m.powi(3)).sqrt()
+        })
+    }
+
+    pub fn period_s(self, parent_mass_kg: f64, orbiting_mass_kg: f64) -> f64 {
+        self.period_with_total_mass_s(parent_mass_kg + orbiting_mass_kg)
+    }
+
+    pub fn period_with_total_mass_s(self, total_mass_kg: f64) -> f64 {
+        std::f64::consts::TAU / self.mean_motion_for_total_mass(total_mass_kg)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SpinState {
+    /// Unit spin-pole vector in the system reference frame.
+    pub pole_system: [f64; 3],
+    /// Signed spin rate around the body's local +Z axis.
+    pub angular_speed_rad_s: f64,
+    /// Prime-meridian phase at simulation time zero, in radians.
+    pub phase_at_epoch_rad: f64,
+}
+
+impl Default for SpinState {
+    fn default() -> Self {
+        Self {
+            pole_system: [0.0, 0.0, 1.0],
+            angular_speed_rad_s: 0.0,
+            phase_at_epoch_rad: 0.0,
+        }
+    }
+}
+
+impl SpinState {
+    pub fn is_valid(self) -> bool {
+        let [x, y, z] = self.pole_system;
+        let pole_length_squared = x * x + y * y + z * z;
+        pole_length_squared.is_finite()
+            && (pole_length_squared - 1.0).abs() <= 1.0e-9
+            && self.angular_speed_rad_s.is_finite()
+            && self.angular_speed_rad_s.abs() <= MAX_SPIN_RATE_RAD_S
+            && self.phase_at_epoch_rad.is_finite()
+    }
+
+    pub fn orientation_at_seconds(self, time_s: f64) -> Option<bevy::math::DQuat> {
+        if !self.is_valid() || !time_s.is_finite() {
+            return None;
+        }
+        let [x, y, z] = self.pole_system;
+        let pole = bevy::math::DVec3::new(x, y, z);
+        let alignment = bevy::math::DQuat::from_rotation_arc(bevy::math::DVec3::Z, pole);
+        let phase_delta = if self.angular_speed_rad_s == 0.0 {
+            0.0
+        } else {
+            let cycle_seconds = std::f64::consts::TAU / self.angular_speed_rad_s.abs();
+            (time_s.rem_euclid(cycle_seconds) * self.angular_speed_rad_s)
+                .rem_euclid(std::f64::consts::TAU)
+        };
+        let phase = (self.phase_at_epoch_rad + phase_delta).rem_euclid(std::f64::consts::TAU);
+        Some(alignment * bevy::math::DQuat::from_rotation_z(phase))
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct OrbitalFrameRecord {
+    pub id: OrbitalFrameId,
+    pub parent_frame: Option<OrbitalFrameId>,
+    pub mass_kg: f64,
+    /// Relative Keplerian orbit of this frame's two barycentric children, if paired.
+    pub relative_orbit: Option<OrbitElements>,
+    pub relative_orbit_is_override: bool,
+    /// Orbit of this frame's barycenter around its parent frame.
+    pub orbit: Option<OrbitElements>,
+    pub orbit_is_override: bool,
+}
+
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct BodyRecord {
+    pub id: BodyId,
+    pub parent: Option<BodyId>,
+    /// Structural barycenter parent; mutually exclusive with `parent`.
+    pub parent_frame: Option<OrbitalFrameId>,
+    pub kind: BodyKind,
+    pub mass_kg: f64,
+    pub radius_m: f64,
+    /// Present only for stars. Main-sequence defaults are correlated with mass.
+    pub luminosity_w: Option<f64>,
+    pub luminosity_is_override: bool,
+    pub radius_is_override: bool,
+    pub mass_is_override: bool,
+    pub spin: SpinState,
+    pub spin_is_override: bool,
+    pub orbit: Option<OrbitElements>,
+    pub orbit_is_override: bool,
+}
+
+impl BodyRecord {
+    pub fn surface_gravity_m_s2(&self) -> f64 {
+        GRAVITATIONAL_CONSTANT * self.mass_kg / self.radius_m.powi(2)
+    }
+}

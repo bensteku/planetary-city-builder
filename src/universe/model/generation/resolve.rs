@@ -1,0 +1,300 @@
+use super::super::constants::*;
+use super::config::*;
+use super::profiles::{GenerationProfile, ProfileTendencies, profile_tendencies};
+use super::validation::{
+    validate_count, validate_eccentricity_range, validate_gas_giant_appearance,
+    validate_inclination_range, validate_probability, validate_range_bounds, validate_value_range,
+};
+
+impl GenerationConfig {
+    pub fn validate(&self) -> Result<(), GenerationConfigError> {
+        self.resolve().map(|_| ())
+    }
+
+    pub fn resolve(&self) -> Result<ResolvedGenerationConfig, GenerationConfigError> {
+        let weights = [
+            self.profile_weights.solar_like,
+            self.profile_weights.compact_rocky,
+            self.profile_weights.giant_rich,
+            self.profile_weights.multiple_star,
+        ];
+        let total_weight: f64 = weights.iter().sum();
+        if weights
+            .iter()
+            .any(|weight| !weight.is_finite() || *weight < 0.0)
+            || !total_weight.is_finite()
+            || total_weight <= 0.0
+        {
+            return Err(GenerationConfigError::InvalidProfileWeights);
+        }
+        let weights = weights.map(|weight| weight / total_weight);
+        let normalized_profile_weights = GenerationProfileWeights {
+            solar_like: weights[0],
+            compact_rocky: weights[1],
+            giant_rich: weights[2],
+            multiple_star: weights[3],
+        };
+        validate_gas_giant_appearance(self.gas_giant_appearance)?;
+        let profiles = [
+            profile_tendencies(GenerationProfile::SolarLike),
+            profile_tendencies(GenerationProfile::CompactRocky),
+            profile_tendencies(GenerationProfile::GiantRich),
+            profile_tendencies(GenerationProfile::MultipleStar),
+        ];
+        let blend_range_log = |select: fn(&ProfileTendencies) -> ValueRange| {
+            let selected = profiles.map(|profile| select(&profile));
+            let min_log = weights
+                .iter()
+                .zip(selected.iter())
+                .map(|(weight, range)| weight * range.min.ln())
+                .sum::<f64>();
+            let max_log = weights
+                .iter()
+                .zip(selected.iter())
+                .map(|(weight, range)| weight * range.max.ln())
+                .sum::<f64>();
+            ValueRange::new(min_log.exp(), max_log.exp())
+        };
+        let blend_range_linear = |select: fn(&ProfileTendencies) -> ValueRange| {
+            let selected = profiles.map(|profile| select(&profile));
+            let min = weights
+                .iter()
+                .zip(selected.iter())
+                .map(|(weight, range)| weight * range.min)
+                .sum();
+            let max = weights
+                .iter()
+                .zip(selected.iter())
+                .map(|(weight, range)| weight * range.max)
+                .sum();
+            ValueRange::new(min, max)
+        };
+        let blend_count = |select: fn(&ProfileTendencies) -> CountRange| {
+            let selected = profiles.map(|profile| select(&profile));
+            let min = weights
+                .iter()
+                .zip(selected.iter())
+                .map(|(weight, range)| weight * f64::from(range.min))
+                .sum::<f64>()
+                .round() as u8;
+            let max = weights
+                .iter()
+                .zip(selected.iter())
+                .map(|(weight, range)| weight * f64::from(range.max))
+                .sum::<f64>()
+                .round() as u8;
+            CountRange::new(min.min(max), max.max(min))
+        };
+        let blend_probability = |select: fn(&ProfileTendencies) -> f64| {
+            weights
+                .iter()
+                .zip(profiles.iter())
+                .map(|(weight, profile)| weight * select(profile))
+                .sum::<f64>()
+        };
+        let star_count_probabilities = std::array::from_fn(|index| {
+            weights
+                .iter()
+                .zip(profiles.iter())
+                .map(|(weight, profile)| weight * profile.star_count_probabilities[index])
+                .sum()
+        });
+        let overrides = &self.overrides;
+        let resolved = ResolvedGenerationConfig {
+            profile_weights: normalized_profile_weights,
+            gas_giant_appearance: self.gas_giant_appearance,
+            star_count: overrides
+                .star_count
+                .unwrap_or_else(|| blend_count(|profile| profile.star_count)),
+            planet_count: overrides
+                .planet_count
+                .unwrap_or_else(|| blend_count(|profile| profile.planet_count)),
+            moon_count: overrides
+                .moon_count
+                .unwrap_or_else(|| blend_count(|profile| profile.moon_count)),
+            star_mass_kg: overrides
+                .star_mass_kg
+                .unwrap_or_else(|| blend_range_log(|profile| profile.star_mass_kg)),
+            star_radius_multiplier: overrides
+                .star_radius_multiplier
+                .unwrap_or(ValueRange::new(1.0, 1.0)),
+            star_luminosity_multiplier: overrides
+                .star_luminosity_multiplier
+                .unwrap_or(ValueRange::new(1.0, 1.0)),
+            planet_orbit_radius_m: overrides
+                .planet_orbit_radius_m
+                .unwrap_or_else(|| blend_range_log(|profile| profile.planet_orbit_radius_m)),
+            planet_eccentricity: overrides
+                .planet_eccentricity
+                .unwrap_or_else(|| blend_range_linear(|profile| profile.planet_eccentricity)),
+            planet_inclination_rad: overrides
+                .planet_inclination_rad
+                .unwrap_or_else(|| blend_range_linear(|profile| profile.planet_inclination_rad)),
+            rocky_planet_radius_m: overrides
+                .rocky_planet_radius_m
+                .unwrap_or_else(|| blend_range_log(|profile| profile.rocky_planet_radius_m)),
+            rocky_planet_density_kg_m3: overrides
+                .rocky_planet_density_kg_m3
+                .unwrap_or_else(|| blend_range_log(|profile| profile.rocky_planet_density_kg_m3)),
+            gas_giant_radius_m: overrides
+                .gas_giant_radius_m
+                .unwrap_or_else(|| blend_range_log(|profile| profile.gas_giant_radius_m)),
+            gas_giant_density_kg_m3: overrides
+                .gas_giant_density_kg_m3
+                .unwrap_or_else(|| blend_range_log(|profile| profile.gas_giant_density_kg_m3)),
+            moon_radius_m: overrides
+                .moon_radius_m
+                .unwrap_or_else(|| blend_range_log(|profile| profile.moon_radius_m)),
+            moon_density_kg_m3: overrides
+                .moon_density_kg_m3
+                .unwrap_or_else(|| blend_range_log(|profile| profile.moon_density_kg_m3)),
+            moon_eccentricity: overrides
+                .moon_eccentricity
+                .unwrap_or_else(|| blend_range_linear(|profile| profile.moon_eccentricity)),
+            binary_separation_m: overrides
+                .binary_separation_m
+                .unwrap_or_else(|| blend_range_log(|profile| profile.binary_separation_m)),
+            outer_companion_separation_m: overrides
+                .outer_companion_separation_m
+                .unwrap_or_else(|| blend_range_log(|profile| profile.outer_companion_separation_m)),
+            star_spin_period_s: overrides
+                .star_spin_period_s
+                .unwrap_or_else(|| blend_range_log(|profile| profile.star_spin_period_s)),
+            rocky_planet_spin_period_s: overrides
+                .rocky_planet_spin_period_s
+                .unwrap_or_else(|| blend_range_log(|profile| profile.rocky_planet_spin_period_s)),
+            gas_giant_spin_period_s: overrides
+                .gas_giant_spin_period_s
+                .unwrap_or_else(|| blend_range_log(|profile| profile.gas_giant_spin_period_s)),
+            moon_spin_period_s: overrides
+                .moon_spin_period_s
+                .unwrap_or_else(|| blend_range_log(|profile| profile.moon_spin_period_s)),
+            body_spin_tilt_rad: overrides
+                .body_spin_tilt_rad
+                .unwrap_or_else(|| blend_range_linear(|profile| profile.body_spin_tilt_rad)),
+            gas_giant_probability: overrides
+                .gas_giant_probability
+                .unwrap_or_else(|| blend_probability(|profile| profile.gas_giant_probability)),
+            icy_moon_probability: overrides
+                .icy_moon_probability
+                .unwrap_or_else(|| blend_probability(|profile| profile.icy_moon_probability)),
+            moon_tidal_lock_probability: overrides.moon_tidal_lock_probability.unwrap_or_else(
+                || blend_probability(|profile| profile.moon_tidal_lock_probability),
+            ),
+            star_count_probabilities,
+        };
+
+        validate_count("star", resolved.star_count, MAX_STARS)?;
+        if resolved.star_count.min == 0 {
+            return Err(GenerationConfigError::StarsRequired);
+        }
+        validate_count("planet", resolved.planet_count, MAX_PLANETS)?;
+        validate_count("moon", resolved.moon_count, MAX_MOONS_PER_SYSTEM)?;
+
+        if resolved.moon_count.min > 0 && resolved.planet_count.min == 0 {
+            return Err(GenerationConfigError::PlanetsRequiredForMoons);
+        }
+
+        validate_value_range("star mass", resolved.star_mass_kg)?;
+        validate_value_range("planet orbit", resolved.planet_orbit_radius_m)?;
+        validate_eccentricity_range("planet", resolved.planet_eccentricity)?;
+        validate_inclination_range(resolved.planet_inclination_rad)?;
+        validate_value_range("rocky planet radius", resolved.rocky_planet_radius_m)?;
+        validate_value_range("rocky planet density", resolved.rocky_planet_density_kg_m3)?;
+        validate_value_range("gas giant radius", resolved.gas_giant_radius_m)?;
+        validate_value_range("gas giant density", resolved.gas_giant_density_kg_m3)?;
+        validate_value_range("moon radius", resolved.moon_radius_m)?;
+        validate_value_range("moon density", resolved.moon_density_kg_m3)?;
+        validate_eccentricity_range("moon", resolved.moon_eccentricity)?;
+        validate_value_range("binary separation", resolved.binary_separation_m)?;
+        validate_value_range(
+            "outer companion separation",
+            resolved.outer_companion_separation_m,
+        )?;
+        validate_value_range("star spin period", resolved.star_spin_period_s)?;
+        validate_value_range(
+            "rocky planet spin period",
+            resolved.rocky_planet_spin_period_s,
+        )?;
+        validate_value_range("gas giant spin period", resolved.gas_giant_spin_period_s)?;
+        validate_value_range("moon spin period", resolved.moon_spin_period_s)?;
+        validate_inclination_range(resolved.body_spin_tilt_rad)?;
+        validate_probability("gas giant", resolved.gas_giant_probability)?;
+        validate_probability("icy moon", resolved.icy_moon_probability)?;
+        validate_probability("moon tidal lock", resolved.moon_tidal_lock_probability)?;
+
+        validate_range_bounds(
+            "star mass",
+            resolved.star_mass_kg,
+            f64::MIN_POSITIVE,
+            MAX_GENERATED_STAR_MASS_KG,
+        )?;
+        validate_value_range("star radius multiplier", resolved.star_radius_multiplier)?;
+        validate_value_range(
+            "star luminosity multiplier",
+            resolved.star_luminosity_multiplier,
+        )?;
+        validate_range_bounds(
+            "planet orbit",
+            resolved.planet_orbit_radius_m,
+            MIN_ORBIT_SEMI_MAJOR_AXIS_M,
+            MAX_ORBIT_SEMI_MAJOR_AXIS_M,
+        )?;
+        for (name, range) in [
+            ("rocky planet radius", resolved.rocky_planet_radius_m),
+            ("gas giant radius", resolved.gas_giant_radius_m),
+            ("moon radius", resolved.moon_radius_m),
+        ] {
+            validate_range_bounds(name, range, MIN_BODY_RADIUS_M, MAX_BODY_RADIUS_M)?;
+        }
+        for (name, range) in [
+            ("rocky planet density", resolved.rocky_planet_density_kg_m3),
+            ("gas giant density", resolved.gas_giant_density_kg_m3),
+            ("moon density", resolved.moon_density_kg_m3),
+        ] {
+            validate_range_bounds(name, range, f64::MIN_POSITIVE, MAX_GENERATED_DENSITY_KG_M3)?;
+        }
+        for (name, range) in [
+            ("binary separation", resolved.binary_separation_m),
+            (
+                "outer companion separation",
+                resolved.outer_companion_separation_m,
+            ),
+        ] {
+            validate_range_bounds(
+                name,
+                range,
+                MIN_ORBIT_SEMI_MAJOR_AXIS_M,
+                MAX_ORBIT_SEMI_MAJOR_AXIS_M,
+            )?;
+        }
+        let minimum_spin_period_s = std::f64::consts::TAU / MAX_SPIN_RATE_RAD_S;
+        for (name, range) in [
+            ("star spin period", resolved.star_spin_period_s),
+            (
+                "rocky planet spin period",
+                resolved.rocky_planet_spin_period_s,
+            ),
+            ("gas giant spin period", resolved.gas_giant_spin_period_s),
+            ("moon spin period", resolved.moon_spin_period_s),
+        ] {
+            validate_range_bounds(name, range, minimum_spin_period_s, f64::MAX)?;
+        }
+
+        if resolved.planet_count.max > 1 {
+            let log_step = (resolved.planet_orbit_radius_m.max.ln()
+                - resolved.planet_orbit_radius_m.min.ln())
+                / (f64::from(resolved.planet_count.max) + 1.0);
+            let smallest_jittered_gap = 0.8 * log_step;
+            let required_axis_ratio = MIN_PLANET_SPACING_RATIO
+                * (1.0 + resolved.planet_eccentricity.max)
+                / (1.0 - resolved.planet_eccentricity.max);
+            if !required_axis_ratio.is_finite() || smallest_jittered_gap < required_axis_ratio.ln()
+            {
+                return Err(GenerationConfigError::PlanetOrbitsCannotMeetSpacing);
+            }
+        }
+
+        Ok(resolved)
+    }
+}
