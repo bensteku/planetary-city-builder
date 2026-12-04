@@ -36,7 +36,9 @@ pub(in crate::presentation::scene) struct SolarMappedUniform {
     pub(in crate::presentation::scene) storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) storm_flow_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) storm_edge_offsets: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(in crate::presentation::scene) storm_material_seeds: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) storm_runtime_centers: [Vec4; MAX_GAS_GIANT_STORMS],
+    pub(in crate::presentation::scene) storm_runtime_winds: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) storm_runtime_phases: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(in crate::presentation::scene) band_palette: [Vec4; MAX_GAS_GIANT_BANDS],
     pub(in crate::presentation::scene) band_traits: [Vec4; MAX_GAS_GIANT_BANDS],
@@ -96,7 +98,12 @@ impl SolarMappedUniform {
         });
         let storm_runtime_phases = std::array::from_fn(|index| {
             if index < appearance.storm_count {
-                Vec4::new(0.0, 0.0, appearance.storm_edge_offsets[index].w, 0.0)
+                Vec4::new(
+                    appearance.storm_material_seeds[index].x,
+                    appearance.storm_material_seeds[index].y,
+                    appearance.storm_edge_offsets[index].w,
+                    0.0,
+                )
             } else {
                 Vec4::ZERO
             }
@@ -118,7 +125,9 @@ impl SolarMappedUniform {
             storm_profiles: appearance.storm_profiles,
             storm_flow_profiles: appearance.storm_flow_profiles,
             storm_edge_offsets: appearance.storm_edge_offsets,
+            storm_material_seeds: appearance.storm_material_seeds,
             storm_runtime_centers,
+            storm_runtime_winds: [Vec4::ZERO; MAX_GAS_GIANT_STORMS],
             storm_runtime_phases,
             band_palette,
             band_traits,

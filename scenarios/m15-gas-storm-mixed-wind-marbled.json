@@ -1,0 +1,71 @@
+{
+    "schema_version":  2,
+    "scenario_id":  "m15-gas-storm-mixed-wind-marbled-seed16",
+    "steps":  [
+                  {
+                      "action":  {
+                                     "type":  "pause_time"
+                                 }
+                  },
+                  {
+                      "action":  {
+                                     "type":  "set_simulation_time",
+                                     "elapsed_seconds":  45459.0
+                                 }
+                  },
+                  {
+                      "action":  {
+                                     "type":  "set_scale_mode",
+                                     "mode":  "presentation"
+                                 }
+                  },
+                  {
+                      "action":  {
+                                     "type":  "regenerate_system",
+                                     "seed":  16,
+                                     "config":  {
+                                                    "profile_weights":  {
+                                                                            "solar_like":  1.0,
+                                                                            "compact_rocky":  0.0,
+                                                                            "giant_rich":  0.0,
+                                                                            "multiple_star":  0.0
+                                                                        },
+                                                    "gas_giant_appearance":  {
+                                                                                 "whimsy":  0.0,
+                                                                                 "marbled_style_probability":  1.0
+                                                                             },
+                                                    "overrides":  {
+                                                                      "gas_giant_probability":  1,
+                                                                      "planet_count":  {
+                                                                                           "min":  4,
+                                                                                           "max":  4
+                                                                                       }
+                                                                  }
+                                                }
+                                 }
+                  },
+                  {
+                      "wait_frames_before":  60,
+                      "action":  {
+                                     "type":  "focus_body",
+                                     "body_id":  "system-1/planet-1"
+                                 }
+                  },
+                  {
+                      "wait_frames_before":  180,
+                      "action":  {
+                                     "type":  "zoom_camera",
+                                     "wheel_steps":  -5.0
+                                 }
+                  },
+                  {
+                      "action":  {
+                                     "type":  "orbit_camera",
+                                     "delta_physical_px":  [
+                                                               -161.32413,
+                                                               146.74103
+                                                           ]
+                                 }
+                  }
+              ]
+}

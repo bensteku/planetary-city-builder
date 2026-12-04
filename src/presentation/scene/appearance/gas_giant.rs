@@ -10,6 +10,55 @@ pub(in crate::presentation::scene) const MAX_GAS_GIANT_BANDS: usize = 10;
 
 use super::{gas_palette::*, seed::AppearanceRandom};
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct GasStormColorRole {
+    hue_range: f32,
+    saturation_min: f32,
+    saturation_max: f32,
+    value_min: f32,
+    value_max: f32,
+    band_blend_min: f32,
+    band_blend_max: f32,
+}
+
+fn gas_storm_color_role(
+    major_storm: bool,
+    whimsy: f32,
+    storm_color_is_overridden: bool,
+) -> GasStormColorRole {
+    if major_storm {
+        let (band_blend_min, band_blend_max) = if storm_color_is_overridden {
+            (0.02, 0.10)
+        } else {
+            (0.08, 0.18)
+        };
+        GasStormColorRole {
+            hue_range: 0.018 + whimsy * 0.05,
+            saturation_min: 0.94,
+            saturation_max: 1.20,
+            value_min: 1.10,
+            value_max: 1.28,
+            band_blend_min,
+            band_blend_max,
+        }
+    } else {
+        let (band_blend_min, band_blend_max) = if storm_color_is_overridden {
+            (0.10, 0.22)
+        } else {
+            (0.14, 0.30)
+        };
+        GasStormColorRole {
+            hue_range: 0.045 + whimsy * 0.12,
+            saturation_min: 0.70,
+            saturation_max: 0.92,
+            value_min: 0.82,
+            value_max: 0.98,
+            band_blend_min,
+            band_blend_max,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::presentation::scene::appearance) struct AppearancePalette {
     pub(in crate::presentation::scene::appearance) profile: &'static str,
@@ -262,31 +311,17 @@ pub(in crate::presentation::scene::appearance) fn generate_gas_giant_palette(
     let cloud_fine_turnover_multiplier = random.range_f32(0.90, 1.45);
     let storm_colors_srgb = std::array::from_fn(|storm_index| {
         let major_storm = has_major_storm && storm_index == 0;
-        let hue_range = if major_storm {
-            0.018 + whimsy * 0.05
-        } else {
-            0.045 + whimsy * 0.12
-        };
-        let hue_offset = random.range_f32(-hue_range, hue_range);
-        let saturation_scale = if major_storm {
-            random.range_f32(0.88, 1.12)
-        } else {
-            random.range_f32(0.84, 1.26)
-        };
-        let value_scale = if major_storm {
-            random.range_f32(0.90, 1.06)
-        } else {
-            random.range_f32(0.86, 1.13)
-        };
-        let storm_variant =
-            vary_gas_palette_color(storm, hue_offset, saturation_scale, value_scale);
-        let band_blend = if storm_color_is_overridden {
-            random.range_f32(0.04, 0.20)
-        } else if major_storm {
-            random.range_f32(0.14, 0.28)
-        } else {
-            random.range_f32(0.08, 0.28)
-        };
+        let role = gas_storm_color_role(major_storm, whimsy, storm_color_is_overridden);
+        let hue_offset = random.range_f32(-role.hue_range, role.hue_range);
+        let saturation_scale = random.range_f32(role.saturation_min, role.saturation_max);
+        let value_scale = random.range_f32(role.value_min, role.value_max);
+        let storm_variant = reinforce_cool_major_storm(
+            vary_gas_palette_color(storm, hue_offset, saturation_scale, value_scale),
+            base,
+            band,
+            major_storm,
+        );
+        let band_blend = random.range_f32(role.band_blend_min, role.band_blend_max);
         interpolate_color(storm_variant, band, band_blend)
     });
     let band_palette_srgb = std::array::from_fn(|band_index| {
@@ -352,4 +387,38 @@ pub(in crate::presentation::scene::appearance) fn generate_gas_giant_palette(
             irradiation_factor,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn major_storm_color_role_is_stronger_than_ordinary_role() {
+        let major = gas_storm_color_role(true, 0.0, true);
+        let ordinary = gas_storm_color_role(false, 0.0, true);
+        assert!(major.value_min > ordinary.value_max);
+        assert!(major.saturation_min > ordinary.saturation_max);
+        assert!(major.band_blend_max < ordinary.band_blend_max);
+    }
+
+    #[test]
+    fn major_and_ordinary_colors_keep_the_existing_palette_draw_count() {
+        let mut random = AppearanceRandom(42);
+        let settings = GasGiantAppearanceSettings {
+            storm_color_srgb: Some([0.125_49, 0.407_84, 0.419_61]),
+            ..Default::default()
+        };
+        let (_, traits) = generate_gas_giant_palette(&mut random, 0.5, settings, true);
+        let major_value = traits.storm_colors_srgb[0][0]
+            .max(traits.storm_colors_srgb[0][1])
+            .max(traits.storm_colors_srgb[0][2]);
+        let ordinary_values = &traits.storm_colors_srgb[1..traits.storm_count];
+        assert!(
+            ordinary_values
+                .iter()
+                .all(|color| { color[0].max(color[1]).max(color[2]) < major_value })
+        );
+        assert_eq!(random.0, 3_026_716_864_276_998_658);
+    }
 }

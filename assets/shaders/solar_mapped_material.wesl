@@ -27,7 +27,9 @@ struct SolarMappedLighting {
     storm_profiles: array<vec4<f32>, 8>,
     storm_flow_profiles: array<vec4<f32>, 8>,
     storm_edge_offsets: array<vec4<f32>, 8>,
+    storm_material_seeds: array<vec4<f32>, 8>,
     storm_runtime_centers: array<vec4<f32>, 8>,
+    storm_runtime_winds: array<vec4<f32>, 8>,
     storm_runtime_phases: array<vec4<f32>, 8>,
     band_palette: array<vec4<f32>, 10>,
     band_traits: array<vec4<f32>, 10>,
@@ -48,11 +50,34 @@ struct DisplacedSurfacePoint {
 
 struct GasStormSample {
     q: vec2<f32>,
+    center: vec3<f32>,
+    east: vec3<f32>,
+    north: vec3<f32>,
+    east_radius: f32,
+    north_radius: f32,
     radius: f32,
     edge_radius: f32,
     signed_distance: f32,
     coverage: f32,
     valid: bool,
+}
+
+struct GasBackgroundSample {
+    direction: vec3<f32>,
+    wake_strength: f32,
+}
+
+struct GasJetSelection {
+    lower_lane_index: u32,
+    upper_lane_index: u32,
+    lane_weight: f32,
+    cap_weight: f32,
+}
+
+struct GasSurfaceFootprints {
+    direction: f32,
+    longitude: f32,
+    latitude: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -245,17 +270,12 @@ fn rocky_surface_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(height, gradient);
 }
 
-fn advect_gas_direction(direction: vec3<f32>) -> vec4<f32> {
+fn select_gas_jet_lanes(direction: vec3<f32>) -> GasJetSelection {
     let gas = solar_mapped_lighting.gas;
-    let flow = solar_mapped_lighting.gas_flow;
     let body_direction = normalize(direction);
     let latitude = asin(clamp(body_direction.z, -1.0, 1.0));
-    let longitude = atan2(body_direction.y, body_direction.x);
-    // Jet values are generated per color lane. Interpolate across the lane
-    // boundaries so adjacent prograde/retrograde winds remain a continuous field.
-    // Each planet's stable surface seed gently offsets jet boundaries by
-    // longitude, so neighboring flow zones interleave instead of forming
-    // perfect, sharply separated latitude stripes.
+    // Keep the seeded longitude perturbation in the lane weights, so transition
+    // boundaries remain irregular without making their motion rate-dependent.
     let jet_boundary_noise = value_noise(
         body_direction * 4.2 + solar_mapped_lighting.noise_offset.xyz * 0.29
     );
@@ -264,23 +284,21 @@ fn advect_gas_direction(direction: vec3<f32>) -> vec4<f32> {
         0.0,
         9.0
     );
-    let lower_jet_index = u32(floor(jet_coordinate));
-    let upper_jet_index = min(lower_jet_index + 1u, 9u);
-    let jet_transition = smoothstep(0.30, 0.70, fract(jet_coordinate));
-    let generated_jet_rate = mix(
-        solar_mapped_lighting.jet_speed_profiles[lower_jet_index].x,
-        solar_mapped_lighting.jet_speed_profiles[upper_jet_index].x,
-        jet_transition
-    );
-    let polar_jet_activity = 1.0 - smoothstep(0.82, 0.985, abs(body_direction.z));
-    let jet_rate = mix(
-        1.0,
-        generated_jet_rate + flow.y * sin(latitude * gas.x + 1.5707963),
-        polar_jet_activity
-    );
-    // Positive rates move with the body-relative eastward direction; negative
-    // generated rates give a jet retrograde motion without reversing planet spin.
-    let advected_longitude = longitude - flow.x * jet_rate;
+    let lower_lane_index = u32(floor(jet_coordinate));
+    var selection: GasJetSelection;
+    selection.lower_lane_index = lower_lane_index;
+    selection.upper_lane_index = min(lower_lane_index + 1u, 9u);
+    selection.lane_weight = smoothstep(0.30, 0.70, fract(jet_coordinate));
+    selection.cap_weight = smoothstep(0.82, 0.985, abs(body_direction.z));
+    return selection;
+}
+
+fn advect_gas_direction(direction: vec3<f32>, bulk_phase: f32) -> vec3<f32> {
+    let gas = solar_mapped_lighting.gas;
+    let body_direction = normalize(direction);
+    let latitude = asin(clamp(body_direction.z, -1.0, 1.0));
+    let longitude = atan2(body_direction.y, body_direction.x);
+    let advected_longitude = longitude - bulk_phase;
     let latitude_cosine = cos(latitude);
     let advected_direction = vec3<f32>(
         latitude_cosine * cos(advected_longitude),
@@ -289,8 +307,7 @@ fn advect_gas_direction(direction: vec3<f32>) -> vec4<f32> {
     );
 
     // A low-frequency spherical stream function creates a smooth, tangent curl
-    // warp shared by the bands, storms, detail layers and cloud-top relief.
-    // This is a coordinate deformation only; it does not simulate fluid dynamics.
+    // for this independently advected ambient layer.
     let flow_potential = value_noise_with_gradient(
         advected_direction * 2.6 + solar_mapped_lighting.noise_offset.xyz * 0.37
     );
@@ -300,9 +317,32 @@ fn advect_gas_direction(direction: vec3<f32>) -> vec4<f32> {
     let tangent_flow = cross(advected_direction, tangent_gradient);
     let bounded_tangent_flow = tangent_flow / max(length(tangent_flow), 1.0);
     let warp_strength = mix(0.014, 0.030, clamp(gas.y, 0.0, 1.0));
-    return vec4<f32>(
-        normalize(advected_direction + bounded_tangent_flow * warp_strength),
-        jet_rate
+    return normalize(advected_direction + bounded_tangent_flow * warp_strength);
+}
+
+fn gas_surface_footprints(direction: vec3<f32>) -> GasSurfaceFootprints {
+    let body_direction = normalize(direction);
+    let latitude = asin(clamp(body_direction.z, -1.0, 1.0));
+    let horizontal_length = max(length(body_direction.xy), 0.001);
+    let longitude_direction = body_direction.xy / horizontal_length;
+    var footprints: GasSurfaceFootprints;
+    footprints.direction = max(length(dpdx(body_direction)), length(dpdy(body_direction)));
+    footprints.longitude = max(
+        length(dpdx(longitude_direction)),
+        length(dpdy(longitude_direction))
+    );
+    footprints.latitude = max(abs(dpdx(latitude)), abs(dpdy(latitude)));
+    return footprints;
+}
+
+fn gas_anisotropic_footprint(
+    footprints: GasSurfaceFootprints,
+    longitude_scale: f32,
+    latitude_scale: f32
+) -> f32 {
+    return sqrt(
+        (footprints.longitude * longitude_scale) * (footprints.longitude * longitude_scale)
+            + (footprints.latitude * latitude_scale) * (footprints.latitude * latitude_scale)
     );
 }
 
@@ -371,8 +411,10 @@ fn gas_cloud_height_and_gradient(direction: vec3<f32>) -> vec4<f32> {
 
 fn surface_height_and_gradient(direction: vec3<f32>, surface_kind: f32) -> vec4<f32> {
     if surface_kind > 1.5 && surface_kind < 2.5 {
-        let gas_advection = advect_gas_direction(direction);
-        return gas_cloud_height_and_gradient(gas_advection.xyz);
+        // Relief keeps one stable cap lookup; lane color candidates are
+        // fragment-only and would multiply this vertex work at close LOD.
+        let gas_advection = advect_gas_direction(direction, solar_mapped_lighting.gas_flow.x);
+        return gas_cloud_height_and_gradient(gas_advection);
     }
     if (surface_kind > 0.5 && surface_kind < 1.5) || surface_kind > 2.5 {
         return rocky_surface_height_and_gradient(direction);
@@ -485,6 +527,11 @@ fn gas_temporal_detail_visibility(coordinate_step_per_frame: f32) -> f32 {
 fn sample_gas_storm_geometry(direction: vec3<f32>, storm_index: u32) -> GasStormSample {
     var sample: GasStormSample;
     sample.q = vec2<f32>(0.0);
+    sample.center = vec3<f32>(0.0);
+    sample.east = vec3<f32>(0.0);
+    sample.north = vec3<f32>(0.0);
+    sample.east_radius = 0.0;
+    sample.north_radius = 0.0;
     sample.radius = 0.0;
     sample.edge_radius = 1.0;
     sample.signed_distance = 1.0;
@@ -509,7 +556,7 @@ fn sample_gas_storm_geometry(direction: vec3<f32>, storm_index: u32) -> GasStorm
     let north_radius = angular_radius / aspect_scale;
     let edge_width = mix(0.05, 0.18, clamp(shape.y, 0.0, 1.0));
     let edge_amplitude_bound = shape.z * (0.035 + 0.020 + 0.012);
-    let support_radius = 1.0 + edge_amplitude_bound + edge_width;
+    let support_radius = 2.8 + edge_amplitude_bound + edge_width;
     let support_angle = min(max(east_radius, north_radius) * support_radius, 1.5707963);
     if dot_center <= cos(support_angle) {
         return sample;
@@ -554,6 +601,11 @@ fn sample_gas_storm_geometry(direction: vec3<f32>, storm_index: u32) -> GasStorm
     let signed_distance = radius - edge_radius;
 
     sample.q = q;
+    sample.center = center;
+    sample.east = east;
+    sample.north = north;
+    sample.east_radius = east_radius;
+    sample.north_radius = north_radius;
     sample.radius = radius;
     sample.edge_radius = edge_radius;
     sample.signed_distance = signed_distance;
@@ -562,7 +614,249 @@ fn sample_gas_storm_geometry(direction: vec3<f32>, storm_index: u32) -> GasStorm
     return sample;
 }
 
-fn composite_gas_storms(ambient_color: vec3<f32>, body_direction: vec3<f32>) -> vec3<f32> {
+fn rotate_storm_chart(point: vec2<f32>, angle: f32) -> vec2<f32> {
+    let sine = sin(angle);
+    let cosine = cos(angle);
+    return vec2<f32>(
+        cosine * point.x - sine * point.y,
+        sine * point.x + cosine * point.y
+    );
+}
+
+fn storm_eddy_coordinate(
+    point: vec2<f32>,
+    center: vec2<f32>,
+    support_radius: f32,
+    static_angle: f32,
+    core_phase: f32,
+    phase_offset: f32
+) -> vec3<f32> {
+    let offset = point - center;
+    let radial_fraction = length(offset) / max(support_radius, 0.001);
+    let influence = 1.0 - smoothstep(0.55, 1.0, radial_fraction);
+    let angle = influence * (static_angle + 0.45 * sin(core_phase + phase_offset));
+    return vec3<f32>(center + rotate_storm_chart(offset, angle), influence);
+}
+
+fn sphere_from_storm_chart(sample: GasStormSample, chart_point: vec2<f32>) -> vec3<f32> {
+    let tangent = sample.east * (sample.east_radius * chart_point.x)
+        + sample.north * (sample.north_radius * chart_point.y);
+    let angle = length(tangent);
+    var sinc = 1.0;
+    if angle > 0.00001 {
+        sinc = sin(angle) / angle;
+    }
+    return normalize(cos(angle) * sample.center + sinc * tangent);
+}
+
+fn gas_storm_wake_strength(
+    sample: GasStormSample,
+    storm_index: u32,
+    wind: vec4<f32>
+) -> f32 {
+    let flow = solar_mapped_lighting.storm_flow_profiles[storm_index];
+    if flow.z <= 0.001 || abs(wind.z) <= 0.5 {
+        return 0.0;
+    }
+
+    let downstream = sample.q.x * wind.z;
+    let tail_progress = clamp((downstream - 0.82) / 2.0, 0.0, 1.0);
+    let along_mask = smoothstep(0.82, 1.02, downstream)
+        * (1.0 - smoothstep(2.45, 2.85, downstream));
+    let edge_scale = max(sample.edge_radius, 0.001);
+    let lobe_offset = edge_scale * mix(0.48, 0.12, tail_progress);
+    let lobe_width = edge_scale * mix(0.070, 0.120, tail_progress);
+    let positive_lobe = 1.0 - smoothstep(
+        lobe_width * 0.45,
+        lobe_width * 1.65,
+        abs(sample.q.y - lobe_offset)
+    );
+    let negative_lobe = 1.0 - smoothstep(
+        lobe_width * 0.45,
+        lobe_width * 1.65,
+        abs(sample.q.y + lobe_offset)
+    );
+    let outside = smoothstep(-0.02, 0.06, sample.signed_distance);
+    let wake_mask = along_mask * max(positive_lobe, negative_lobe) * outside;
+    if wake_mask <= 0.001 {
+        return 0.0;
+    }
+
+    let material_seed = solar_mapped_lighting.storm_material_seeds[storm_index];
+    let streak_noise = value_noise(vec3<f32>(
+        downstream * 9.0,
+        sample.q.y * 22.0,
+        material_seed.x + material_seed.z * 1.3
+    ));
+    let broken_streak = smoothstep(0.32, 0.62, streak_noise);
+    return clamp(flow.z * wind.y * wake_mask * broken_streak * 0.95, 0.0, 0.75);
+}
+
+fn sample_gas_background(direction: vec3<f32>) -> GasBackgroundSample {
+    let point = normalize(direction);
+    let count = min(u32(solar_mapped_lighting.noise_offset.w), 8u);
+    var displacement = vec3<f32>(0.0);
+    var active_support = 0.0;
+    var wake_strength = 0.0;
+    for (var storm_index = 0u; storm_index < count; storm_index = storm_index + 1u) {
+        let sample = sample_gas_storm_geometry(point, storm_index);
+        let wind = solar_mapped_lighting.storm_runtime_winds[storm_index];
+        if sample.valid && wind.y > 0.0001 {
+            let normalized_radius = sample.radius / max(sample.edge_radius, 0.001);
+            let outer_fade = 1.0 - smoothstep(1.45, 2.8, normalized_radius);
+            let inner_fade = smoothstep(0.70, 0.90, normalized_radius);
+            let support = outer_fade * inner_fade;
+            let warp_weight = wind.y * support;
+            if warp_weight > 0.0001 {
+                let transverse_scale = 1.0 - warp_weight / max(normalized_radius * normalized_radius, 1.0);
+                let background_q = vec2<f32>(sample.q.x, sample.q.y * transverse_scale);
+                let mapped = sphere_from_storm_chart(sample, background_q);
+                displacement = displacement + (mapped - point);
+                active_support = active_support + support;
+            }
+            let storm_wake = gas_storm_wake_strength(sample, storm_index, wind);
+            wake_strength = 1.0 - (1.0 - wake_strength) * (1.0 - storm_wake);
+        }
+    }
+
+    // Merge every storm's displacement from the same original point. Averaging
+    // overlaps and bounding the tangent offset keep the remap finite and stable.
+    displacement = displacement / max(1.0, active_support);
+    let displacement_length = length(displacement);
+    if displacement_length > 0.35 {
+        displacement = displacement * (0.35 / displacement_length);
+    }
+    var background: GasBackgroundSample;
+    background.direction = normalize(point + displacement);
+    background.wake_strength = wake_strength;
+    return background;
+}
+
+fn storm_interior_material(
+    sample: GasStormSample,
+    storm_index: u32,
+    ambient_color: vec3<f32>,
+    footprints: GasSurfaceFootprints
+) -> vec3<f32> {
+    let storm = solar_mapped_lighting.features[storm_index];
+    let flow = solar_mapped_lighting.storm_flow_profiles[storm_index];
+    let material_seed = solar_mapped_lighting.storm_material_seeds[storm_index];
+    let phases = solar_mapped_lighting.storm_runtime_phases[storm_index];
+    let primary = solar_mapped_lighting.storm_colors[storm_index].rgb;
+    let accent = solar_mapped_lighting.accent_color.rgb;
+    let major = solar_mapped_lighting.storm_colors[storm_index].a > 0.5;
+
+    // Both texture domains rotate independently while the original sample.q
+    // remains the sole input to storm coverage and its moving edge.
+    let core_q = rotate_storm_chart(sample.q, -phases.x);
+    let collar_q = rotate_storm_chart(sample.q, -phases.y);
+    let local_footprint = footprints.direction / max(storm.w, 0.001);
+    let core_filter = 1.0 - smoothstep(0.8, 1.8, local_footprint * 9.2);
+    let core_coordinates = vec3<f32>(core_q * 4.8, material_seed.z + material_seed.w * 5.0);
+    let core_noise = mix(0.5, value_noise(core_coordinates), core_filter);
+    let core_detail_coordinates = vec3<f32>(
+        core_q * 9.2 + vec2<f32>(material_seed.x, material_seed.y),
+        material_seed.z * 1.7 + material_seed.w * 8.0
+    );
+    let core_detail = mix(0.5, value_noise(core_detail_coordinates), core_filter);
+
+    // The independently seeded eddy centers live in the rotating core chart.
+    // Major storms get a second, differently sized and counter-rotating eddy.
+    let eddy_angle = material_seed.z;
+    let eddy_radius = 0.20 + 0.40 * material_seed.w;
+    let eddy_center = eddy_radius * vec2<f32>(cos(eddy_angle), sin(eddy_angle));
+    let eddy = storm_eddy_coordinate(
+        core_q,
+        eddy_center,
+        0.22,
+        eddy_angle * 0.7,
+        phases.x,
+        material_seed.w * 6.2831853
+    );
+    let eddy_noise = value_noise(vec3<f32>(
+        eddy.xy * 5.6,
+        material_seed.y + material_seed.w * 11.0
+    ));
+    var structured_core = mix(core_noise, eddy_noise, eddy.z * 0.62 * flow.y);
+    if major {
+        let second_center_radius = 0.58 - eddy_radius * 0.45;
+        let second_angle = eddy_angle + 2.35;
+        let second_center = second_center_radius
+            * vec2<f32>(cos(second_angle), sin(second_angle));
+        let second_eddy = storm_eddy_coordinate(
+            core_q,
+            second_center,
+            0.18,
+            -eddy_angle * 0.9,
+            phases.x,
+            material_seed.x + 1.7
+        );
+        let second_noise = value_noise(vec3<f32>(
+            second_eddy.xy * 6.4 + vec2<f32>(material_seed.x, material_seed.y),
+            material_seed.z + 3.1
+        ));
+        structured_core = mix(
+            structured_core,
+            second_noise,
+            second_eddy.z * 0.54 * flow.y
+        );
+    }
+
+    let curved_collar = rotate_storm_chart(collar_q, 0.8 * (sample.radius - 0.70));
+    let collar_coordinates = vec3<f32>(
+        curved_collar.x * 11.0,
+        curved_collar.y * 52.0,
+        material_seed.x + material_seed.z * 2.0
+    );
+    let collar_noise = value_noise(collar_coordinates);
+    let fine_coordinates = vec3<f32>(
+        curved_collar.x * 19.0,
+        curved_collar.y * 96.0,
+        material_seed.y + material_seed.w * 13.0
+    );
+    let fine_spatial_filter = 1.0 - smoothstep(0.8, 1.8, local_footprint * 96.0);
+    let fine_temporal_filter = gas_temporal_detail_visibility(
+        solar_mapped_lighting.gas_motion.x * abs(flow.x) * 1.15 * 96.0
+    );
+    var fine_cloud_noise = 0.5;
+    if fine_spatial_filter * fine_temporal_filter > 0.001 {
+        fine_cloud_noise = mix(
+            0.5,
+            gradient_noise(fine_coordinates),
+            fine_spatial_filter * fine_temporal_filter
+        );
+    }
+
+    // Keep the main storm hue dominant, with darker folds and bounded pale
+    // cloud patches. The high-frequency accents disappear under either filter.
+    let supporting_tone = mix(primary * 0.26, accent, 0.08);
+    let light_tone = mix(primary, accent, 0.30);
+    let core_variation = clamp(0.50 + (structured_core - 0.5) * 1.15
+        + (core_detail - 0.5) * 0.55, 0.08, 0.96);
+    let core_tone = mix(supporting_tone, primary, core_variation);
+    let collar_variation = clamp(collar_noise * 0.58 + fine_cloud_noise * 0.42, 0.0, 1.0);
+    let collar_tone = mix(primary, light_tone, collar_variation * 0.85);
+    let collar_weight = smoothstep(0.45, 0.69, sample.radius)
+        * (1.0 - smoothstep(0.93, 1.13, sample.radius));
+    var interior_color = mix(core_tone, collar_tone, collar_weight);
+    let primary_luminance = dot(primary, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let pale_primary = smoothstep(0.35, 0.80, primary_luminance);
+    let pale_clouds = mix(accent, vec3<f32>(1.0), mix(0.28, 0.10, pale_primary));
+    let pale_mask = smoothstep(0.70, 0.90, core_detail * 0.55 + fine_cloud_noise * 0.45);
+    let seeded_pale_strength = max(flow.w, select(0.12, 0.28, major));
+    let pale_strength = mix(seeded_pale_strength, min(seeded_pale_strength, 0.18), pale_primary);
+    interior_color = mix(interior_color, pale_clouds, pale_mask * pale_strength);
+
+    let interior_weight = 1.0 - smoothstep(-0.25, 0.05, sample.signed_distance);
+    let outer_tone = mix(supporting_tone, ambient_color, 0.90);
+    return mix(outer_tone, interior_color, interior_weight);
+}
+
+fn composite_gas_storms(
+    ambient_color: vec3<f32>,
+    body_direction: vec3<f32>,
+    footprints: GasSurfaceFootprints
+) -> vec3<f32> {
     var color = ambient_color;
     let count = min(u32(solar_mapped_lighting.noise_offset.w), 8u);
     for (var next = count; next > 0u; next = next - 1u) {
@@ -574,9 +868,15 @@ fn composite_gas_storms(ambient_color: vec3<f32>, body_direction: vec3<f32>) -> 
             let ordinary_opacity = clamp(0.86 * profile.w, 0.50, 0.98);
             let major_opacity = clamp(0.92 * profile.w, 0.65, 1.0);
             let opacity = select(ordinary_opacity, major_opacity, is_major);
+            let material = storm_interior_material(
+                sample,
+                storm_index,
+                ambient_color,
+                footprints
+            );
             color = mix(
                 color,
-                solar_mapped_lighting.storm_colors[storm_index].rgb,
+                material,
                 sample.coverage * opacity
             );
         }
@@ -615,7 +915,9 @@ fn independent_value_noise_vector(point: vec3<f32>) -> vec3<f32> {
 fn marbled_gas_surface_color(
     base_color: vec3<f32>,
     body_direction: vec3<f32>,
-    local_jet_rate: f32
+    fine_phase: f32,
+    signed_jet_rate: f32,
+    footprints: GasSurfaceFootprints
 ) -> vec3<f32> {
     let direction = normalize(body_direction);
     let offset = solar_mapped_lighting.noise_offset.xyz;
@@ -623,6 +925,7 @@ fn marbled_gas_surface_color(
     let turbulence = solar_mapped_lighting.gas.y;
     let close_detail = solar_mapped_lighting.lod.y;
     let ultra_close_detail = solar_mapped_lighting.lod.w;
+    let temporal_rate = abs(signed_jet_rate);
 
     // Nested independent fields bend the next scale in all three axes. This
     // produces irregular, folded cloud masses instead of latitude-like streaks,
@@ -664,8 +967,9 @@ fn marbled_gas_surface_color(
     var close_noise = 0.5;
     var ultra_noise = 0.5;
     if close_detail > 0.001 {
-        // Fine texture follows the same signed local jet used by broad advection.
-        let fine_angle = -solar_mapped_lighting.gas_flow.w * local_jet_rate;
+        // The fine lane phase is independently wrapped on the CPU, retaining
+        // arbitrary signed jet rates without multiplying a shared angle.
+        let fine_angle = -fine_phase;
         let fine_sin = sin(fine_angle);
         let fine_cos = cos(fine_angle);
         let fine_direction = normalize(vec3<f32>(
@@ -674,9 +978,11 @@ fn marbled_gas_surface_color(
             direction.z
         ));
         let close_coordinates = fine_direction * 31.0 + offset * 3.23;
-        let close_footprint = max(length(dpdx(close_coordinates)), length(dpdy(close_coordinates)));
+        let close_footprint = footprints.direction * 31.0;
         let close_filter = (1.0 - smoothstep(0.8, 1.8, close_footprint))
-            * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 31.0);
+            * gas_temporal_detail_visibility(
+                solar_mapped_lighting.gas_motion.y * 31.0 * temporal_rate
+            );
         if close_filter > 0.001 {
             close_noise = mix(0.5, gradient_noise(close_coordinates), close_filter);
         }
@@ -686,12 +992,11 @@ fn marbled_gas_surface_color(
 
         if ultra_close_detail > 0.001 {
             let ultra_coordinates = fine_direction * 118.0 + offset * 4.61;
-            let ultra_footprint = max(
-                length(dpdx(ultra_coordinates)),
-                length(dpdy(ultra_coordinates))
-            );
+            let ultra_footprint = footprints.direction * 118.0;
             let ultra_filter = (1.0 - smoothstep(0.8, 1.8, ultra_footprint))
-                * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 118.0);
+                * gas_temporal_detail_visibility(
+                    solar_mapped_lighting.gas_motion.y * 118.0 * temporal_rate
+                );
             if ultra_filter > 0.001 {
                 ultra_noise = mix(0.5, gradient_noise(ultra_coordinates), ultra_filter);
             }
@@ -701,6 +1006,427 @@ fn marbled_gas_surface_color(
     }
 
     return color;
+}
+
+fn banded_gas_surface_color(
+    base_color: vec3<f32>,
+    body_direction: vec3<f32>,
+    lane_profile: vec4<f32>,
+    footprints: GasSurfaceFootprints
+) -> vec3<f32> {
+    let offset = solar_mapped_lighting.noise_offset.xyz;
+    let accent = solar_mapped_lighting.accent_color.rgb;
+    var color = base_color;
+    let local_direction = advect_gas_direction(body_direction, lane_profile.y);
+    let temporal_rate = abs(lane_profile.x);
+    // Spin is local +Z. Longitude/latitude noise has low frequency along the
+    // east-west flow and high frequency across it, so cloud filaments follow rotation.
+    let turbulence = solar_mapped_lighting.gas.y;
+    let band_contrast = solar_mapped_lighting.surface.y;
+    let close_detail = solar_mapped_lighting.lod.y;
+    let ultra_close_detail = solar_mapped_lighting.lod.w;
+    var ultra_cloud_noise = 0.5;
+    // Cold, weakly irradiated giants should read as one broad cloud mass.
+    // Increase lane contrast continuously with the generated band strength;
+    // the cold end keeps only softly smeared zonal variation.
+    let band_visibility = smoothstep(0.12, 0.50, band_contrast);
+    let band_activity = 1.0 - smoothstep(0.82, 0.985, abs(local_direction.z));
+    let latitude = asin(clamp(local_direction.z, -1.0, 1.0));
+    let horizontal_length = max(length(local_direction.xy), 0.001);
+    let longitude_direction = local_direction.xy / horizontal_length;
+    let cloud_flow_coordinates = vec3<f32>(
+        longitude_direction.x * 1.5,
+        longitude_direction.y * 1.5,
+        latitude * 11.0
+    ) + offset;
+    let cloud_flow_footprint = gas_anisotropic_footprint(footprints, 1.5, 11.0);
+    let cloud_flow_filter = (1.0 - smoothstep(0.8, 1.8, cloud_flow_footprint))
+        * gas_temporal_detail_visibility(
+            solar_mapped_lighting.gas_motion.x * 1.5 * 1.5 * temporal_rate
+        );
+    var cloud_flow = vec4<f32>(0.5, 0.0, 0.0, 0.0);
+    if cloud_flow_filter > 0.001 {
+        let sampled_cloud_flow = value_noise_with_gradient(cloud_flow_coordinates);
+        cloud_flow = vec4<f32>(
+            mix(0.5, sampled_cloud_flow.x, cloud_flow_filter),
+            sampled_cloud_flow.yzw * cloud_flow_filter
+        );
+    }
+    let cloud_noise = cloud_flow.x;
+    let longitude_tangent = vec2<f32>(-longitude_direction.y, longitude_direction.x);
+    let cloud_longitude_gradient = dot(cloud_flow.yz, longitude_tangent) * 1.5;
+    let cloud_latitude_gradient = cloud_flow.w * 11.0;
+    let detail_coordinates = vec3<f32>(
+        longitude_direction.x * 5.0,
+        longitude_direction.y * 5.0,
+        latitude * 42.0
+    ) + offset * 1.73;
+    let detail_footprint = gas_anisotropic_footprint(footprints, 5.0, 42.0);
+    let detail_spatial_filter = 1.0 - smoothstep(0.8, 1.8, detail_footprint);
+    let detail_temporal_filter = gas_temporal_detail_visibility(
+        solar_mapped_lighting.gas_motion.x * 5.0 * 1.5 * temporal_rate
+    );
+    let detail_filter = detail_spatial_filter * detail_temporal_filter;
+    var detail_noise = 0.5;
+    if detail_filter > 0.001 {
+        detail_noise = mix(0.5, gradient_noise(detail_coordinates), detail_filter);
+    }
+    let filament_coordinates = vec3<f32>(
+        longitude_direction.x * 14.0,
+        longitude_direction.y * 14.0,
+        latitude * 108.0
+    ) + offset * 2.31;
+    let filament_footprint = gas_anisotropic_footprint(footprints, 14.0, 108.0);
+    let filament_spatial_filter = 1.0 - smoothstep(0.8, 1.8, filament_footprint);
+    let filament_temporal_filter = gas_temporal_detail_visibility(
+        solar_mapped_lighting.gas_motion.x * 14.0 * 1.5 * temporal_rate
+    );
+    let filament_filter = filament_spatial_filter * filament_temporal_filter;
+    var filament_noise = 0.5;
+    if filament_filter > 0.001 {
+        filament_noise = mix(0.5, gradient_noise(filament_coordinates), filament_filter);
+    }
+    let micro_coordinates = vec3<f32>(
+        longitude_direction.x * 32.0,
+        longitude_direction.y * 32.0,
+        latitude * 245.0
+    ) + offset * 2.79;
+    let micro_footprint = gas_anisotropic_footprint(footprints, 32.0, 245.0);
+    let micro_spatial_filter = 1.0 - smoothstep(0.8, 1.8, micro_footprint);
+    let micro_temporal_filter = gas_temporal_detail_visibility(
+        solar_mapped_lighting.gas_motion.x * 32.0 * 1.5 * temporal_rate
+    );
+    let micro_filter = micro_spatial_filter * micro_temporal_filter;
+    var micro_noise = 0.5;
+    if micro_filter > 0.001 {
+        micro_noise = mix(0.5, gradient_noise(micro_coordinates), micro_filter);
+    }
+    var close_cloud_noise = 0.5;
+    var close_filament_noise = 0.5;
+    if close_detail > 0.001 {
+        // The extra octaves are skipped at overview scale and fade in with
+        // projected size, while following the same generated zonal flow.
+        // Keep the large-scale band boundary untouched. Close texture layers
+        // follow a smooth, differential zonal drift; they add detail without
+        // warping the coherent streams into spikes.
+        let close_warp_strength = close_detail * (0.008 + turbulence * 0.010);
+        let fine_detail_angle = -lane_profile.z;
+        let fine_detail_sin = sin(fine_detail_angle);
+        let fine_detail_cos = cos(fine_detail_angle);
+        let warped_longitude = normalize(
+            longitude_direction
+                + longitude_tangent * cloud_latitude_gradient * close_warp_strength
+        );
+        let warped_latitude = latitude
+            - cloud_longitude_gradient * close_warp_strength * 0.20;
+        let filament_longitude = normalize(
+            vec2<f32>(
+                warped_longitude.x * fine_detail_cos - warped_longitude.y * fine_detail_sin,
+                warped_longitude.x * fine_detail_sin + warped_longitude.y * fine_detail_cos
+            )
+        );
+        let filament_latitude = warped_latitude;
+        // Give medium-scale cloud texture some independent drift at close
+        // zoom. Broad zones stay on the planet's bulk wind; fine filaments
+        // move relative to them, as cloud layers should.
+        let cloud_detail_longitude = normalize(mix(
+            warped_longitude,
+            filament_longitude,
+            close_detail * 0.62
+        ));
+
+        let cloud_coordinates = vec3<f32>(
+            cloud_detail_longitude.x * 34.0,
+            cloud_detail_longitude.y * 34.0,
+            warped_latitude * 240.0
+        ) + offset * 3.43;
+        let broad_cloud_coordinates = vec3<f32>(
+            warped_longitude.x * 17.0,
+            warped_longitude.y * 17.0,
+            warped_latitude * 118.0
+        ) + offset * 3.11;
+        let broad_cloud_footprint = gas_anisotropic_footprint(footprints, 17.0, 118.0);
+        let cloud_footprint = gas_anisotropic_footprint(footprints, 34.0, 240.0);
+        let broad_cloud_filter = 1.0 - smoothstep(0.8, 1.8, broad_cloud_footprint);
+        let broad_cloud_temporal_filter = gas_temporal_detail_visibility(
+            solar_mapped_lighting.gas_motion.x * 17.0 * 1.5 * temporal_rate
+        );
+        let cloud_filter = (1.0 - smoothstep(0.8, 1.8, cloud_footprint))
+            * gas_temporal_detail_visibility(
+                solar_mapped_lighting.gas_motion.y * close_detail * 0.62 * 34.0 * temporal_rate
+            );
+        var broad_cloud_detail = 0.5;
+        if broad_cloud_filter * broad_cloud_temporal_filter > 0.001 {
+            broad_cloud_detail = mix(
+                0.5,
+                gradient_noise(broad_cloud_coordinates),
+                broad_cloud_filter * broad_cloud_temporal_filter
+            );
+        }
+        var cloud_detail = 0.5;
+        if cloud_filter > 0.001 {
+            cloud_detail = mix(
+                0.5,
+                gradient_noise(cloud_coordinates),
+                cloud_filter
+            );
+        }
+        // Filter each octave by its own pixel footprint. Using the finest
+        // octave's footprint for both erased useful mid-scale motion as soon
+        // as only the micro-filaments became subpixel.
+        close_cloud_noise = mix(broad_cloud_detail, cloud_detail, 0.68);
+
+        let filament_coordinates = vec3<f32>(
+            filament_longitude.x * 84.0,
+            filament_longitude.y * 84.0,
+            filament_latitude * 550.0
+        ) + offset * 4.11;
+        let micro_filament_coordinates = vec3<f32>(
+            filament_longitude.x * 128.0,
+            filament_longitude.y * 128.0,
+            filament_latitude * 820.0
+        ) + offset * 4.73;
+        let filament_footprint = gas_anisotropic_footprint(footprints, 84.0, 550.0);
+        let micro_filament_footprint = gas_anisotropic_footprint(footprints, 128.0, 820.0);
+        let filament_filter = (1.0 - smoothstep(0.8, 1.8, filament_footprint))
+            * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 84.0 * temporal_rate);
+        let micro_filament_filter = (1.0 - smoothstep(0.8, 1.8, micro_filament_footprint))
+            * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 128.0 * temporal_rate);
+        var filament_detail = 0.5;
+        if filament_filter > 0.001 {
+            filament_detail = mix(
+                0.5,
+                gradient_noise(filament_coordinates),
+                filament_filter
+            );
+        }
+        var micro_filament_detail = 0.5;
+        if micro_filament_filter > 0.001 {
+            micro_filament_detail = mix(
+                0.5,
+                gradient_noise(micro_filament_coordinates),
+                micro_filament_filter
+            );
+        }
+        filament_detail = mix(filament_detail, micro_filament_detail, 0.36);
+        close_filament_noise = filament_detail;
+
+        if ultra_close_detail > 0.001 {
+            // One additional, smoothly filtered octave appears only when the
+            // planet is large enough on screen to resolve it. It changes
+            // cloud texture, never the bands' silhouette or storm outline.
+            let ultra_coordinates = vec3<f32>(
+                filament_longitude.x * 220.0,
+                filament_longitude.y * 220.0,
+                filament_latitude * 1420.0
+            ) + offset * 5.29;
+            let ultra_footprint = gas_anisotropic_footprint(footprints, 220.0, 1420.0);
+            let ultra_filter = (1.0 - smoothstep(0.8, 1.8, ultra_footprint))
+                * gas_temporal_detail_visibility(
+                    solar_mapped_lighting.gas_motion.y * 220.0 * temporal_rate
+                );
+            if ultra_filter > 0.001 {
+                ultra_cloud_noise = mix(
+                    0.5,
+                    gradient_noise(ultra_coordinates),
+                    ultra_filter * ultra_close_detail
+                );
+            }
+        }
+    }
+
+    let base_band_phase = latitude * solar_mapped_lighting.gas.x + 1.5707963;
+    // The broad potential and its gradient form a cheap curl-like jet field.
+    // It meanders whole belts gently while keeping their average direction zonal.
+    let jet_meander = (cloud_noise - 0.5) * 0.30
+        + cloud_latitude_gradient * 0.035
+        - cloud_longitude_gradient * 0.085;
+    let jet_phase = base_band_phase + jet_meander * turbulence;
+    let broad_band_wave = sin(jet_phase);
+    let boundary_activity = 1.0 - smoothstep(0.08, 0.62, abs(broad_band_wave));
+    let band_phase_before_interface = jet_phase;
+    let lane_position = band_phase_before_interface / 3.1415926;
+    let lane_index = clamp(i32(floor(lane_position)) + 4, 0, 9);
+    let lane_fraction = fract(lane_position);
+    var lane_palette = solar_mapped_lighting.band_palette[u32(lane_index)].rgb;
+    var lane_traits = solar_mapped_lighting.band_traits[u32(lane_index)];
+    if lane_fraction < 0.12 {
+        let previous_index = u32(max(lane_index - 1, 0));
+        let boundary_blend = 0.5 + 0.5 * smoothstep(0.0, 0.12, lane_fraction);
+        lane_palette = mix(
+            solar_mapped_lighting.band_palette[previous_index].rgb,
+            lane_palette,
+            boundary_blend
+        );
+        lane_traits = mix(
+            solar_mapped_lighting.band_traits[previous_index],
+            lane_traits,
+            boundary_blend
+        );
+    } else if lane_fraction > 0.88 {
+        let next_index = u32(min(lane_index + 1, 9));
+        let boundary_blend = 0.5 * smoothstep(0.88, 1.0, lane_fraction);
+        lane_palette = mix(
+            lane_palette,
+            solar_mapped_lighting.band_palette[next_index].rgb,
+            boundary_blend
+        );
+        lane_traits = mix(
+            lane_traits,
+            solar_mapped_lighting.band_traits[next_index],
+            boundary_blend
+        );
+    }
+    // Mid and fine scales distort only the interfaces, leaving band interiors
+    // coherent. Their anisotropic coordinates stretch the turbulence east-west.
+    // Keep belt edges broadly zonal. Only rounded, mid-scale flow meanders
+    // them; the high-frequency octaves belong in cloud albedo, not in the
+    // boundary geometry where they create pinched, spiky silhouettes.
+    let interface_noise = (detail_noise - 0.5) * 0.30
+        + (filament_noise - 0.5) * 0.18;
+    let interface_warp = interface_noise * boundary_activity * turbulence * lane_traits.y;
+    let band_phase = band_phase_before_interface + interface_warp;
+    let band_wave = sin(band_phase);
+    let boundary_width = mix(1.05, 0.32, band_visibility);
+    let band_mask = smoothstep(
+        -boundary_width,
+        boundary_width,
+        band_wave + interface_warp * 0.16 + lane_traits.x
+    );
+    let lane_palette_influence = mix(0.10, 0.72, band_visibility);
+    let lane_base_color = mix(color, lane_palette, lane_palette_influence) * lane_traits.w;
+    let belt_color = lane_base_color
+        * (1.0 - band_contrast * 0.92 * band_visibility);
+    let cloud_accent_influence = mix(0.04, 0.62, band_visibility)
+        + (cloud_noise - 0.5) * 0.10 * band_visibility;
+    let cloud_color = mix(
+        lane_base_color,
+        accent,
+        cloud_accent_influence
+    );
+    let cloud_cells = clamp(
+        filament_noise * 0.42 + detail_noise * 0.16 + cloud_noise * 0.08
+            + micro_noise * 0.08
+            + close_cloud_noise * 0.06 * close_detail,
+        0.0,
+        1.0
+    );
+    let broken_belts = mix(belt_color, cloud_color, band_mask);
+    let mottling = 1.0
+        + ((cloud_noise - 0.5) * 0.20
+            + (detail_noise - 0.5) * 0.32
+            + (filament_noise - 0.5) * 0.30
+            + (micro_noise - 0.5) * 0.14
+            + (close_cloud_noise - 0.5) * 0.08 * close_detail) * turbulence;
+    let edge_activity = 1.0 - smoothstep(0.10, 0.62, abs(band_wave));
+    let eddy_mix = clamp(
+        0.5 + (detail_noise - 0.5) * 1.0 + (filament_noise - 0.5) * 0.85
+            + (cloud_noise - 0.5) * 0.25,
+        0.0,
+        1.0
+    );
+    let turbulent_edges = mix(belt_color, cloud_color, eddy_mix);
+    let turbulent_belts = mix(
+        broken_belts * mottling,
+        mix(turbulent_edges, accent, cloud_cells * 0.24),
+        max(edge_activity * turbulence * 0.48, cloud_cells * turbulence * 0.38)
+    );
+    let polar_clouds = mix(color, accent, 0.16);
+    color = mix(polar_clouds, turbulent_belts, band_activity);
+    if close_detail > 0.001 {
+        // Let the evolving fine filaments retain enough albedo contrast to
+        // read at probe distance, without raising the broad belt contrast.
+        let cloud_grain = (close_cloud_noise - 0.5) * 0.46
+            + (close_filament_noise - 0.5) * 0.72
+            + (ultra_cloud_noise - 0.5) * 0.88 * ultra_close_detail;
+        let upper_deck_breakup = clamp(close_cloud_noise * 0.68
+            + ultra_cloud_noise * 0.22 * ultra_close_detail, 0.0, 1.0);
+        color = color * (1.0 + cloud_grain * turbulence * close_detail);
+        color = mix(color, accent, upper_deck_breakup * close_detail * turbulence * 0.09);
+    }
+
+    return color;
+}
+
+fn evaluate_gas_candidate(
+    base_color: vec3<f32>,
+    body_direction: vec3<f32>,
+    lane_profile: vec4<f32>,
+    footprints: GasSurfaceFootprints
+) -> vec3<f32> {
+    let ambient_direction = advect_gas_direction(body_direction, lane_profile.y);
+    if solar_mapped_lighting.gas_style.x > 0.5 {
+        return marbled_gas_surface_color(
+            base_color,
+            ambient_direction,
+            lane_profile.z,
+            lane_profile.x,
+            footprints
+        );
+    }
+    return banded_gas_surface_color(
+        base_color,
+        ambient_direction,
+        lane_profile,
+        footprints
+    );
+}
+
+fn evaluate_gas_ambient_color(
+    base_color: vec3<f32>,
+    body_direction: vec3<f32>,
+    footprints: GasSurfaceFootprints
+) -> vec3<f32> {
+    let selection = select_gas_jet_lanes(body_direction);
+    let cap_profile = vec4<f32>(
+        1.0,
+        solar_mapped_lighting.gas_flow.x,
+        solar_mapped_lighting.gas_flow.w,
+        0.0
+    );
+    if selection.cap_weight >= 1.0 {
+        return evaluate_gas_candidate(base_color, body_direction, cap_profile, footprints);
+    }
+
+    let lower_profile = solar_mapped_lighting.jet_speed_profiles[selection.lower_lane_index];
+    var lane_color: vec3<f32>;
+    if selection.lane_weight <= 0.0 {
+        lane_color = evaluate_gas_candidate(
+            base_color,
+            body_direction,
+            lower_profile,
+            footprints
+        );
+    } else if selection.lane_weight >= 1.0 {
+        let upper_profile = solar_mapped_lighting.jet_speed_profiles[selection.upper_lane_index];
+        lane_color = evaluate_gas_candidate(
+            base_color,
+            body_direction,
+            upper_profile,
+            footprints
+        );
+    } else {
+        let upper_profile = solar_mapped_lighting.jet_speed_profiles[selection.upper_lane_index];
+        let lower_color = evaluate_gas_candidate(
+            base_color,
+            body_direction,
+            lower_profile,
+            footprints
+        );
+        let upper_color = evaluate_gas_candidate(
+            base_color,
+            body_direction,
+            upper_profile,
+            footprints
+        );
+        lane_color = mix(lower_color, upper_color, selection.lane_weight);
+    }
+
+    if selection.cap_weight <= 0.0 {
+        return lane_color;
+    }
+    let cap_color = evaluate_gas_candidate(base_color, body_direction, cap_profile, footprints);
+    return mix(lane_color, cap_color, selection.cap_weight);
 }
 
 fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f32>) -> vec4<f32> {
@@ -718,383 +1444,30 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
     let accent = solar_mapped_lighting.accent_color.rgb;
     var color = base_color.rgb;
 
-    if surface_kind > 1.5 && surface_kind < 2.5
-        && solar_mapped_lighting.gas_style.x > 0.5 {
-        let gas_advection = advect_gas_direction(local_direction);
-        color = marbled_gas_surface_color(
+    if surface_kind > 1.5 && surface_kind < 2.5 {
+        let storm_footprints = gas_surface_footprints(storm_direction);
+        let background = sample_gas_background(storm_direction);
+        let ambient_direction = background.direction;
+        let ambient_footprints = gas_surface_footprints(ambient_direction);
+        let ambient_color = evaluate_gas_ambient_color(
             color,
-            gas_advection.xyz,
-            gas_advection.w
+            ambient_direction,
+            ambient_footprints
         );
-        color = composite_gas_storms(color, storm_direction);
+        let pale_cloud = mix(solar_mapped_lighting.accent_color.rgb, vec3<f32>(1.0), 0.18);
+        let wake_tone = mix(ambient_color, pale_cloud, 0.74);
+        let wake_color = mix(ambient_color, wake_tone, background.wake_strength);
+        let composited_color = composite_gas_storms(
+            wake_color,
+            storm_direction,
+            storm_footprints
+        );
         return vec4<f32>(
-            color * solar_mapped_lighting.illumination.x,
+            composited_color * solar_mapped_lighting.illumination.x,
             base_color.a
         );
     }
-
-    if surface_kind > 1.5 && surface_kind < 2.5 {
-        let gas_advection = advect_gas_direction(local_direction);
-        local_direction = gas_advection.xyz;
-        let local_jet_rate = gas_advection.w;
-        // Spin is local +Z. Longitude/latitude noise has low frequency along the
-        // east-west flow and high frequency across it, so cloud filaments follow rotation.
-        let turbulence = solar_mapped_lighting.gas.y;
-        let band_contrast = solar_mapped_lighting.surface.y;
-        let close_detail = solar_mapped_lighting.lod.y;
-        let ultra_close_detail = solar_mapped_lighting.lod.w;
-        var ultra_cloud_noise = 0.5;
-        // Cold, weakly irradiated giants should read as one broad cloud mass.
-        // Increase lane contrast continuously with the generated band strength;
-        // the cold end keeps only softly smeared zonal variation.
-        let band_visibility = smoothstep(0.12, 0.50, band_contrast);
-        let band_activity = 1.0 - smoothstep(0.82, 0.985, abs(local_direction.z));
-        let latitude = asin(clamp(local_direction.z, -1.0, 1.0));
-        let horizontal_length = max(length(local_direction.xy), 0.001);
-        let longitude_direction = local_direction.xy / horizontal_length;
-        let cloud_flow_coordinates = vec3<f32>(
-            longitude_direction.x * 1.5,
-            longitude_direction.y * 1.5,
-            latitude * 11.0
-        ) + offset;
-        let cloud_flow_footprint = max(
-            length(dpdx(cloud_flow_coordinates)),
-            length(dpdy(cloud_flow_coordinates))
-        );
-        let cloud_flow_filter = (1.0 - smoothstep(0.8, 1.8, cloud_flow_footprint))
-            * gas_temporal_detail_visibility(
-                solar_mapped_lighting.gas_motion.x * 1.5 * 1.5
-            );
-        var cloud_flow = vec4<f32>(0.5, 0.0, 0.0, 0.0);
-        if cloud_flow_filter > 0.001 {
-            let sampled_cloud_flow = value_noise_with_gradient(cloud_flow_coordinates);
-            cloud_flow = vec4<f32>(
-                mix(0.5, sampled_cloud_flow.x, cloud_flow_filter),
-                sampled_cloud_flow.yzw * cloud_flow_filter
-            );
-        }
-        let cloud_noise = cloud_flow.x;
-        let longitude_tangent = vec2<f32>(-longitude_direction.y, longitude_direction.x);
-        let cloud_longitude_gradient = dot(cloud_flow.yz, longitude_tangent) * 1.5;
-        let cloud_latitude_gradient = cloud_flow.w * 11.0;
-        let detail_coordinates = vec3<f32>(
-            longitude_direction.x * 5.0,
-            longitude_direction.y * 5.0,
-            latitude * 42.0
-        ) + offset * 1.73;
-        let detail_footprint = max(
-            length(dpdx(detail_coordinates)),
-            length(dpdy(detail_coordinates))
-        );
-        let detail_spatial_filter = 1.0 - smoothstep(0.8, 1.8, detail_footprint);
-        let detail_temporal_filter = gas_temporal_detail_visibility(
-            solar_mapped_lighting.gas_motion.x * 5.0 * 1.5
-        );
-        let detail_filter = detail_spatial_filter * detail_temporal_filter;
-        var detail_noise = 0.5;
-        if detail_filter > 0.001 {
-            detail_noise = mix(0.5, gradient_noise(detail_coordinates), detail_filter);
-        }
-        let filament_coordinates = vec3<f32>(
-            longitude_direction.x * 14.0,
-            longitude_direction.y * 14.0,
-            latitude * 108.0
-        ) + offset * 2.31;
-        let filament_footprint = max(
-            length(dpdx(filament_coordinates)),
-            length(dpdy(filament_coordinates))
-        );
-        let filament_spatial_filter = 1.0 - smoothstep(0.8, 1.8, filament_footprint);
-        let filament_temporal_filter = gas_temporal_detail_visibility(
-            solar_mapped_lighting.gas_motion.x * 14.0 * 1.5
-        );
-        let filament_filter = filament_spatial_filter * filament_temporal_filter;
-        var filament_noise = 0.5;
-        if filament_filter > 0.001 {
-            filament_noise = mix(0.5, gradient_noise(filament_coordinates), filament_filter);
-        }
-        let micro_coordinates = vec3<f32>(
-            longitude_direction.x * 32.0,
-            longitude_direction.y * 32.0,
-            latitude * 245.0
-        ) + offset * 2.79;
-        let micro_footprint = max(
-            length(dpdx(micro_coordinates)),
-            length(dpdy(micro_coordinates))
-        );
-        let micro_spatial_filter = 1.0 - smoothstep(0.8, 1.8, micro_footprint);
-        let micro_temporal_filter = gas_temporal_detail_visibility(
-            solar_mapped_lighting.gas_motion.x * 32.0 * 1.5
-        );
-        let micro_filter = micro_spatial_filter * micro_temporal_filter;
-        var micro_noise = 0.5;
-        if micro_filter > 0.001 {
-            micro_noise = mix(0.5, gradient_noise(micro_coordinates), micro_filter);
-        }
-        var close_cloud_noise = 0.5;
-        var close_filament_noise = 0.5;
-        if close_detail > 0.001 {
-            // The extra octaves are skipped at overview scale and fade in with
-            // projected size, while following the same generated zonal flow.
-            // Keep the large-scale band boundary untouched. Close texture layers
-            // follow a smooth, differential zonal drift; they add detail without
-            // warping the coherent streams into spikes.
-            let close_warp_strength = close_detail * (0.008 + turbulence * 0.010);
-            let fine_phase = solar_mapped_lighting.gas_flow.w;
-            // gas_flow.w is the continuous, wrapped relative fine-flow phase;
-            // unlike subtracting two independently wrapped phases, it cannot snap.
-            // Fine clouds move relative to their local zonal jet. Multiplying
-            // by the signed rate preserves retrograde motion at close zoom.
-            let fine_detail_angle = -fine_phase * local_jet_rate;
-            let fine_detail_sin = sin(fine_detail_angle);
-            let fine_detail_cos = cos(fine_detail_angle);
-            let warped_longitude = normalize(
-                longitude_direction
-                    + longitude_tangent * cloud_latitude_gradient * close_warp_strength
-            );
-            let warped_latitude = latitude
-                - cloud_longitude_gradient * close_warp_strength * 0.20;
-            let filament_longitude = normalize(
-                vec2<f32>(
-                    warped_longitude.x * fine_detail_cos - warped_longitude.y * fine_detail_sin,
-                    warped_longitude.x * fine_detail_sin + warped_longitude.y * fine_detail_cos
-                )
-            );
-            let filament_latitude = warped_latitude;
-            // Give medium-scale cloud texture some independent drift at close
-            // zoom. Broad zones stay on the planet's bulk wind; fine filaments
-            // move relative to them, as cloud layers should.
-            let cloud_detail_longitude = normalize(mix(
-                warped_longitude,
-                filament_longitude,
-                close_detail * 0.62
-            ));
-
-            let cloud_coordinates = vec3<f32>(
-                cloud_detail_longitude.x * 34.0,
-                cloud_detail_longitude.y * 34.0,
-                warped_latitude * 240.0
-            ) + offset * 3.43;
-            let broad_cloud_coordinates = vec3<f32>(
-                warped_longitude.x * 17.0,
-                warped_longitude.y * 17.0,
-                warped_latitude * 118.0
-            ) + offset * 3.11;
-            let broad_cloud_footprint = max(
-                length(dpdx(broad_cloud_coordinates)),
-                length(dpdy(broad_cloud_coordinates))
-            );
-            let cloud_footprint = max(
-                length(dpdx(cloud_coordinates)),
-                length(dpdy(cloud_coordinates))
-            );
-            let broad_cloud_filter = 1.0 - smoothstep(0.8, 1.8, broad_cloud_footprint);
-            let broad_cloud_temporal_filter = gas_temporal_detail_visibility(
-                solar_mapped_lighting.gas_motion.x * 17.0 * 1.5
-            );
-            let cloud_filter = (1.0 - smoothstep(0.8, 1.8, cloud_footprint))
-                * gas_temporal_detail_visibility(
-                    solar_mapped_lighting.gas_motion.y * close_detail * 0.62 * 34.0
-                );
-            var broad_cloud_detail = 0.5;
-            if broad_cloud_filter * broad_cloud_temporal_filter > 0.001 {
-                broad_cloud_detail = mix(
-                    0.5,
-                    gradient_noise(broad_cloud_coordinates),
-                    broad_cloud_filter * broad_cloud_temporal_filter
-                );
-            }
-            var cloud_detail = 0.5;
-            if cloud_filter > 0.001 {
-                cloud_detail = mix(
-                    0.5,
-                    gradient_noise(cloud_coordinates),
-                    cloud_filter
-                );
-            }
-            // Filter each octave by its own pixel footprint. Using the finest
-            // octave's footprint for both erased useful mid-scale motion as soon
-            // as only the micro-filaments became subpixel.
-            close_cloud_noise = mix(broad_cloud_detail, cloud_detail, 0.68);
-
-            let filament_coordinates = vec3<f32>(
-                filament_longitude.x * 84.0,
-                filament_longitude.y * 84.0,
-                filament_latitude * 550.0
-            ) + offset * 4.11;
-            let micro_filament_coordinates = vec3<f32>(
-                filament_longitude.x * 128.0,
-                filament_longitude.y * 128.0,
-                filament_latitude * 820.0
-            ) + offset * 4.73;
-            let filament_footprint = max(
-                length(dpdx(filament_coordinates)),
-                length(dpdy(filament_coordinates))
-            );
-            let micro_filament_footprint = max(
-                length(dpdx(micro_filament_coordinates)),
-                length(dpdy(micro_filament_coordinates))
-            );
-            let filament_filter = (1.0 - smoothstep(0.8, 1.8, filament_footprint))
-                * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 84.0);
-            let micro_filament_filter = (1.0 - smoothstep(0.8, 1.8, micro_filament_footprint))
-                * gas_temporal_detail_visibility(solar_mapped_lighting.gas_motion.y * 128.0);
-            var filament_detail = 0.5;
-            if filament_filter > 0.001 {
-                filament_detail = mix(
-                    0.5,
-                    gradient_noise(filament_coordinates),
-                    filament_filter
-                );
-            }
-            var micro_filament_detail = 0.5;
-            if micro_filament_filter > 0.001 {
-                micro_filament_detail = mix(
-                    0.5,
-                    gradient_noise(micro_filament_coordinates),
-                    micro_filament_filter
-                );
-            }
-            filament_detail = mix(filament_detail, micro_filament_detail, 0.36);
-            close_filament_noise = filament_detail;
-
-            if ultra_close_detail > 0.001 {
-                // One additional, smoothly filtered octave appears only when the
-                // planet is large enough on screen to resolve it. It changes
-                // cloud texture, never the bands' silhouette or storm outline.
-                let ultra_coordinates = vec3<f32>(
-                    filament_longitude.x * 220.0,
-                    filament_longitude.y * 220.0,
-                    filament_latitude * 1420.0
-                ) + offset * 5.29;
-                let ultra_footprint = max(
-                    length(dpdx(ultra_coordinates)),
-                    length(dpdy(ultra_coordinates))
-                );
-                let ultra_filter = (1.0 - smoothstep(0.8, 1.8, ultra_footprint))
-                    * gas_temporal_detail_visibility(
-                        solar_mapped_lighting.gas_motion.y * 220.0
-                    );
-                if ultra_filter > 0.001 {
-                    ultra_cloud_noise = mix(
-                        0.5,
-                        gradient_noise(ultra_coordinates),
-                        ultra_filter * ultra_close_detail
-                    );
-                }
-            }
-        }
-
-        let base_band_phase = latitude * solar_mapped_lighting.gas.x + 1.5707963;
-        // The broad potential and its gradient form a cheap curl-like jet field.
-        // It meanders whole belts gently while keeping their average direction zonal.
-        let jet_meander = (cloud_noise - 0.5) * 0.30
-            + cloud_latitude_gradient * 0.035
-            - cloud_longitude_gradient * 0.085;
-        let jet_phase = base_band_phase + jet_meander * turbulence;
-        let broad_band_wave = sin(jet_phase);
-        let boundary_activity = 1.0 - smoothstep(0.08, 0.62, abs(broad_band_wave));
-        let band_phase_before_interface = jet_phase;
-        let lane_position = band_phase_before_interface / 3.1415926;
-        let lane_index = clamp(i32(floor(lane_position)) + 4, 0, 9);
-        let lane_fraction = fract(lane_position);
-        var lane_palette = solar_mapped_lighting.band_palette[u32(lane_index)].rgb;
-        var lane_traits = solar_mapped_lighting.band_traits[u32(lane_index)];
-        if lane_fraction < 0.12 {
-            let previous_index = u32(max(lane_index - 1, 0));
-            let boundary_blend = 0.5 + 0.5 * smoothstep(0.0, 0.12, lane_fraction);
-            lane_palette = mix(
-                solar_mapped_lighting.band_palette[previous_index].rgb,
-                lane_palette,
-                boundary_blend
-            );
-            lane_traits = mix(
-                solar_mapped_lighting.band_traits[previous_index],
-                lane_traits,
-                boundary_blend
-            );
-        } else if lane_fraction > 0.88 {
-            let next_index = u32(min(lane_index + 1, 9));
-            let boundary_blend = 0.5 * smoothstep(0.88, 1.0, lane_fraction);
-            lane_palette = mix(
-                lane_palette,
-                solar_mapped_lighting.band_palette[next_index].rgb,
-                boundary_blend
-            );
-            lane_traits = mix(
-                lane_traits,
-                solar_mapped_lighting.band_traits[next_index],
-                boundary_blend
-            );
-        }
-        // Mid and fine scales distort only the interfaces, leaving band interiors
-        // coherent. Their anisotropic coordinates stretch the turbulence east-west.
-        // Keep belt edges broadly zonal. Only rounded, mid-scale flow meanders
-        // them; the high-frequency octaves belong in cloud albedo, not in the
-        // boundary geometry where they create pinched, spiky silhouettes.
-        let interface_noise = (detail_noise - 0.5) * 0.30
-            + (filament_noise - 0.5) * 0.18;
-        let interface_warp = interface_noise * boundary_activity * turbulence * lane_traits.y;
-        let band_phase = band_phase_before_interface + interface_warp;
-        let band_wave = sin(band_phase);
-        let boundary_width = mix(1.05, 0.32, band_visibility);
-        let band_mask = smoothstep(
-            -boundary_width,
-            boundary_width,
-            band_wave + interface_warp * 0.16 + lane_traits.x
-        );
-        let lane_palette_influence = mix(0.10, 0.72, band_visibility);
-        let lane_base_color = mix(color, lane_palette, lane_palette_influence) * lane_traits.w;
-        let belt_color = lane_base_color
-            * (1.0 - band_contrast * 0.92 * band_visibility);
-        let cloud_accent_influence = mix(0.04, 0.62, band_visibility)
-            + (cloud_noise - 0.5) * 0.10 * band_visibility;
-        let cloud_color = mix(
-            lane_base_color,
-            accent,
-            cloud_accent_influence
-        );
-        let cloud_cells = clamp(
-            filament_noise * 0.42 + detail_noise * 0.16 + cloud_noise * 0.08
-                + micro_noise * 0.08
-                + close_cloud_noise * 0.06 * close_detail,
-            0.0,
-            1.0
-        );
-        let broken_belts = mix(belt_color, cloud_color, band_mask);
-        let mottling = 1.0
-            + ((cloud_noise - 0.5) * 0.20
-                + (detail_noise - 0.5) * 0.32
-                + (filament_noise - 0.5) * 0.30
-                + (micro_noise - 0.5) * 0.14
-                + (close_cloud_noise - 0.5) * 0.08 * close_detail) * turbulence;
-        let edge_activity = 1.0 - smoothstep(0.10, 0.62, abs(band_wave));
-        let eddy_mix = clamp(
-            0.5 + (detail_noise - 0.5) * 1.0 + (filament_noise - 0.5) * 0.85
-                + (cloud_noise - 0.5) * 0.25,
-            0.0,
-            1.0
-        );
-        let turbulent_edges = mix(belt_color, cloud_color, eddy_mix);
-        let turbulent_belts = mix(
-            broken_belts * mottling,
-            mix(turbulent_edges, accent, cloud_cells * 0.24),
-            max(edge_activity * turbulence * 0.48, cloud_cells * turbulence * 0.38)
-        );
-        let polar_clouds = mix(color, accent, 0.16);
-        color = mix(polar_clouds, turbulent_belts, band_activity);
-        if close_detail > 0.001 {
-            // Let the evolving fine filaments retain enough albedo contrast to
-            // read at probe distance, without raising the broad belt contrast.
-            let cloud_grain = (close_cloud_noise - 0.5) * 0.46
-                + (close_filament_noise - 0.5) * 0.72
-                + (ultra_cloud_noise - 0.5) * 0.88 * ultra_close_detail;
-            let upper_deck_breakup = clamp(close_cloud_noise * 0.68
-                + ultra_cloud_noise * 0.22 * ultra_close_detail, 0.0, 1.0);
-            color = color * (1.0 + cloud_grain * turbulence * close_detail);
-            color = mix(color, accent, upper_deck_breakup * close_detail * turbulence * 0.09);
-        }
-    } else {
+    {
         let broad_noise = value_noise(local_direction * 3.2 + offset);
         let breakup_noise = value_noise(local_direction * 8.0 + offset * 1.37);
         let detail_noise = value_noise(local_direction * 23.0 + offset * 1.71);
@@ -1145,9 +1518,6 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
         }
     }
 
-    if surface_kind > 1.5 && surface_kind < 2.5 {
-        color = composite_gas_storms(color, storm_direction);
-    }
     return vec4<f32>(color * solar_mapped_lighting.illumination.x, base_color.a);
 }
 

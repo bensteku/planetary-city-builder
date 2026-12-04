@@ -1,8 +1,8 @@
 use super::{
     appearance::{
         CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE,
-        GAS_TEMPORAL_FILTER_STRENGTH, SolarMappedMaterial, StormMotionUniforms, cloud_wind_phase,
-        evaluate_storm_motion,
+        GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial, StormMotionUniforms,
+        evaluate_jet_phases, evaluate_storm_motion,
     },
     geometry::{smoothstep01, sphere_lod_for_projected_diameter},
     navigation::vertical_fov,
@@ -41,8 +41,6 @@ pub(super) fn update_body_proxies(
         )
         .y as f32;
     let vertical_fov_rad = vertical_fov(projection);
-    let cloud_elapsed_seconds =
-        cloud_wind_speed_multiplier.effective_elapsed_seconds(clock.elapsed_seconds());
     let camera_position = navigation.pose.transform().translation;
     let view_direction = (navigation.pose.target - camera_position)
         .try_normalize()
@@ -100,20 +98,16 @@ pub(super) fn update_body_proxies(
         } else {
             0.0
         };
-        let wind_phase = cloud_wind_phase(
-            cloud_elapsed_seconds,
-            body_link.appearance.cloud_wind_speed_m_s,
-            body.radius_m,
-        );
-        // Preserve a continuous relative phase for fine cloud advection. Compute
-        // the difference before wrapping so separate phase wraps cannot snap the
-        // high-frequency texture or make it appear to reflect.
-        let fine_cloud_phase = cloud_wind_speed_multiplier.fine_relative_advection_phase(
-            clock.elapsed_seconds(),
-            body_link.appearance.cloud_wind_speed_m_s,
-            body.radius_m,
-            body_link.appearance.cloud_fine_turnover_multiplier,
-        );
+        let jet_phases = if body_link.kind == BodyKind::GasGiant {
+            evaluate_jet_phases(
+                &body_link.appearance,
+                clock.elapsed_seconds(),
+                *cloud_wind_speed_multiplier,
+                body.radius_m,
+            )
+        } else {
+            JetPhaseUniforms::default()
+        };
         let wind_rate =
             f64::from(body_link.appearance.cloud_wind_speed_m_s) / body.radius_m.max(1.0);
         let wind_multiplier = cloud_wind_speed_multiplier.multiplier();
@@ -132,10 +126,10 @@ pub(super) fn update_body_proxies(
             0.0,
         );
         let gas_flow = Vec4::new(
-            wind_phase,
+            jet_phases.cap_bulk_phase,
             body_link.appearance.cloud_wind_shear,
             body_link.appearance.cloud_wind_speed_m_s,
-            fine_cloud_phase,
+            jet_phases.cap_fine_phase,
         );
         let storm_motion = if body_link.kind == BodyKind::GasGiant {
             evaluate_storm_motion(
@@ -154,20 +148,23 @@ pub(super) fn update_body_proxies(
                 || params.illumination.x != body_link.lighting_gain
                 || params.gas_flow != gas_flow
                 || params.gas_motion != gas_motion
+                || params.jet_speed_profiles != jet_phases.profiles
                 || params.storm_runtime_centers != storm_motion.centers
+                || params.storm_runtime_winds != storm_motion.winds
                 || params.storm_runtime_phases != storm_motion.phases
                 || params.lod != lod
-        }) {
-            if let Some(mut material) = materials.get_mut(&body_link.material) {
-                let params = &mut material.extension.params;
-                params.position_transform = position_transform;
-                params.illumination.x = body_link.lighting_gain;
-                params.gas_flow = gas_flow;
-                params.gas_motion = gas_motion;
-                params.storm_runtime_centers = storm_motion.centers;
-                params.storm_runtime_phases = storm_motion.phases;
-                params.lod = lod;
-            }
+        }) && let Some(mut material) = materials.get_mut(&body_link.material)
+        {
+            let params = &mut material.extension.params;
+            params.position_transform = position_transform;
+            params.illumination.x = body_link.lighting_gain;
+            params.gas_flow = gas_flow;
+            params.gas_motion = gas_motion;
+            params.jet_speed_profiles = jet_phases.profiles;
+            params.storm_runtime_centers = storm_motion.centers;
+            params.storm_runtime_winds = storm_motion.winds;
+            params.storm_runtime_phases = storm_motion.phases;
+            params.lod = lod;
         }
 
         if let Ok((mut proxy, mut transform, mut mesh)) =

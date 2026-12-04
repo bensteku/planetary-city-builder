@@ -16,6 +16,8 @@ pub(super) struct SurfaceFeatures {
     pub(super) storm_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(super) storm_flow_profiles: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(super) storm_edge_offsets: [Vec4; MAX_GAS_GIANT_STORMS],
+    // Per-slot core phase seed, collar phase seed, eddy angle, and radial selector.
+    pub(super) storm_material_seeds: [Vec4; MAX_GAS_GIANT_STORMS],
     pub(super) relief_strength: f32,
     pub(super) gas_traits: GasGiantTraits,
 }
@@ -69,6 +71,7 @@ pub(super) fn generate_surface_features(
     let mut storm_profiles = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
     let mut storm_flow_profiles = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
     let mut storm_edge_offsets = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
+    let mut storm_material_seeds = [Vec4::ZERO; MAX_GAS_GIANT_STORMS];
     if gas_traits.is_some() {
         let irradiation_factor = gas_traits.map_or(0.0, |traits| traits.irradiation_factor);
         let white_cloud_bias = gas_white_cloud_bias(palette.base, palette.accent);
@@ -184,6 +187,19 @@ pub(super) fn generate_surface_features(
                 edge_random.range_f32(0.0, std::f32::consts::TAU),
                 edge_random.range_f32(0.0, std::f32::consts::TAU),
             );
+
+            // Interior material gets its own per-slot stream so added cloud
+            // structure cannot shift the established storm-dynamics draws.
+            let material_seed = mix_seed(
+                edge_seed_root ^ 0x7d31_6a94_c2e8_5bf0 ^ (storm_index as u64).rotate_left(17),
+            );
+            let mut material_random = AppearanceRandom(material_seed);
+            storm_material_seeds[storm_index] = Vec4::new(
+                material_random.range_f32(0.0, std::f32::consts::TAU),
+                material_random.range_f32(0.0, std::f32::consts::TAU),
+                material_random.range_f32(0.0, std::f32::consts::TAU),
+                material_random.range_f32(0.0, 1.0),
+            );
         }
     }
 
@@ -217,6 +233,7 @@ pub(super) fn generate_surface_features(
         storm_profiles,
         storm_flow_profiles,
         storm_edge_offsets,
+        storm_material_seeds,
         relief_strength,
         gas_traits,
     }

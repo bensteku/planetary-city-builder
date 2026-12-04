@@ -108,7 +108,7 @@ pub(in crate::presentation::scene::appearance) fn derive_gas_storm_color(
     let hue = family_hue + hue_delta * family_pull;
     let saturation = (family_saturation * 1.08 + 0.06).clamp(0.18, 0.94);
     let value_scale = if cool_family {
-        0.60
+        0.74
     } else if warm_family {
         0.72
     } else {
@@ -119,6 +119,26 @@ pub(in crate::presentation::scene::appearance) fn derive_gas_storm_color(
         saturation,
         (family_value * value_scale).clamp(0.0, 1.0),
     )
+}
+
+pub(in crate::presentation::scene::appearance) fn reinforce_cool_major_storm(
+    storm_color: [f32; 3],
+    base_color: [f32; 3],
+    band_color: [f32; 3],
+    major_storm: bool,
+) -> [f32; 3] {
+    if !major_storm {
+        return storm_color;
+    }
+
+    let family_color = interpolate_color(base_color, band_color, 0.5);
+    let [family_hue, family_saturation, _] = srgb_to_hsv(family_color);
+    if family_saturation < 0.14 || !(0.48..=0.76).contains(&family_hue) {
+        return storm_color;
+    }
+
+    let [storm_hue, storm_saturation, storm_value] = srgb_to_hsv(storm_color);
+    hsv_to_srgb(storm_hue, storm_saturation, storm_value.max(0.58))
 }
 
 pub(in crate::presentation::scene::appearance) fn gas_white_cloud_bias(
@@ -160,3 +180,7 @@ pub(in crate::presentation::scene::appearance) fn whimsical_gas_palette(
         ),
     )
 }
+
+#[cfg(test)]
+#[path = "gas_palette/tests.rs"]
+mod tests;

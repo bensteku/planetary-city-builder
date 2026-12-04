@@ -30,10 +30,6 @@ impl CloudWindSpeedMultiplier {
         CLOUD_WIND_SPEED_MULTIPLIERS[self.index]
     }
 
-    pub(in crate::presentation) fn effective_elapsed_seconds(self, elapsed_seconds: f64) -> f64 {
-        elapsed_seconds * self.multiplier() + self.phase_offset_seconds
-    }
-
     pub(in crate::presentation) fn wrapped_bulk_phase(
         self,
         elapsed_seconds: f64,
@@ -46,39 +42,30 @@ impl CloudWindSpeedMultiplier {
         wrapped_phase(elapsed_seconds, base_rate * self.multiplier(), offset_phase)
     }
 
-    pub(in crate::presentation) fn fine_relative_advection_phase(
+    pub(in crate::presentation) fn wrapped_fine_relative_phase(
         self,
         elapsed_seconds: f64,
-        wind_speed_m_s: f32,
-        radius_m: f64,
+        angular_rate: f64,
+        rate_multiplier: f64,
         fine_turnover_multiplier: f32,
-    ) -> f32 {
-        if !elapsed_seconds.is_finite()
-            || !wind_speed_m_s.is_finite()
-            || wind_speed_m_s <= 0.0
-            || !radius_m.is_finite()
-            || radius_m <= 0.0
-            || !fine_turnover_multiplier.is_finite()
-            || fine_turnover_multiplier <= 0.0
-        {
+    ) -> f64 {
+        if !fine_turnover_multiplier.is_finite() || fine_turnover_multiplier <= 0.0 {
             return 0.0;
         }
 
-        let coarse_multiplier = self.multiplier();
-        // W scales both the resolved wind and the fine cloud turnover. The fine
-        // phase is made relative to the coarse phase below, so their shared
-        // motion is not counted twice in the shader.
-        let fine_multiplier = coarse_multiplier * GAS_FINE_CLOUD_TURNOVER_RATE;
-        let relative_elapsed = elapsed_seconds
-            * (fine_multiplier * f64::from(fine_turnover_multiplier) - coarse_multiplier)
-            + self.fine_phase_offset_seconds * f64::from(fine_turnover_multiplier)
+        let multiplier = self.multiplier();
+        let relative_rate_multiplier =
+            GAS_FINE_CLOUD_TURNOVER_RATE * multiplier * f64::from(fine_turnover_multiplier)
+                - multiplier;
+        let relative_offset_seconds = self.fine_phase_offset_seconds
+            * f64::from(fine_turnover_multiplier)
             - self.phase_offset_seconds;
-        let angular_rate = f64::from(wind_speed_m_s) / radius_m * GAS_FINE_CLOUD_ADVECTION_FACTOR;
-        let phase = relative_elapsed * angular_rate;
-        if !phase.is_finite() || !angular_rate.is_finite() || angular_rate <= 0.0 {
-            return 0.0;
-        }
-        phase.rem_euclid(TAU) as f32
+        let signed_angular_rate = angular_rate * rate_multiplier;
+        wrapped_phase(
+            elapsed_seconds,
+            signed_angular_rate * relative_rate_multiplier,
+            signed_angular_rate * relative_offset_seconds,
+        )
     }
 
     pub(in crate::presentation) fn cycle(&mut self, elapsed_seconds: f64) -> Result<f64, String> {
@@ -127,28 +114,6 @@ pub(in crate::presentation) fn wrapped_phase(
     }
 
     (elapsed_seconds.rem_euclid(period_seconds) * angular_rate + offset_rad).rem_euclid(TAU)
-}
-
-pub(in crate::presentation) fn cloud_wind_phase(
-    elapsed_seconds: f64,
-    wind_speed_m_s: f32,
-    radius_m: f64,
-) -> f32 {
-    if !elapsed_seconds.is_finite()
-        || !wind_speed_m_s.is_finite()
-        || wind_speed_m_s <= 0.0
-        || !radius_m.is_finite()
-        || radius_m <= 0.0
-    {
-        return 0.0;
-    }
-
-    let angular_rate = f64::from(wind_speed_m_s) / radius_m;
-    let period_seconds = TAU / angular_rate;
-    if !period_seconds.is_finite() || period_seconds <= 0.0 {
-        return 0.0;
-    }
-    (elapsed_seconds.rem_euclid(period_seconds) * angular_rate).rem_euclid(TAU) as f32
 }
 
 #[cfg(test)]
@@ -201,5 +166,44 @@ mod tests {
         let after =
             multiplier.wrapped_bulk_phase(elapsed_seconds, angular_rate, rate_multiplier, offset);
         assert!(phase_distance(before, after) < 1.0e-12);
+    }
+
+    #[test]
+    fn wrapped_fine_relative_phase_preserves_phase_when_w_changes() {
+        let mut multiplier = CloudWindSpeedMultiplier::default();
+        let elapsed_seconds = 43_210.0;
+        let angular_rate = 2.1e-4 * GAS_FINE_CLOUD_ADVECTION_FACTOR;
+        let lane_rate = -1.37;
+        let turnover = 1.29;
+        let before = multiplier.wrapped_fine_relative_phase(
+            elapsed_seconds,
+            angular_rate,
+            lane_rate,
+            turnover,
+        );
+        multiplier.cycle(elapsed_seconds).unwrap();
+        let after = multiplier.wrapped_fine_relative_phase(
+            elapsed_seconds,
+            angular_rate,
+            lane_rate,
+            turnover,
+        );
+        assert!(phase_distance(before, after) < 1.0e-10);
+    }
+
+    #[test]
+    fn wrapped_fine_relative_phase_is_seek_deterministic_for_signed_rates() {
+        let mut multiplier = CloudWindSpeedMultiplier::default();
+        multiplier.cycle(7_500.0).unwrap();
+        multiplier.cycle(19_000.0).unwrap();
+        for lane_rate in [-1.4, 0.0, 1.7] {
+            let first = multiplier.wrapped_fine_relative_phase(80_000.0, 4.0e-5, lane_rate, 1.18);
+            let forward =
+                multiplier.wrapped_fine_relative_phase(120_000.0, 4.0e-5, lane_rate, 1.18);
+            let seeked = multiplier.wrapped_fine_relative_phase(80_000.0, 4.0e-5, lane_rate, 1.18);
+            assert_eq!(first, seeked);
+            assert!((0.0..TAU).contains(&forward));
+            assert!((0.0..TAU).contains(&first));
+        }
     }
 }

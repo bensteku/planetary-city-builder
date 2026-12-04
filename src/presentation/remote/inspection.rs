@@ -12,7 +12,7 @@ use super::super::{
     navigation::NavigationState,
     scene::{
         CloudWindSpeedMultiplier, PresentationState, RegenerationDiagnostics, SystemCamera,
-        evaluate_storm_motion,
+        evaluate_jet_phases, evaluate_storm_motion,
     },
 };
 use super::{navigation_mode_name, rejected};
@@ -74,6 +74,25 @@ pub(super) fn inspect_scene(
                 *cloud_wind_speed_multiplier,
                 record.radius_m,
             );
+            let jet_phases = evaluate_jet_phases(
+                &body.appearance,
+                clock.elapsed_seconds(),
+                *cloud_wind_speed_multiplier,
+                record.radius_m,
+            );
+            let jet_lane_phases: Vec<_> = jet_phases
+                .profiles
+                .iter()
+                .enumerate()
+                .map(|(lane, profile)| {
+                    json!({
+                        "lane": lane,
+                        "signed_rate": profile.x,
+                        "bulk_phase_rad": profile.y,
+                        "fine_phase_rad": profile.z
+                    })
+                })
+                .collect();
             let storm_features_body_local: Vec<_> = body
                 .appearance
                 .features
@@ -84,12 +103,47 @@ pub(super) fn inspect_scene(
                     let profile = body.appearance.storm_profiles[storm_index];
                     let flow = body.appearance.storm_flow_profiles[storm_index];
                     let edge_offsets = body.appearance.storm_edge_offsets[storm_index];
+                    let material_seeds = body.appearance.storm_material_seeds[storm_index];
                     let runtime_center = storm_motion.centers[storm_index];
+                    let runtime_wind = storm_motion.winds[storm_index];
                     let runtime_phases = storm_motion.phases[storm_index];
+                    let eddy_radius = 0.20 + 0.40 * material_seeds.w;
+                    let eddy_angle = material_seeds.z;
+                    let eddy_center = [
+                        eddy_radius * eddy_angle.cos(),
+                        eddy_radius * eddy_angle.sin(),
+                    ];
+                    let has_second_eddy = body.appearance.has_major_storm && storm_index == 0;
+                    let second_eddy_radius = 0.58 - eddy_radius * 0.45;
+                    let second_eddy_angle = eddy_angle + 2.35;
                     json!({
                         "unit_direction": [feature.x, feature.y, feature.z],
                         "current_unit_direction": [runtime_center.x, runtime_center.y, runtime_center.z],
                         "signed_drift_multiplier": runtime_center.w,
+                        "signed_relative_wind_m_s": runtime_wind.x,
+                        "exterior_deflection_strength": runtime_wind.y,
+                        "downstream_sign": runtime_wind.z,
+                        "core_phase_seed_rad": material_seeds.x,
+                        "core_phase_rad": runtime_phases.x,
+                        "collar_phase_seed_rad": material_seeds.y,
+                        "collar_phase_rad": runtime_phases.y,
+                        "interior_eddy_angle_seed_rad": material_seeds.z,
+                        "interior_eddy_radius_seed": material_seeds.w,
+                        "interior_eddy_centers_normalized": [
+                            eddy_center,
+                            if has_second_eddy {
+                                [
+                                    second_eddy_radius * second_eddy_angle.cos(),
+                                    second_eddy_radius * second_eddy_angle.sin(),
+                                ]
+                            } else {
+                                [0.0, 0.0]
+                            }
+                        ],
+                        "interior_eddy_support_radii_normalized": [
+                            0.22,
+                            if has_second_eddy { 0.18 } else { 0.0 }
+                        ],
                         "edge_phase_seed_rad": edge_offsets.w,
                         "edge_phase_rad": runtime_phases.z,
                         "edge_ripple_phase_offsets_rad": [edge_offsets.x, edge_offsets.y, edge_offsets.z],
@@ -105,6 +159,37 @@ pub(super) fn inspect_scene(
                     })
                 })
                 .collect();
+            let appearance = json!({
+                "version": body.appearance.version,
+                "seed": body.appearance.seed,
+                "profile": body.appearance.profile,
+                "base_color_srgb": body.appearance.base_color_srgb,
+                "accent_color_srgb": body.appearance.accent_color_srgb,
+                "storm_color_srgb": body.appearance.storm_color_srgb,
+                "storm_colors_srgb": body.appearance.storm_colors_srgb,
+                "has_major_storm": body.appearance.has_major_storm,
+                "storm_features_body_local": storm_features_body_local,
+                "band_palette_srgb": body.appearance.band_palette_srgb,
+                "band_traits": body.appearance.band_traits,
+                "jet_speed_multipliers": body.appearance.jet_speed_multipliers,
+                "jet_lane_phases": jet_lane_phases,
+                "cap_bulk_phase_rad": jet_phases.cap_bulk_phase,
+                "cap_fine_phase_rad": jet_phases.cap_fine_phase,
+                "irradiation_factor": body.appearance.irradiation_factor,
+                "band_strength": body.appearance.band_strength,
+                "band_count": body.appearance.band_count,
+                "turbulence_strength": body.appearance.turbulence_strength,
+                "storm_strength": body.appearance.storm_strength,
+                "storm_count": body.appearance.storm_count,
+                "cloud_relief_strength": body.appearance.cloud_relief_strength,
+                "cloud_wind_speed_m_s": body.appearance.cloud_wind_speed_m_s,
+                "cloud_wind_shear": body.appearance.cloud_wind_shear,
+                "cloud_fine_turnover_multiplier": body.appearance.cloud_fine_turnover_multiplier,
+                "crater_strength": body.appearance.crater_strength,
+                "crater_count": body.appearance.crater_count,
+                "noise_strength": body.appearance.noise_strength,
+                "temporary_relief_strength": body.appearance.relief_strength
+            });
             Some(json!({
                 "id": body.body_id,
                 "parent_id": record.parent,
@@ -120,34 +205,7 @@ pub(super) fn inspect_scene(
                 "surface_gravity_m_s2": record.surface_gravity_m_s2(),
                 "luminosity_w": record.luminosity_w,
                 "luminosity_is_override": record.luminosity_is_override,
-                "appearance": {
-                    "version": body.appearance.version,
-                    "seed": body.appearance.seed,
-                    "profile": body.appearance.profile,
-                    "base_color_srgb": body.appearance.base_color_srgb,
-                    "accent_color_srgb": body.appearance.accent_color_srgb,
-                    "storm_color_srgb": body.appearance.storm_color_srgb,
-                    "storm_colors_srgb": body.appearance.storm_colors_srgb,
-                    "has_major_storm": body.appearance.has_major_storm,
-                    "storm_features_body_local": storm_features_body_local,
-                    "band_palette_srgb": body.appearance.band_palette_srgb,
-                    "band_traits": body.appearance.band_traits,
-                    "jet_speed_multipliers": body.appearance.jet_speed_multipliers,
-                    "irradiation_factor": body.appearance.irradiation_factor,
-                    "band_strength": body.appearance.band_strength,
-                    "band_count": body.appearance.band_count,
-                    "turbulence_strength": body.appearance.turbulence_strength,
-                    "storm_strength": body.appearance.storm_strength,
-                    "storm_count": body.appearance.storm_count,
-                    "cloud_relief_strength": body.appearance.cloud_relief_strength,
-                    "cloud_wind_speed_m_s": body.appearance.cloud_wind_speed_m_s,
-                    "cloud_wind_shear": body.appearance.cloud_wind_shear,
-                    "cloud_fine_turnover_multiplier": body.appearance.cloud_fine_turnover_multiplier,
-                    "crater_strength": body.appearance.crater_strength,
-                    "crater_count": body.appearance.crater_count,
-                    "noise_strength": body.appearance.noise_strength,
-                    "temporary_relief_strength": body.appearance.relief_strength
-                },
+                "appearance": appearance,
                 "presentation_illumination_gain": body.lighting_gain,
                 "spin": record.spin,
                 "spin_orientation_system_xyzw": record.spin.orientation_at_seconds(clock.elapsed_seconds()).map(|rotation| [rotation.x, rotation.y, rotation.z, rotation.w]),
