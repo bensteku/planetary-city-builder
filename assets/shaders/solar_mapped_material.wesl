@@ -692,6 +692,73 @@ fn gas_storm_wake_strength(
     return clamp(flow.z * wind.y * wake_mask * broken_streak * 0.95, 0.0, 0.75);
 }
 
+fn gas_smoothstep_derivative(edge0: f32, edge1: f32, value: f32) -> f32 {
+    if value <= edge0 || value >= edge1 {
+        return 0.0;
+    }
+    let range = max(edge1 - edge0, 0.0001);
+    let t = clamp((value - edge0) / range, 0.0, 1.0);
+    return 6.0 * t * (1.0 - t) / range;
+}
+
+fn gas_storm_flow_velocity(
+    point: vec2<f32>,
+    wind: vec4<f32>,
+    flow: vec4<f32>
+) -> vec2<f32> {
+    let radius = length(point);
+    let safe_radius = max(radius, 0.001);
+    // Inside the rim, r²(r²-1) has zero center velocity and the same
+    // boundary derivative as the exterior cylinder potential 1-r⁻².
+    let inner_factor = radius * radius * (radius * radius - 1.0);
+    let inner_derivative = 4.0 * radius * radius * radius - 2.0 * radius;
+    let outer_factor = 1.0 - 1.0 / max(radius * radius, 0.000001);
+    let outer_potential_derivative = 2.0
+        / max(safe_radius * safe_radius * safe_radius, 0.001);
+    let boundary_blend = smoothstep(0.90, 1.10, radius);
+    let boundary_blend_derivative = gas_smoothstep_derivative(0.90, 1.10, radius);
+    let potential_factor = mix(inner_factor, outer_factor, boundary_blend);
+    let potential_derivative = mix(
+        inner_derivative,
+        outer_potential_derivative,
+        boundary_blend
+    ) + boundary_blend_derivative * (outer_factor - inner_factor);
+
+    let outer_fade = 1.0 - smoothstep(1.45, 2.8, radius);
+    let outer_derivative = -gas_smoothstep_derivative(1.45, 2.8, radius);
+    let streamfunction_factor = potential_factor * outer_fade;
+    let radial_derivative = potential_derivative * outer_fade
+        + potential_factor * outer_derivative;
+
+    // The seeded differential vortex is independent of the exterior wind.
+    // Its tangential speed falls smoothly to zero at both center and rim.
+    var vortex_derivative = 0.0;
+    if radius < 1.0 {
+        vortex_derivative = -4.0 * flow.y * sign(flow.x) * radius
+            * (1.0 - radius * radius);
+    }
+    let signed_background_flow = wind.y * wind.z;
+    return vec2<f32>(
+        signed_background_flow
+            * (streamfunction_factor + radial_derivative * point.y * point.y / safe_radius)
+            + vortex_derivative * point.y / safe_radius,
+        -signed_background_flow * radial_derivative * point.x * point.y / safe_radius
+            - vortex_derivative * point.x / safe_radius
+    );
+}
+
+fn gas_storm_flow_map(point: vec2<f32>, wind: vec4<f32>, flow: vec4<f32>) -> vec2<f32> {
+    var traced_point = point;
+    let step = 0.30;
+    for (var integration_step = 0u; integration_step < 2u; integration_step = integration_step + 1u) {
+        let velocity_start = gas_storm_flow_velocity(traced_point, wind, flow);
+        let midpoint = traced_point - velocity_start * (0.5 * step);
+        let velocity_midpoint = gas_storm_flow_velocity(midpoint, wind, flow);
+        traced_point = traced_point - velocity_midpoint * step;
+    }
+    return traced_point;
+}
+
 fn sample_gas_background(direction: vec3<f32>) -> GasBackgroundSample {
     let point = normalize(direction);
     let count = min(u32(solar_mapped_lighting.noise_offset.w), 8u);
@@ -702,14 +769,18 @@ fn sample_gas_background(direction: vec3<f32>) -> GasBackgroundSample {
         let sample = sample_gas_storm_geometry(point, storm_index);
         let wind = solar_mapped_lighting.storm_runtime_winds[storm_index];
         if sample.valid && wind.y > 0.0001 {
+            let flow = solar_mapped_lighting.storm_flow_profiles[storm_index];
             let normalized_radius = sample.radius / max(sample.edge_radius, 0.001);
             let outer_fade = 1.0 - smoothstep(1.45, 2.8, normalized_radius);
             let inner_fade = smoothstep(0.70, 0.90, normalized_radius);
             let support = outer_fade * inner_fade;
             let warp_weight = wind.y * support;
-            if warp_weight > 0.0001 {
-                let transverse_scale = 1.0 - warp_weight / max(normalized_radius * normalized_radius, 1.0);
-                let background_q = vec2<f32>(sample.q.x, sample.q.y * transverse_scale);
+            if warp_weight > 0.0001 && abs(wind.z) > 0.5 {
+                // Ambient jets and storm material use the same bounded,
+                // rim-tangent local flow map.
+                let edge_scale = max(sample.edge_radius, 0.001);
+                let chart_point = sample.q / edge_scale;
+                let background_q = gas_storm_flow_map(chart_point, wind, flow) * edge_scale;
                 let mapped = sphere_from_storm_chart(sample, background_q);
                 displacement = displacement + (mapped - point);
                 active_support = active_support + support;
@@ -742,17 +813,34 @@ fn storm_interior_material(
     let flow = solar_mapped_lighting.storm_flow_profiles[storm_index];
     let material_seed = solar_mapped_lighting.storm_material_seeds[storm_index];
     let phases = solar_mapped_lighting.storm_runtime_phases[storm_index];
+    let wind = solar_mapped_lighting.storm_runtime_winds[storm_index];
     let primary = solar_mapped_lighting.storm_colors[storm_index].rgb;
     let accent = solar_mapped_lighting.accent_color.rgb;
     let major = solar_mapped_lighting.storm_colors[storm_index].a > 0.5;
 
-    // Both texture domains rotate independently while the original sample.q
-    // remains the sole input to storm coverage and its moving edge.
-    let core_q = rotate_storm_chart(sample.q, -phases.x);
-    let collar_q = rotate_storm_chart(sample.q, -phases.y);
+    // Both texture domains follow the same interior/exterior flow map. The
+    // edge mask remains on the original q, independent of material advection.
+    let edge_scale = max(sample.edge_radius, 0.001);
+    let chart_point = sample.q / edge_scale;
+    let flowing_q = gas_storm_flow_map(chart_point, wind, flow);
+    let normalized_radius = sample.radius / edge_scale;
+    let radial_core_weight = 1.0 - smoothstep(0.10, 0.88, normalized_radius);
+    let differential_shear = 0.34 * flow.y
+        * sin(phases.y + material_seed.w * 6.2831853) * radial_core_weight;
+    let spiral_twist = -0.58 * log(max(normalized_radius, 0.14))
+        * (1.0 - smoothstep(0.82, 1.0, normalized_radius));
+    let core_q = rotate_storm_chart(
+        flowing_q,
+        -phases.x + differential_shear + spiral_twist
+    );
+    let collar_q = rotate_storm_chart(flowing_q, -phases.y);
     let local_footprint = footprints.direction / max(storm.w, 0.001);
     let core_filter = 1.0 - smoothstep(0.8, 1.8, local_footprint * 9.2);
-    let core_coordinates = vec3<f32>(core_q * 4.8, material_seed.z + material_seed.w * 5.0);
+    let core_coordinates = vec3<f32>(
+        core_q.x * 3.8,
+        core_q.y * 6.2,
+        material_seed.z + material_seed.w * 5.0
+    );
     let core_noise = mix(0.5, value_noise(core_coordinates), core_filter);
     let core_detail_coordinates = vec3<f32>(
         core_q * 9.2 + vec2<f32>(material_seed.x, material_seed.y),

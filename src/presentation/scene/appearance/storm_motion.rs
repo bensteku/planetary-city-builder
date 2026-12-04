@@ -1,14 +1,15 @@
 use super::{
-    cloud_wind::CloudWindSpeedMultiplier,
+    cloud_wind::{CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR},
     gas_giant::{MAX_GAS_GIANT_BANDS, MAX_GAS_GIANT_STORMS},
     surface::SurfaceAppearance,
 };
 use bevy::math::DVec3;
 use bevy::prelude::{Vec3, Vec4};
+use std::f64::consts::TAU;
 
 const STORM_DRIFT_RATE_FRACTION: f64 = 0.70;
-const STORM_CORE_RATE_FRACTION: f64 = 0.45;
-const STORM_COLLAR_RATE_FRACTION: f64 = 1.15;
+const STORM_CORE_RATE_FRACTION: f64 = 1.0;
+const STORM_COLLAR_RATE_FRACTION: f64 = 1.35;
 const STORM_EDGE_RATE_FRACTION: f64 = 0.18;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,16 +83,24 @@ pub(in crate::presentation) fn evaluate_storm_motion(
 
         let circulation_harmonic = f64::from(appearance.storm_flow_profiles[storm_index].x);
         let material_seeds = appearance.storm_material_seeds[storm_index];
-        let core_phase = wind_multiplier.wrapped_bulk_phase(
+        // Storm material was rotating at the slow bulk-wind rate, while the
+        // visible cloud filaments use fine turnover and threefold advection.
+        // Add that relative fine phase to bulk so storm structure moves at a
+        // comparable game-time scale and remains continuous when W changes.
+        let core_phase = wrapped_storm_material_phase(
             elapsed_seconds,
-            wind_angular_rate,
+            wind_angular_rate * GAS_FINE_CLOUD_ADVECTION_FACTOR,
+            wind_multiplier,
             STORM_CORE_RATE_FRACTION * circulation_harmonic,
+            appearance.cloud_fine_turnover_multiplier,
             f64::from(material_seeds.x),
         );
-        let collar_phase = wind_multiplier.wrapped_bulk_phase(
+        let collar_phase = wrapped_storm_material_phase(
             elapsed_seconds,
-            wind_angular_rate,
+            wind_angular_rate * GAS_FINE_CLOUD_ADVECTION_FACTOR,
+            wind_multiplier,
             STORM_COLLAR_RATE_FRACTION * circulation_harmonic,
+            appearance.cloud_fine_turnover_multiplier,
             f64::from(material_seeds.y),
         );
         let edge_phase = wind_multiplier.wrapped_bulk_phase(
@@ -117,6 +126,29 @@ pub(in crate::presentation) fn evaluate_storm_motion(
     }
 
     motion
+}
+
+fn wrapped_storm_material_phase(
+    elapsed_seconds: f64,
+    wind_angular_rate: f64,
+    wind_multiplier: CloudWindSpeedMultiplier,
+    rate_multiplier: f64,
+    fine_turnover_multiplier: f32,
+    phase_offset_rad: f64,
+) -> f64 {
+    let bulk_phase = wind_multiplier.wrapped_bulk_phase(
+        elapsed_seconds,
+        wind_angular_rate,
+        rate_multiplier,
+        phase_offset_rad,
+    );
+    let fine_relative_phase = wind_multiplier.wrapped_fine_relative_phase(
+        elapsed_seconds,
+        wind_angular_rate,
+        rate_multiplier,
+        fine_turnover_multiplier,
+    );
+    (bulk_phase + fine_relative_phase).rem_euclid(TAU)
 }
 
 fn ambient_jet_rate_at_center(appearance: &SurfaceAppearance, center_z: f64) -> f64 {
@@ -304,8 +336,22 @@ mod tests {
         let wind = CloudWindSpeedMultiplier::default();
         let motion = evaluate_storm_motion(&appearance, elapsed_seconds, wind, 7.0e7);
         let angular_rate = f64::from(appearance.cloud_wind_speed_m_s) / 7.0e7;
-        let core = wind.wrapped_bulk_phase(elapsed_seconds, angular_rate, -0.9, 0.3);
-        let collar = wind.wrapped_bulk_phase(elapsed_seconds, angular_rate, -2.3, 1.2);
+        let core = wrapped_storm_material_phase(
+            elapsed_seconds,
+            angular_rate * GAS_FINE_CLOUD_ADVECTION_FACTOR,
+            wind,
+            -0.9,
+            appearance.cloud_fine_turnover_multiplier,
+            0.3,
+        );
+        let collar = wrapped_storm_material_phase(
+            elapsed_seconds,
+            angular_rate * GAS_FINE_CLOUD_ADVECTION_FACTOR,
+            wind,
+            -2.3,
+            appearance.cloud_fine_turnover_multiplier,
+            1.2,
+        );
 
         assert!((f64::from(motion.phases[0].x) - core).abs() < 1.0e-6);
         assert!((f64::from(motion.phases[0].y) - collar).abs() < 1.0e-6);

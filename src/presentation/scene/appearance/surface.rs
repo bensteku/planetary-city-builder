@@ -8,7 +8,7 @@ use crate::universe::{BodyKind, BodyRecord, GasGiantAppearanceSettings};
 use bevy::prelude::*;
 
 pub(in crate::presentation::scene) const SURFACE_APPEARANCE_VERSION: u32 = 2;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 27;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 30;
 const GAS_GIANT_BASE_APPEARANCE_VERSION: u32 = 19;
 const GAS_GIANT_STORM_DYNAMICS_APPEARANCE_VERSION: u32 = 21;
 const GAS_GIANT_STORM_DYNAMICS_SEED_SALT: u64 = 0x6a29_3c87_f054_b1de;

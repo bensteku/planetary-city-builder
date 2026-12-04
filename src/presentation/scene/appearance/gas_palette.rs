@@ -105,7 +105,12 @@ pub(in crate::presentation::scene::appearance) fn derive_gas_storm_color(
     };
     let hue_delta = (target_hue - family_hue + 0.5).rem_euclid(1.0) - 0.5;
     let family_pull = if warm_family { 0.56 } else { 0.28 };
-    let hue = family_hue + hue_delta * family_pull;
+    let blue_green_shift = if cool_family && family_hue < 0.62 {
+        0.025
+    } else {
+        0.0
+    };
+    let hue = family_hue + hue_delta * family_pull + blue_green_shift;
     let saturation = (family_saturation * 1.08 + 0.06).clamp(0.18, 0.94);
     let value_scale = if cool_family {
         0.74

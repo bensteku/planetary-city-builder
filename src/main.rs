@@ -15,7 +15,12 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let generated_system = generate_system(SystemId(1), 42, &GenerationConfig::default())
+    let mut default_generation_config = GenerationConfig::default();
+    // The fixed startup seed then has one marbled giant alongside two banded giants.
+    default_generation_config
+        .gas_giant_appearance
+        .marbled_style_probability = Some(0.30);
+    let generated_system = generate_system(SystemId(1), 42, &default_generation_config)
         .expect("the default system configuration is valid");
 
     let mut app = App::new();
