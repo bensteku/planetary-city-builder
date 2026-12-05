@@ -108,6 +108,10 @@ pub struct GenerationOverrides {
     pub icy_moon_probability: Option<f64>,
     /// Per-moon chance of generating a synchronous spin state.
     pub moon_tidal_lock_probability: Option<f64>,
+    /// System-wide occurrence probability applied independently to each gas giant.
+    pub ring_system_probability: Option<f64>,
+    /// Scenario control: force a ring on the gas giant with the smallest semimajor axis.
+    pub force_innermost_gas_giant_ring: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -162,6 +166,10 @@ pub struct ResolvedGenerationConfig {
     pub icy_moon_probability: f64,
     /// Per-moon chance of generating a synchronous spin state.
     pub moon_tidal_lock_probability: f64,
+    /// Global ring occurrence chance applied independently to each gas giant.
+    pub ring_system_probability: f64,
+    /// Force a generated profile on the innermost gas giant when requested.
+    pub force_innermost_gas_giant_ring: bool,
     pub star_count_probabilities: [f64; 3],
 }
 

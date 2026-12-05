@@ -1,0 +1,50 @@
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::prelude::{Assets, Handle, Mesh, Resource};
+
+const ANNULUS_SEGMENT_COUNT: u32 = 512;
+
+#[derive(Clone, Resource)]
+pub(in crate::presentation::scene) struct SharedRingMesh(
+    pub(in crate::presentation::scene) Handle<Mesh>,
+);
+
+/// Build one reusable flat annulus. The ring shader maps its shared inner edge
+/// to each profile's generated inner radius.
+pub(in crate::presentation::scene) fn create_ring_mesh(meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+    let vertex_count = ANNULUS_SEGMENT_COUNT as usize * 2;
+    let mut positions = Vec::with_capacity(vertex_count);
+    let mut normals = Vec::with_capacity(vertex_count);
+    let mut uvs = Vec::with_capacity(vertex_count);
+    let mut indices = Vec::with_capacity(ANNULUS_SEGMENT_COUNT as usize * 6);
+
+    for segment in 0..ANNULUS_SEGMENT_COUNT {
+        let angle = std::f32::consts::TAU * segment as f32 / ANNULUS_SEGMENT_COUNT as f32;
+        let direction = [angle.cos(), angle.sin()];
+        for radius in [0.5_f32, 1.0] {
+            let position = [direction[0] * radius, direction[1] * radius, 0.0];
+            positions.push(position);
+            normals.push([0.0, 0.0, 1.0]);
+            uvs.push([position[0] * 0.5 + 0.5, position[1] * 0.5 + 0.5]);
+        }
+    }
+
+    for segment in 0..ANNULUS_SEGMENT_COUNT {
+        let next = (segment + 1) % ANNULUS_SEGMENT_COUNT;
+        let inner = segment * 2;
+        let outer = inner + 1;
+        let next_inner = next * 2;
+        let next_outer = next_inner + 1;
+        indices.extend_from_slice(&[inner, outer, next_outer, inner, next_outer, next_inner]);
+    }
+
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_indices(Indices::U32(indices));
+    meshes.add(mesh)
+}

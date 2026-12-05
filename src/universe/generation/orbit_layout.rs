@@ -7,9 +7,10 @@ use super::super::model::{
 use super::random::{GenerationStage, rng_for, sample_log_range};
 
 const PLANET_ORBIT_JITTER_FRACTION: f64 = 0.1;
-const MOON_ROCHE_FACTOR: f64 = 2.5;
+/// Existing conservative floor for moon orbits; material-specific fluid Roche limits
+/// are available through the shared orbit_limits helpers for future population work.
+const MOON_MIN_INNER_RADIUS_FACTOR: f64 = 2.5;
 const MOON_CLEARANCE_FACTOR: f64 = 3.0;
-const MOON_STABLE_HILL_FRACTION: f64 = 0.3;
 
 #[derive(Clone, Copy)]
 pub(super) struct MoonOrbitBounds {
@@ -53,11 +54,11 @@ pub(super) fn stable_moon_orbit_bounds(
     config: &ResolvedGenerationConfig,
 ) -> Option<MoonOrbitBounds> {
     let planet_orbit = planet.orbit?;
-    let planet_periapsis_m = planet_orbit.semi_major_axis_m * (1.0 - planet_orbit.eccentricity);
-    let hill_radius_m = planet_periapsis_m * (planet.mass_kg / (3.0 * star_mass_kg)).cbrt();
-    let physical_inner_m =
-        (MOON_ROCHE_FACTOR * planet.radius_m).max(MOON_CLEARANCE_FACTOR * config.moon_radius_m.max);
-    let physical_outer_m = MOON_STABLE_HILL_FRACTION * hill_radius_m;
+    let hill_radius_m =
+        super::orbit_limits::hill_radius_m(planet_orbit, planet.mass_kg, star_mass_kg)?;
+    let physical_inner_m = (MOON_MIN_INNER_RADIUS_FACTOR * planet.radius_m)
+        .max(MOON_CLEARANCE_FACTOR * config.moon_radius_m.max);
+    let physical_outer_m = super::orbit_limits::stable_hill_outer_radius_m(hill_radius_m)?;
     let inner_m = physical_inner_m / (1.0 - config.moon_eccentricity.max);
     let outer_m = physical_outer_m / (1.0 + config.moon_eccentricity.max);
     (inner_m.is_finite() && outer_m.is_finite() && outer_m > inner_m)

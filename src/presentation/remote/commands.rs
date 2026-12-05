@@ -36,7 +36,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene, generation provenance, physical values, overrides, spin and orbit data"
+                "result": "read-only scene, generation provenance, physical values, overrides, spin, orbit, and ring generation outcomes/profiles"
             },
             "game.capture": {
                 "params": {
@@ -69,11 +69,61 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "angles_rad": "radians",
             "spin.angular_speed_rad_s": "signed radians per second",
             "spin.phase_at_epoch_rad": "radians at simulation time zero",
-            "spin.pole_system": "unit vector in the system reference frame"
+            "spin.pole_system": "unit vector in the system reference frame",
+            "ring.inner_radius_m and ring.outer_radius_m": "meters from the host center",
+            "ring_presentation.display_inner_radius and display_outer_radius": "current display-space radii from the host center",
+            "ring_presentation.projected_width_px and projected_grain_size_px": "estimated screen-space radial and grain sizes in physical pixels",
+            "ring.material_density_kg_m3": "kilograms per cubic meter",
+            "ring.normal_optical_depth": "dimensionless normal optical depth",
+            "ring.reference_mean_motion_rad_s": "radians per second, derived from host mass and ring radius"
+        },
+        "ring_generation_schema": {
+            "body_field": "bodies[].ring_generation",
+            "null_for": "stars, rocky planets, and moons",
+            "statuses": {
+                "no_occurrence": "occurrence_probability and occurrence_draw; the draw did not pass the occurrence check",
+                "no_stable_region": "occurrence provenance, sampled material and density, Roche/Hill radii, stable outer bound, and rejected radial interval",
+                "generated": "occurrence provenance, forced flag, and profile"
+            },
+            "material_values": ["water_ice", "silicate_rock", "dusty_mix"],
+            "profile_fields": {
+                "seed": "u64 shader/profile seed",
+                "version": "ring profile generator version",
+                "inner_radius_m": "inner edge from the host center, meters",
+                "outer_radius_m": "outer edge from the host center, meters",
+                "roche_radius_m": "fluid Roche estimate for the host and material density, meters",
+                "hill_radius_m": "Hill estimate using host pericenter and total stellar mass, meters",
+                "stable_outer_bound_m": "conservative stable fraction of Hill radius, meters",
+                "material": "bounded material family",
+                "material_density_kg_m3": "sampled material density, kilograms per cubic meter",
+                "color_srgb": "bounded RGB triplet",
+                "normal_optical_depth": "dimensionless normal optical depth",
+                "roughness": "dimensionless visual material control",
+                "grain_scale_radial_fraction": "visual grain scale as a fraction of ring width",
+                "clump_strength": "dimensionless visual clump control",
+                "facet_slope_rad": "virtual facet slope in ring-local space; no geometric thickness",
+                "gaps": "radial intervals with inner_fraction, outer_fraction, and residual_optical_depth",
+                "phase_at_epoch_rad": "seeded phase in radians at simulation time zero",
+                "reference_mean_motion_rad_s": "Keplerian angular speed at the geometric-mean ring radius"
+            }
+        },
+        "ring_generation_settings": {
+            "ring_system_probability": "overrides.ring_system_probability; finite value in 0..=1, default 0.35 per gas giant",
+            "force_innermost_gas_giant_ring": "overrides.force_innermost_gas_giant_ring; boolean, default false; forces the smallest-semimajor-axis gas giant and errors if no stable profile can be generated"
+        },
+        "ring_presentation_schema": {
+            "body_field": "bodies[].ring_presentation; null when no ring proxy exists",
+            "lod_weights": {
+                "distant": "filtered annulus contribution",
+                "intermediate": "band-clumping contribution",
+                "close": "particle-like facet contribution; shader-only virtual normals"
+            },
+            "motion_detail_visibility": "current screen-space visibility after differential-shear filtering",
+            "phase_at_inner_rad, phase_at_middle_rad, phase_at_outer_rad": "wrapped shader phases evaluated from sandbox time and host mass"
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with profile_weights, optional physical overrides, and gas_giant_appearance controls"
+            "config": "GenerationConfig with profile_weights, optional physical overrides, ring_system_probability (0..=1; default 0.35 per gas giant), force_innermost_gas_giant_ring (boolean), and gas_giant_appearance controls"
         },
         "set_frame_pair_orbit": {
             "frame_id": "orbital frame whose two direct members form a barycentric pair",

@@ -190,6 +190,28 @@ pub(super) fn inspect_scene(
                 "noise_strength": body.appearance.noise_strength,
                 "temporary_relief_strength": body.appearance.relief_strength
             });
+            let ring_presentation = presentation
+                .rings
+                .iter()
+                .find(|ring| ring.body_id == body.body_id)
+                .map(|ring| {
+                    let telemetry = ring.telemetry;
+                    json!({
+                        "display_inner_radius": telemetry.display_inner_radius,
+                        "display_outer_radius": telemetry.display_outer_radius,
+                        "lod_weights": {
+                            "distant": telemetry.lod_weights[0],
+                            "intermediate": telemetry.lod_weights[1],
+                            "close": telemetry.lod_weights[2]
+                        },
+                        "projected_width_px": telemetry.projected_width_px,
+                        "projected_grain_size_px": telemetry.projected_grain_size_px,
+                        "motion_detail_visibility": telemetry.motion_detail_visibility,
+                        "phase_at_inner_rad": telemetry.phase_inner_rad,
+                        "phase_at_middle_rad": telemetry.phase_middle_rad,
+                        "phase_at_outer_rad": telemetry.phase_outer_rad
+                    })
+                });
             Some(json!({
                 "id": body.body_id,
                 "parent_id": record.parent,
@@ -212,6 +234,8 @@ pub(super) fn inspect_scene(
                 "spin_is_override": record.spin_is_override,
                 "orbit": record.orbit,
                 "orbit_is_override": record.orbit_is_override,
+                "ring_generation": record.ring_generation,
+                "ring_presentation": ring_presentation,
             }))
         })
         .collect();

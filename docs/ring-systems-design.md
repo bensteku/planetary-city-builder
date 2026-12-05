@@ -1,6 +1,6 @@
 # Ring systems
 
-**Status** — Owner-directed design specification. The occurrence control, physically conditioned variation and default startup showcase requirement are decided. Numeric population distributions and several shader treatments remain provisional or open.
+**Status** — Owner-directed design specification. The global 35% gas-giant occurrence rate, physically conditioned variation and default startup showcase requirement are decided. Step A generation and inspection are implemented. The first Step B shader implementation is ready for owner visual review; Step C remains unstarted. Some profile distributions and shader treatments remain provisional.
 
 **Purpose** — Specify seeded, inspectable ring systems for gas giants, including plausible generation bounds, system-view presentation, shader detail across zoom levels, lighting and verification. Ring particles remain an implicit visual population.
 
@@ -26,7 +26,7 @@ This document complements [world generation](design/world-generation.md), [rende
 
 ### 2.1 Occurrence frequency and deterministic variation
 
-Expose a ring occurrence probability or equivalent frequency setting for eligible gas giants, validated to a finite range from zero to one. Sample each host from its own stable random stream keyed by system seed, stable host ID and a ring-generation stage. This makes the frequency reproducible and prevents unrelated generator changes from reshuffling ring outcomes.
+Expose `ring_system_probability` in generation overrides, validated to a finite range from zero to one. Its default is a flat global 35% chance per gas giant; it does not vary by profile and never applies to rocky planets or moons. Sample each host from its own stable random stream keyed by system seed, stable host ID and a ring-generation stage. This makes the frequency reproducible and prevents unrelated generator changes from reshuffling ring outcomes.
 
 The general probability remains a population control. A forced-host selector is a separate generation override for repeatable scenarios, including the default startup showcase. Resolve the startup selector by ascending physical semimajor axis, with stable body ID as a deterministic tie-break. If the required selector cannot resolve to a gas giant, report a generation/configuration error rather than silently presenting a ring on another body.
 
@@ -37,7 +37,7 @@ A compact ring record should include enough resolved information to reproduce an
 - Stable host ID, ring seed and profile/generator version.
 - Inner and outer radial extents in meters.
 - A bounded material/composition family, albedo/color range and roughness/particle reflectance controls.
-- A compact radial optical-depth profile: baseline density, broad band and gap intervals, and seeded clumping or wave strengths.
+- A compact radial optical-depth profile: baseline normal optical depth, broad gap intervals, and seeded clumping strength.
 - Seeded grain scale, clump scale and facet/normal controls used by the shader to create view-dependent depth cues; these are presentation parameters, not individually resolved particle sizes.
 - Any art-direction multipliers that alter physical presentation, clearly distinguished from derived physical values.
 
@@ -45,7 +45,7 @@ Represent radial bands/gaps with a small fixed maximum or a compact deterministi
 
 ### 2.3 Plausibility-conditioned profile sampling
 
-Random variation must be conditioned on the host's physical values, composition choices and available stable circumplanetary region. Use the existing orbit-layout constraints as a starting point, with units and assumptions made explicit. For a gas giant orbiting a star, a Hill-radius approximation is:
+Random variation must be conditioned on the host's physical values, composition choices and available stable circumplanetary region. Shared Hill and fluid-Roche estimators live in the generation `orbit_limits` module; feature-specific placement policies use those estimates without duplicating their formulas. For a gas giant orbiting a star, a Hill-radius approximation is:
 
 - Hill radius ≈ host orbital pericenter distance × cube root of (host mass / (3 × perturbing-star mass)).
 
@@ -53,9 +53,11 @@ For a fluid satellite-density approximation, a Roche scale is:
 
 - Roche radius ≈ 2.44 × host radius × cube root of (host density / ring-material density).
 
-These are useful priors and bounds, not universal hard laws for every ring. The outer edge must remain inside a conservative stable fraction of the host's Hill region. The inner edge must remain outside the solid host surface. Use the Roche scale to shape the likelihood of dense bands and sparse material: dense rings are more likely near or inside the relevant disruption zone, while sparse or moonlet-like material may extend beyond it. Do not require every ring edge to lie inside the Roche radius.
+These are useful priors and bounds, not universal hard laws for every ring. The Hill estimate uses total stellar mass as a conservative perturbing mass in multiple-star systems; the outer edge must remain inside 0.3 of the resulting Hill radius. The sampled inner edge is 1.03 to 1.1124 host radii, outside the solid surface. Material density is sampled by family: water ice 450–1,000 kg/m³, dusty mix 1,000–2,200 kg/m³ and silicate rock 2,200–3,600 kg/m³. The Roche scale shapes the radial extent using optical depth as a simple density proxy: profiles with normal optical depth at least 0.9 cap their Roche extension between 0.9 and 1.2 times the Roche radius; sparser profiles may extend between 1.2 and 2.0 times it. The final cap is the smaller of this Roche-informed extent and 0.3 of the Hill radius. Do not require every ring edge to lie inside the Roche radius.
 
-Sample width only from the radial interval that remains after applying the host-surface and stable-region limits. Choose gap count, position and width from bounded profiles that fit inside the generated ring bounds; avoid overlapping intervals that produce invalid or vanishing ring systems. Vary material appearance within bounded families (for example, icy, dusty or darker rocky mixes) rather than assigning unconstrained colors independently of composition.
+Moon orbit planning uses the same Hill-radius estimator and stable fraction. Its existing minimum inner clearance (2.5 host radii or three maximum moon radii, whichever is larger) remains a separate moon-placement policy. The shared fluid-Roche helper accepts the satellite-material density and is available for the follow-on moon design; this Step A change does not revise that policy.
+
+Sample outer radius logarithmically from at least 1.2 times the inner radius to the remaining Roche/Hill cap. Choose zero to four non-overlapping gap intervals with bounded positions and widths; all intervals fit within the generated annulus. Vary material appearance within bounded families (icy, dusty or rocky) rather than assigning unconstrained colors independently of composition.
 
 Keep rotational motion physically linked to the generated radii and host mass. Derive local Keplerian angular speed as sqrt(G × host mass / r³), so different systems naturally receive different orbital speeds; seed each profile's initial azimuthal arrangement and phase independently. Do not sample an unrelated free rotation rate. If a later art-direction speed multiplier is needed, constrain it around the derived rate, report it as a presentation approximation and keep it separate from the physical orbit rate.
 
@@ -135,7 +137,7 @@ These proposed work boundaries prioritize a ring-only first win and keep moon po
 - Expose generation outcomes and profile parameters through game.inspect/game.describe.
 - Verify same seed/config/version reproduction and a batch of generated bounds, materials, widths, gaps and occurrence frequency.
 
-**Review gate:** Configured occurrence frequency is reflected across reproducible generated batches; profiles vary visibly but remain inside host-surface/Roche/Hill-informed constraints; default cargo run --release always displays a ring on its innermost gas giant; inspection explains each generated/forced result.
+**Review gate:** Configured occurrence frequency is reflected across reproducible generated batches; profiles vary while remaining inside host-surface/Roche/Hill-informed constraints; default cargo run --release always generates a ring profile for its innermost gas giant; inspection explains each generated/forced result. Step B makes that profile visible.
 
 ### Step B — Annulus shader and zoom transitions
 
@@ -145,6 +147,18 @@ These proposed work boundaries prioritize a ring-only first win and keep moon po
 - Add deterministic differential orbital motion from sandbox time and host mass.
 
 **Review gate:** Ring bands and bounds remain aligned with host and satellites across scale modes; the particle pattern is stable under camera motion and time seeking; all three LODs transition smoothly without visible popping or pattern crawl; particle facets retain a convincing 3D lighting response as the camera rotates.
+
+**Current implementation for review (provisional, 2026-12-05):** The Bevy material uses one shared 512-segment flat annulus only as raster coverage; a ring-specific WESL shader supplies the seeded bands, optical depth, gaps, clumps and particle-like flecks. Close flecks are shader cells with ring-local virtual normals, not meshes or thickened geometry. The renderer currently multiplies the generated grain scale by 3.0 for legibility and applies a minimum diffuse fill of 0.08 after PBR lighting; both are presentation adjustments, not physical particle measurements or albedos. It also uses the host's bounded presentation illumination gain. In the fixed seed-42 startup system, `planet-1`'s ring projects to about 0.92 px in the full overview and is therefore subpixel; when focused at 1.74 display units, its projected radial width is about 104 px and the shader detail is visible. These captures validate shader loading and basic appearance, not every Step B review criterion. Owner visual review remains open.
+
+**Shader visual-review pass (2026-12-05):** The first owner capture read as a textured geometric band, with weak radial structure and no visible breakup into particles. The shader now combines filtered broad optical-depth zones, seeded narrow ringlets, sheared mid-scale streaks and clumping, and irregular polygonal shader flecks with virtual normals. The close LOD fades the continuous annulus into the shader flecks; no particle meshes or geometric thickness were added. In the release seed-42 capture at an 87 px projected radial width, the annulus shows clearer radial structure and the owner reports a substantial improvement. Close particle appearance remains provisional: current navigation frames the host rather than a ring sector, so the high-zoom view is deferred until a minor-object close-up can frame the ring interior. The default generated inner edge is 1.06 host radii and its radial extent is 1.31 host radii; the inner-edge distribution remains open for owner direction because it reads too close to the planet. Step B is not complete.
+
+**Pseudo-gap particle-density correction (2026-12-05):** The outer-planet review capture showed jagged flecks inside narrow shader-generated ringlets. Close-fleck occupancy and opacity now follow the filtered radial density, including ringlet and authored-gap masks, so both the count and brightness of flecks taper in low-density lanes. `cargo check` and release shader loading passed. A usable visual recheck remains pending: RPC captures from the latest run were black both at the focused outer planet and under temporary neutral debug fill, so they could not verify this visual correction.
+
+**Fixed radial gaps under orbital motion (2026-12-05):** Owner review observed that the pseudo-gaps appeared to wander as simulation time advanced. The time-varying Keplerian clump field had been multiplying optical depth and thereby moving the apparent gap profile. Radial optical depth is now derived only from the seeded, static band and gap masks. Time-varying clumps affect shading and shader-particle placement only where the static radial profile is dense; the close-LOD transition retains the static smooth profile in sparse lanes. Release shader loading and `cargo check` passed. A paired-time visual capture remains pending, so the visual behavior still needs owner review.
+
+**Moving-artifact follow-up (2026-12-06):** The owner still observed apparent gaps moving after the prior separation passes. The phase-shifted angle had remained in the clump/streak coordinates, so those detail patterns still moved with sandbox time. Clump and streak fields now use static ring-local coordinates; the annulus color, optical depth, and particle fill mask are static; and time-varying per-cell dropout is removed. Phase samples affect only the particle coordinate/appearance field. The phase-quality uniforms had been zeroed in that earlier pass; the phase-alias correction below restores them only for safely fading particle motion.
+
+**Phase-table alias correction (2026-12-06):** Read-only inspection of the default seed-42 outer giant at 2,992,114.83 simulated seconds (86,400x time scale) found a ring span of 28.10–57.54 million meters and host mass 1.05181e26 kg. With 32 radial phase samples, adjacent samples should differ by 81.87 radians; wrapped shortest-arc interpolation reduces that to 0.19 radians, discarding 13 turns. The CPU phase-quality calculation correctly returns zero above its 3.1-radian limit, but the prior presentation code sent zero diagnostics unconditionally, so the shader still used aliased phases for the grain coordinates. The renderer now passes phase quality, screen visibility and epoch phase; the shader circularly blends dynamic phase toward epoch phase as samples become unsafe. Static radial bands/gaps are unchanged. `cargo fmt --all --check`, `cargo check --features dev-control --locked`, and release shader loading passed. A paired-time visual confirmation remains open.
 
 ### Step C — Shadows, visual review and follow-up
 

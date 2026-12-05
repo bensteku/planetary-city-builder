@@ -254,6 +254,7 @@ mod tests {
                 spin_is_override: false,
                 orbit: None,
                 orbit_is_override: false,
+                ring_generation: None,
             },
             BodyRecord {
                 id: planet_id,
@@ -278,6 +279,7 @@ mod tests {
                     mean_motion_override_rad_s: None,
                 }),
                 orbit_is_override: false,
+                ring_generation: None,
             },
             BodyRecord {
                 id: moon_id,
@@ -302,6 +304,7 @@ mod tests {
                     mean_motion_override_rad_s: None,
                 }),
                 orbit_is_override: false,
+                ring_generation: None,
             },
         ];
         let mut positions = Vec::new();

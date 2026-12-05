@@ -1,5 +1,6 @@
 use super::{
-    appearance::SolarMappedMaterial,
+    appearance::{RingDisplayMaterial, SolarMappedMaterial},
+    geometry::SharedRingMesh,
     setup::populate_presentation,
     state::{
         PendingSystemReplacement, PresentationState, RegenerationDiagnostics, SharedSphereMeshes,
@@ -20,7 +21,9 @@ pub(super) fn apply_pending_regeneration(
     display_scale: Res<DisplayScale>,
     mut diagnostics: ResMut<RegenerationDiagnostics>,
     sphere_meshes: Res<SharedSphereMeshes>,
+    ring_mesh: Res<SharedRingMesh>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
+    mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     star_lights: Query<Entity, With<StarLight>>,
     #[cfg(feature = "dev-control")] mut actions: ResMut<ActionQueue>,
     #[cfg(not(feature = "dev-control"))] _actions: ResMut<ActionQueue>,
@@ -31,12 +34,16 @@ pub(super) fn apply_pending_regeneration(
     let replacement_start = Instant::now();
     diagnostics.previous_body_count = presentation.bodies.len();
     diagnostics.previous_frame_count = presentation.frames.len();
-    diagnostics.reclaimed_material_count = presentation.bodies.len();
+    diagnostics.reclaimed_material_count = presentation.bodies.len() + presentation.rings.len();
 
     for body in &presentation.bodies {
         commands.entity(body.domain_entity).despawn();
         commands.entity(body.proxy_entity).despawn();
         materials.remove(body.material.id());
+    }
+    for ring in &presentation.rings {
+        commands.entity(ring.proxy_entity).despawn();
+        ring_materials.remove(ring.material.id());
     }
     for frame in &presentation.frames {
         commands.entity(frame.domain_entity).despawn();
@@ -70,12 +77,14 @@ pub(super) fn apply_pending_regeneration(
     populate_presentation(
         &mut commands,
         &sphere_meshes,
+        &ring_mesh.0,
         bodies,
         frames,
         metadata.seed,
         *display_scale,
         metadata.resolved_config.gas_giant_appearance,
         &mut materials,
+        &mut ring_materials,
         &mut presentation,
     );
     diagnostics.current_body_count = presentation.bodies.len();

@@ -13,6 +13,8 @@ mod physical_record_edits;
 mod position_update;
 mod proxy_update;
 mod regeneration;
+mod ring_motion;
+mod ring_visuals;
 mod setup;
 mod state;
 #[cfg(test)]
@@ -52,6 +54,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<PendingSystemReplacement>()
         .init_resource::<RegenerationDiagnostics>()
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
+        .add_plugins(MaterialPlugin::<appearance::RingDisplayMaterial>::default())
         .add_systems(Startup, setup::spawn_system_scene)
         .add_systems(
             Update,
@@ -62,6 +65,7 @@ impl Plugin for SystemScenePlugin {
                 regeneration::apply_pending_regeneration,
                 position_update::update_scene_positions,
                 proxy_update::update_body_proxies,
+                ring_visuals::update_ring_proxies,
                 orbit_visuals::update_orbit_visuals,
                 navigation::advance_navigation_state,
                 navigation::update_navigation_camera,

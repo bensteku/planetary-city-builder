@@ -1,0 +1,215 @@
+use super::ring_motion::evaluate_ring_phases;
+use super::{
+    appearance::{RingDisplayMaterial, RingDisplayUniform},
+    geometry::smoothstep01,
+    navigation::vertical_fov,
+    state::{
+        PresentationState, PrimaryWindowSingle, RingPresentationTelemetry, RingProxy,
+        SceneCameraSingle,
+    },
+};
+use crate::presentation::DisplayScale;
+use crate::universe::{BodyRecord, RingGenerationOutcome, RingSystemProfile, SandboxClock};
+use bevy::math::{DQuat, DVec3};
+use bevy::prelude::*;
+
+const INTERMEDIATE_START_PX: f32 = 8.0;
+const INTERMEDIATE_FULL_PX: f32 = 40.0;
+const PARTICLE_FADE_START_PX: f32 = 0.45;
+const PARTICLE_FADE_FULL_PX: f32 = 1.2;
+// Presentation-only enlargement of shader flecks; generated ring data stays physical.
+const RING_GRAIN_DISPLAY_SCALE: f32 = 3.0;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn update_ring_proxies(
+    clock: Res<SandboxClock>,
+    camera: SceneCameraSingle,
+    window: PrimaryWindowSingle,
+    mut presentation: ResMut<PresentationState>,
+    body_records: Query<&BodyRecord>,
+    mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
+    mut ring_proxies: Query<(&RingProxy, &mut Transform)>,
+) {
+    let (camera, camera_transform, projection) = *camera;
+    let viewport_height = camera
+        .physical_viewport_size()
+        .map_or_else(
+            || UVec2::new(window.physical_width(), window.physical_height()),
+            |size| size,
+        )
+        .y as f32;
+    let camera_position = camera_transform.translation();
+    let view_direction = camera_transform.forward().as_vec3();
+    let pixels_per_display_unit =
+        viewport_pixels_per_unit(viewport_height, vertical_fov(projection));
+    let elapsed_seconds = clock.elapsed_seconds();
+
+    for ring_index in 0..presentation.rings.len() {
+        let body_index = presentation.rings[ring_index].body_index;
+        let domain_entity = presentation.rings[ring_index].domain_entity;
+        let proxy_entity = presentation.rings[ring_index].proxy_entity;
+        let body_id = presentation.rings[ring_index].body_id;
+        let material_handle = presentation.rings[ring_index].material.clone();
+        let Some(body_link) = presentation.bodies.get(body_index) else {
+            continue;
+        };
+        if body_link.body_id != body_id || body_link.domain_entity != domain_entity {
+            continue;
+        }
+        let Ok(body) = body_records.get(domain_entity) else {
+            continue;
+        };
+        let Some(profile) = generated_profile(body) else {
+            continue;
+        };
+        let Some(display_position) = presentation.display_positions.get(body_index).copied() else {
+            continue;
+        };
+        let Some(display_radius) = presentation.display_radii.get(body_index).copied() else {
+            continue;
+        };
+        let Some(physical_position_m) = presentation.physical_positions_m.get(body_index).copied()
+        else {
+            continue;
+        };
+        if !display_radius.is_finite() || display_radius <= 0.0 {
+            continue;
+        }
+
+        let inner_radius =
+            (profile.inner_radius_m / body.radius_m * f64::from(display_radius)) as f32;
+        let outer_radius =
+            (profile.outer_radius_m / body.radius_m * f64::from(display_radius)) as f32;
+        if !inner_radius.is_finite() || !outer_radius.is_finite() || outer_radius <= inner_radius {
+            continue;
+        }
+
+        let spin_pole = DVec3::from_array(body.spin.pole_system);
+        let ring_frame = DQuat::from_rotation_arc(DVec3::Z, spin_pole);
+        let basis_u = (ring_frame * DVec3::X).as_vec3();
+        let basis_v = (ring_frame * DVec3::Y).as_vec3();
+        let basis_n = (ring_frame * DVec3::Z).as_vec3();
+        let rotation = Quat::from_xyzw(
+            ring_frame.x as f32,
+            ring_frame.y as f32,
+            ring_frame.z as f32,
+            ring_frame.w as f32,
+        );
+
+        let physical_per_display_unit =
+            (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32 / display_radius;
+        let physical_center =
+            (physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT).as_vec3();
+        let physical_offset = physical_center - display_position * physical_per_display_unit;
+        let position_transform = Vec4::new(
+            physical_per_display_unit,
+            physical_offset.x,
+            physical_offset.y,
+            physical_offset.z,
+        );
+
+        let projected_width_px = projected_size_pixels(
+            (outer_radius - inner_radius) as f64,
+            display_position,
+            camera_position,
+            view_direction,
+            pixels_per_display_unit,
+        );
+        let projected_grain_size_px =
+            projected_width_px * profile.grain_scale_radial_fraction * RING_GRAIN_DISPLAY_SCALE;
+        let intermediate_lod = smoothstep01(
+            (projected_width_px - INTERMEDIATE_START_PX)
+                / (INTERMEDIATE_FULL_PX - INTERMEDIATE_START_PX),
+        );
+        let close_lod = smoothstep01(
+            (projected_grain_size_px - PARTICLE_FADE_START_PX)
+                / (PARTICLE_FADE_FULL_PX - PARTICLE_FADE_START_PX),
+        );
+
+        let (phase_samples, phase_gradient, phase_quality, phase_summary) =
+            evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
+        let approximate_phase_change_per_pixel = phase_gradient / projected_width_px.max(1.0);
+        let screen_motion_visibility = phase_quality
+            * (1.0 - smoothstep01((approximate_phase_change_per_pixel - 0.75) / (2.4 - 0.75)));
+
+        let mut uniform = RingDisplayUniform::from_profile(profile);
+        uniform.position_transform = position_transform;
+        uniform.detail.x *= RING_GRAIN_DISPLAY_SCALE;
+        uniform.detail.z = intermediate_lod;
+        uniform.detail.w = close_lod;
+        uniform.lod = Vec4::new(
+            1.0 - intermediate_lod,
+            intermediate_lod * (1.0 - close_lod),
+            intermediate_lod * close_lod,
+            projected_width_px,
+        );
+        // Keep the static annulus independent from motion quality. The shader
+        // uses these diagnostics only to fade unsafe grain-phase interpolation
+        // back to the profile's seeded epoch phase.
+        uniform.motion = Vec4::new(
+            phase_quality,
+            screen_motion_visibility,
+            profile.phase_at_epoch_rad as f32,
+            body_link.lighting_gain,
+        );
+        uniform.basis_u = basis_u.extend(0.0);
+        uniform.basis_v = basis_v.extend(0.0);
+        uniform.basis_n = basis_n.extend(0.0);
+        uniform.phase_samples = phase_samples;
+
+        if let Some(mut material) = ring_materials.get_mut(&material_handle) {
+            material.extension.params = uniform;
+        }
+        if let Ok((proxy, mut transform)) = ring_proxies.get_mut(proxy_entity) {
+            debug_assert_eq!(proxy.body_id, body_id);
+            transform.translation = display_position;
+            transform.rotation = rotation;
+            transform.scale = Vec3::splat(outer_radius);
+        }
+
+        presentation.rings[ring_index].telemetry = RingPresentationTelemetry {
+            display_inner_radius: inner_radius,
+            display_outer_radius: outer_radius,
+            lod_weights: [
+                1.0 - intermediate_lod,
+                intermediate_lod * (1.0 - close_lod),
+                intermediate_lod * close_lod,
+            ],
+            projected_width_px,
+            projected_grain_size_px,
+            motion_detail_visibility: screen_motion_visibility,
+            phase_inner_rad: phase_summary[0],
+            phase_middle_rad: phase_summary[1],
+            phase_outer_rad: phase_summary[2],
+        };
+    }
+}
+
+fn generated_profile(body: &BodyRecord) -> Option<&RingSystemProfile> {
+    match body.ring_generation.as_ref()? {
+        RingGenerationOutcome::Generated { profile, .. } => Some(profile),
+        RingGenerationOutcome::NoOccurrence { .. }
+        | RingGenerationOutcome::NoStableRegion { .. } => None,
+    }
+}
+
+fn viewport_pixels_per_unit(viewport_height: f32, vertical_fov: f32) -> f32 {
+    if viewport_height <= 0.0 || !viewport_height.is_finite() || vertical_fov <= 0.0 {
+        return 0.0;
+    }
+    viewport_height / (2.0 * (vertical_fov * 0.5).tan())
+}
+
+fn projected_size_pixels(
+    display_size: f64,
+    display_position: Vec3,
+    camera_position: Vec3,
+    view_direction: Vec3,
+    pixels_per_display_unit: f32,
+) -> f32 {
+    let depth = (display_position - camera_position).dot(view_direction);
+    if depth <= 0.0 || pixels_per_display_unit <= 0.0 {
+        return 0.0;
+    }
+    (display_size as f32 * pixels_per_display_unit / depth).max(0.0)
+}

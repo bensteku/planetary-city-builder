@@ -190,6 +190,7 @@ pub(super) fn append_planets_and_moons(
                 spin_is_override: false,
                 orbit: Some(orbit),
                 orbit_is_override: false,
+                ring_generation: None,
             });
         }
     }

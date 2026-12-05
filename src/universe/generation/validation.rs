@@ -78,6 +78,22 @@ pub(super) fn validate_generated_bodies(
         if !body.spin.is_valid() {
             return Err(GenerationError::InvalidDerivedValue("body spin"));
         }
+        match (body.kind, body.ring_generation.as_ref()) {
+            (BodyKind::GasGiant, Some(outcome)) => {
+                super::ring_validation::validate_ring_generation(body, outcome)?;
+            }
+            (BodyKind::GasGiant, None) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "gas giant ring generation outcome",
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "ring generation on non-gas-giant body",
+                ));
+            }
+            (_, None) => {}
+        }
         if body.kind == BodyKind::Star {
             ensure_positive_finite("stellar luminosity", body.luminosity_w.unwrap_or(f64::NAN))?;
         } else if body.luminosity_w.is_some() {

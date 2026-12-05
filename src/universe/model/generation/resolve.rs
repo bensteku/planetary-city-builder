@@ -181,6 +181,10 @@ impl GenerationConfig {
             moon_tidal_lock_probability: overrides.moon_tidal_lock_probability.unwrap_or_else(
                 || blend_probability(|profile| profile.moon_tidal_lock_probability),
             ),
+            ring_system_probability: overrides
+                .ring_system_probability
+                .unwrap_or(DEFAULT_RING_SYSTEM_PROBABILITY),
+            force_innermost_gas_giant_ring: overrides.force_innermost_gas_giant_ring,
             star_count_probabilities,
         };
 
@@ -222,6 +226,7 @@ impl GenerationConfig {
         validate_probability("gas giant", resolved.gas_giant_probability)?;
         validate_probability("icy moon", resolved.icy_moon_probability)?;
         validate_probability("moon tidal lock", resolved.moon_tidal_lock_probability)?;
+        validate_probability("ring system", resolved.ring_system_probability)?;
 
         validate_range_bounds(
             "star mass",

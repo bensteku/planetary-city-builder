@@ -3,6 +3,7 @@ mod gas_giant;
 mod gas_palette;
 mod jet_phase;
 mod lighting;
+mod ring_material;
 mod seed;
 mod storm_motion;
 mod surface;
@@ -18,6 +19,9 @@ pub(in crate::presentation::scene) use lighting::{
     DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, SolarMappedLighting,
     SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
     presentation_illumination_gain, solar_luminous_power_lm,
+};
+pub(in crate::presentation::scene) use ring_material::{
+    RING_PHASE_SAMPLE_COUNT, RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
 };
 pub(in crate::presentation) use storm_motion::{StormMotionUniforms, evaluate_storm_motion};
 pub(in crate::presentation::scene) use surface::{SurfaceAppearance, surface_appearance};

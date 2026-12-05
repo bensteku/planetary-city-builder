@@ -87,6 +87,7 @@ pub(super) fn generate_stars(
             spin_is_override: false,
             orbit: None,
             orbit_is_override: false,
+            ring_generation: None,
         });
     }
     let total_mass_kg = stars.iter().map(|star| star.mass_kg).sum::<f64>();

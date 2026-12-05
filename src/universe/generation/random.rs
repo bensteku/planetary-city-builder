@@ -39,6 +39,11 @@ pub(super) enum GenerationStage {
     MoonSpinPeriod = 35,
     MoonSpinDirection = 36,
     MoonSpinPhase = 37,
+    RingOccurrence = 38,
+    RingMaterial = 39,
+    RingProfile = 40,
+    RingStructure = 41,
+    RingPhase = 42,
 }
 
 pub(super) fn sample_profiled_count(

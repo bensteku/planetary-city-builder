@@ -102,6 +102,7 @@ pub(super) fn generate_planets(
                 None,
             )),
             orbit_is_override: false,
+            ring_generation: None,
         });
     }
     Ok(planets)

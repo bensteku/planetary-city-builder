@@ -1,5 +1,5 @@
 use super::super::actions::GameAction;
-use super::appearance::{SolarMappedMaterial, SurfaceAppearance};
+use super::appearance::{RingDisplayMaterial, SolarMappedMaterial, SurfaceAppearance};
 use super::geometry::SPHERE_LOD_LEVEL_COUNT;
 use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
 use bevy::math::DVec3;
@@ -16,6 +16,11 @@ pub(in crate::presentation::scene) struct SelectionIndicator;
 pub(in crate::presentation::scene) struct RenderProxy {
     pub(in crate::presentation::scene) body_id: BodyId,
     pub(in crate::presentation::scene) mesh_lod_index: usize,
+}
+
+#[derive(Component)]
+pub(in crate::presentation::scene) struct RingProxy {
+    pub(in crate::presentation::scene) body_id: BodyId,
 }
 
 #[derive(Component)]
@@ -97,6 +102,29 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation::scene) material: Handle<SolarMappedMaterial>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::presentation) struct RingPresentationTelemetry {
+    pub(in crate::presentation) display_inner_radius: f32,
+    pub(in crate::presentation) display_outer_radius: f32,
+    pub(in crate::presentation) lod_weights: [f32; 3],
+    pub(in crate::presentation) projected_width_px: f32,
+    pub(in crate::presentation) projected_grain_size_px: f32,
+    pub(in crate::presentation) motion_detail_visibility: f32,
+    pub(in crate::presentation) phase_inner_rad: f32,
+    pub(in crate::presentation) phase_middle_rad: f32,
+    pub(in crate::presentation) phase_outer_rad: f32,
+}
+
+#[derive(Clone)]
+pub(in crate::presentation) struct PresentationRing {
+    pub(in crate::presentation) body_id: BodyId,
+    pub(in crate::presentation::scene) body_index: usize,
+    pub(in crate::presentation::scene) domain_entity: Entity,
+    pub(in crate::presentation::scene) proxy_entity: Entity,
+    pub(in crate::presentation::scene) material: Handle<RingDisplayMaterial>,
+    pub(in crate::presentation) telemetry: RingPresentationTelemetry,
+}
+
 #[derive(Clone)]
 pub(in crate::presentation) struct PresentationFrame {
     pub(in crate::presentation) id: OrbitalFrameId,
@@ -107,6 +135,7 @@ pub(in crate::presentation) struct PresentationFrame {
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct PresentationState {
     pub(in crate::presentation) bodies: Vec<PresentationBody>,
+    pub(in crate::presentation) rings: Vec<PresentationRing>,
     pub(in crate::presentation) frames: Vec<PresentationFrame>,
     pub(in crate::presentation) display_positions: Vec<Vec3>,
     pub(in crate::presentation) display_radii: Vec<f32>,

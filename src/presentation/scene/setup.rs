@@ -1,12 +1,14 @@
 use super::{
     appearance::{
-        SolarMappedLighting, SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
-        solar_luminous_power_lm, surface_appearance,
+        RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension, SolarMappedLighting,
+        SolarMappedMaterial, SolarMappedUniform, body_material_for_kind, solar_luminous_power_lm,
+        surface_appearance,
     },
-    geometry::create_sphere_lod_meshes,
+    geometry::{SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes},
     state::{
-        PresentationBody, PresentationFrame, PresentationState, RenderProxy, SelectionIndicator,
-        SharedSphereMeshes, StarLight, SystemCamera,
+        PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
+        RingPresentationTelemetry, RingProxy, SelectionIndicator, SharedSphereMeshes, StarLight,
+        SystemCamera,
     },
 };
 use crate::presentation::{DisplayScale, navigation::CameraPose};
@@ -22,6 +24,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
+    mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
     body_records: Query<(Entity, &BodyRecord)>,
     frame_records: Query<(Entity, &OrbitalFrameRecord)>,
@@ -30,7 +33,9 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     mut presentation: ResMut<PresentationState>,
 ) {
     let sphere_meshes = create_sphere_lod_meshes(&mut meshes);
+    let ring_mesh = create_ring_mesh(&mut meshes);
     commands.insert_resource(sphere_meshes.clone());
+    commands.insert_resource(SharedRingMesh(ring_mesh.clone()));
     let bodies = body_records
         .iter()
         .map(|(entity, record)| (entity, record.clone()))
@@ -42,12 +47,14 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     populate_presentation(
         &mut commands,
         &sphere_meshes,
+        &ring_mesh,
         bodies,
         frames,
         metadata.seed,
         *display_scale,
         metadata.resolved_config.gas_giant_appearance,
         &mut materials,
+        &mut ring_materials,
         &mut presentation,
     );
 
@@ -86,12 +93,14 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
 pub(in crate::presentation::scene) fn populate_presentation(
     commands: &mut Commands,
     sphere_meshes: &SharedSphereMeshes,
+    ring_mesh: &Handle<Mesh>,
     mut bodies: Vec<(Entity, BodyRecord)>,
     mut frames: Vec<(Entity, OrbitalFrameRecord)>,
     system_seed: u64,
     display_scale: DisplayScale,
     gas_giant_appearance: GasGiantAppearanceSettings,
     materials: &mut Assets<SolarMappedMaterial>,
+    ring_materials: &mut Assets<RingDisplayMaterial>,
     presentation: &mut PresentationState,
 ) {
     *presentation = PresentationState::default();
@@ -112,6 +121,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
         });
     }
     presentation.bodies.reserve(bodies.len());
+    presentation.rings.reserve(bodies.len());
     presentation.display_positions.reserve(bodies.len());
     presentation.display_radii.reserve(bodies.len());
     presentation.physical_positions_m.reserve(bodies.len());
@@ -175,6 +185,38 @@ pub(in crate::presentation::scene) fn populate_presentation(
             lighting_gain: 1.0,
             material,
         });
+        if let Some(crate::universe::RingGenerationOutcome::Generated { profile, .. }) =
+            &record.ring_generation
+        {
+            let ring_material = ring_materials.add(RingDisplayMaterial {
+                base: StandardMaterial {
+                    base_color: Color::WHITE,
+                    perceptual_roughness: profile.roughness,
+                    cull_mode: None,
+                    ..default()
+                },
+                extension: RingMaterialExtension {
+                    params: RingDisplayUniform::from_profile(profile),
+                },
+            });
+            let proxy_entity = commands
+                .spawn((
+                    Name::new(format!("ring proxy for {}", record.id)),
+                    RingProxy { body_id: record.id },
+                    Mesh3d(ring_mesh.clone()),
+                    MeshMaterial3d(ring_material.clone()),
+                    Transform::default(),
+                ))
+                .id();
+            presentation.rings.push(PresentationRing {
+                body_id: record.id,
+                body_index: presentation.bodies.len() - 1,
+                domain_entity,
+                proxy_entity,
+                material: ring_material,
+                telemetry: RingPresentationTelemetry::default(),
+            });
+        }
         if record.kind == BodyKind::Star {
             commands.spawn((
                 StarLight { body_id: record.id },

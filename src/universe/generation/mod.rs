@@ -7,9 +7,12 @@ use super::model::{
 
 mod moons;
 mod orbit_layout;
+mod orbit_limits;
 mod physical;
 mod planets;
 mod random;
+mod ring_validation;
+mod rings;
 mod spin;
 mod stars;
 mod validation;
@@ -19,6 +22,8 @@ pub enum GenerationError {
     InvalidConfig(GenerationConfigError),
     InsufficientStableMoonCapacity { requested: u8, available: u8 },
     InvalidDerivedValue(&'static str),
+    MissingForcedRingHost,
+    ForcedRingUnavailable { host: super::model::BodyId },
 }
 
 impl fmt::Display for GenerationError {
@@ -34,6 +39,18 @@ impl fmt::Display for GenerationError {
             ),
             Self::InvalidDerivedValue(name) => {
                 write!(formatter, "generated {name} is not finite and positive")
+            }
+            Self::MissingForcedRingHost => {
+                write!(
+                    formatter,
+                    "forced ring selector requires at least one gas giant"
+                )
+            }
+            Self::ForcedRingUnavailable { host } => {
+                write!(
+                    formatter,
+                    "forced gas giant {host} has no stable ring region"
+                )
             }
         }
     }
@@ -67,7 +84,7 @@ pub fn generate_system(
     physical::ensure_positive_finite("total stellar mass", star_mass_kg)?;
     let star_id = stars[0].id;
 
-    let planets = planets::generate_planets(
+    let mut planets = planets::generate_planets(
         seed,
         id,
         star_count,
@@ -75,6 +92,7 @@ pub fn generate_system(
         planet_parent_frame,
         &settings,
     )?;
+    rings::generate_ring_systems(seed, &mut planets, star_mass_kg, &settings)?;
     let moon_plan = moons::plan_moons(seed, &planets, star_mass_kg, &settings)?;
 
     let mut bodies =

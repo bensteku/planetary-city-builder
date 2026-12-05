@@ -1,4 +1,4 @@
-System 1 | seed 42 | generator v6
+System 1 | seed 42 | generator v7
 Bodies: 10 (1 stars, 6 planets, 3 moons) | orbital frames: 0
 system-1/star  star  mass=0.9148 M_sun  radius=0.9312 R_sun  luminosity=0.7322 L_sun  mass_source=generated  radius_source=generated  luminosity_source=generated  spin_period=2706202.0057 s  spin_rate=0.00000232 rad/s  spin_phase=3.2884 rad  spin_pole=[-0.0195,0.6783,0.7345]  spin_source=generated
 system-1/planet-0  rocky-planet  parent=system-1/star  mass=0.0953 M_earth  radius=0.5028 R_earth  orbit=0.5880 AU  e=0.038  i=1.21 deg  node=356.09 deg  periapsis=32.40 deg  mean_anomaly=256.64 deg  period=0.4714 yr  orbit_source=generated  spin_period=46469.2018 s  spin_rate=0.00013521 rad/s  spin_phase=1.0932 rad  spin_pole=[-0.2628,0.3002,0.9170]  spin_source=generated

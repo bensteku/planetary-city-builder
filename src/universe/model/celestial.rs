@@ -1,5 +1,6 @@
 use super::constants::*;
 use super::identity::{BodyId, OrbitalFrameId};
+use super::rings::RingGenerationOutcome;
 use bevy::prelude::Component;
 use serde::{Deserialize, Serialize};
 
@@ -157,6 +158,8 @@ pub struct BodyRecord {
     pub spin_is_override: bool,
     pub orbit: Option<OrbitElements>,
     pub orbit_is_override: bool,
+    /// Generation result for gas giants; absent for stars, rocky planets and moons.
+    pub ring_generation: Option<RingGenerationOutcome>,
 }
 
 impl BodyRecord {
