@@ -1,24 +1,23 @@
-# Satellite systems, minor bodies and rings
+# Satellite systems and minor bodies
 
 **Status** — Owner-directed design proposal. This document records the current design discussion; it is not, by itself, authorization to implement the features.
 
-**Purpose** — Define a direction for generating major moons, adding small irregular satellites, and rendering planetary rings across system and close-up views. Keep generated world data deterministic and inspectable, and keep runtime orbital motion analytic.
+**Purpose** — Define a direction for generating major moons and adding small irregular satellites. Keep generated world data deterministic and inspectable, and keep runtime orbital motion analytic.
 
-This proposal complements [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), [technical architecture](design/technical-architecture.md), and the [typed command and inspection contract](command-control.md). Those documents remain authoritative for project-wide invariants.
+Ring systems are specified separately in [Ring systems](ring-systems-design.md). This proposal complements [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), [technical architecture](design/technical-architecture.md), and the [typed command and inspection contract](command-control.md). Those documents remain authoritative for project-wide invariants.
 
 ## 1. Goals and boundaries
 
-The features should make giant-planet systems feel populated and varied, make very small irregular moons worth inspecting at close range, and give rings a convincing appearance at several zoom levels.
+The features should make giant-planet systems feel populated and varied, and make very small irregular moons worth inspecting at close range.
 
 **DECIDED.**
 
 - Major-moon abundance is determined per host planet from a physical satellite-mass budget. Remove the current system-wide moon-count target and round-robin allocation.
 - Major moons should usually be present, most gas giants should produce a few, and higher counts should become progressively rarer. Seven or eight should remain possible, exceptional outcomes. A typical giant should not accumulate many Titan-scale moons.
-- Regular major-moon orbits should follow the host's equatorial plane, defined by its spin pole. This is also the ring plane.
+- Regular major-moon orbits should follow the host's equatorial plane, defined by its spin pole.
 - Minor-body generation is conceptually independent of gas giants and should be reusable for small bodies around rocky planets later.
 - Minor bodies are inspected in a system-view close-up. They do not have a landable or tiled surface.
-- Ring geometry scales with its parent body in adaptive and exaggerated system views. The first visual pass allows major moons to overlap the rings; evaluate the result visually before adding moon-driven ring gaps or other interactions.
-- No runtime N-body simulation or one-ECS-entity-per-ring-particle model is planned.
+- No runtime N-body simulation is planned.
 - Major-moon atmospheres are deferred until the solid-world atmosphere work. They are not required for this feature.
 
 **PROVISIONAL.** Use generation-time calculations, compact versioned records and deterministic runtime evaluation. Prefer a visually legible result when a scientific approximation conflicts with the desired presentation.
@@ -32,7 +31,7 @@ Relevant implementation areas include:
 - `src/universe/generation/moons.rs` — system count, stable capacities, host allocation, moon properties and orbit assignment.
 - `src/universe/generation/orbit_layout.rs` — Roche, Hill-sphere and orbit-spacing bounds.
 - `src/universe/model/generation/config.rs` and `profiles.rs` — current system-wide count and moon-size settings.
-- `src/universe/model/celestial.rs` — body kind, physical values, spin and orbit records; no current shape or ring record.
+- `src/universe/model/celestial.rs` — body kind, physical values, spin and orbit records; no current shape record.
 - `src/presentation/display_scale.rs`, `src/presentation/scene/navigation.rs` and `src/presentation/scene/setup.rs` — display mapping, focus behavior and sphere proxies.
 - `src/presentation/remote/inspection.rs` — read-only `game.inspect` body and presentation data.
 
@@ -64,7 +63,7 @@ The literature constrains total satellite-system mass more directly than the num
 
 The candidate-mass distribution is a major tuning control. It should permit a few large moons, several smaller major moons, and rare high-count systems without routinely filling one host with many Titan-sized bodies. Existing moon-radius profile ranges should be reconsidered as part of this work; simply increasing the old cap while retaining the old size sampler would not meet the budget goal.
 
-The major-moon budget describes the regular satellite population. The many much smaller ring particles are handled by the ring renderer and do not become generated moon records. Minor moons have their own population settings and should not spend a meaningful share of the major-moon budget.
+The major-moon budget describes the regular satellite population. Minor moons have their own population settings and should not spend a meaningful share of the major-moon budget.
 
 ### 3.3 Desired population outcomes
 
@@ -91,9 +90,9 @@ Changing the generator's sampling rules changes seeded results. Update the gener
 
 ### 4.1 Body class and generation
 
-**DECIDED.** Minor moons are a new body class, not a presentation-scale label for existing major moons. They should generally be small, ovaloid objects with broad, distinctive deformations enabled by their weak self-gravity. Pan is one possible outcome, not the general template. Its approximately 27 km diameter and prominent equatorial ridge are useful scale and morphology references. [NASA describes Pan's size, Encke Gap orbit and ridge](https://science.nasa.gov/saturn/moons/pan/).
+**DECIDED.** Minor moons are a new body class, not a presentation-scale label for existing major moons. They should generally be small, ovaloid objects with broad, distinctive deformations enabled by their weak self-gravity. Pan is one possible outcome, not the general template. Its approximately 27 km diameter and prominent equatorial ridge are useful scale and morphology references. [NASA describes Pan's size, orbit and ridge](https://science.nasa.gov/saturn/moons/pan/).
 
-**PROVISIONAL.** Build a shape family that can produce different silhouettes: elongated or flattened bodies, asymmetry, broad lobes, angular or indented regions, and, for some ring-associated bodies, an accreted equatorial ridge. Shape variation should be structured at the body scale; fine random noise alone will not make a convincing irregular moon.
+**PROVISIONAL.** Build a shape family that can produce different silhouettes: elongated or flattened bodies, asymmetry, broad lobes, angular or indented regions, and, for some bodies, an accreted equatorial ridge. Shape variation should be structured at the body scale; fine random noise alone will not make a convincing irregular moon.
 
 The body should have stable identity, parent, physical size/mass/composition, analytical orbit, and a compact shape description. Minor-body rules should be host-agnostic so they can later apply to rocky planets as well as gas giants. They must not imply that all generated small bodies are landable worlds.
 
@@ -126,74 +125,18 @@ The close-up therefore has two distinct presentation rules: overview scale may e
 
 **OPEN.** Choose the minor-body radius range, count distribution per host, frequency of different shape families, composition/density profiles, and amount of overview-size exaggeration. Phobos, Deimos and Pan suggest a useful initial scale of kilometer-to-tens-of-kilometers bodies, but do not determine the complete distribution. These controls should be independent of the major-moon budget and should keep the rendered/selected population bounded.
 
-## 5. Ring systems
-
-### 5.1 Data and orientation
-
-**PROVISIONAL.** Generate ring systems as host-level data, initially for gas giants. A ring record should describe a seeded radial optical-depth/material profile, inner and outer extents, broad bands and gaps, and any parameters needed by the renderer. Ring particles remain an implicit visual population, not individual authoritative bodies.
-
-Align the ring plane with the host planet's equator, using its spin pole. Ring dimensions follow the parent body's scale mapping in adaptive and exaggerated views so the ring structure remains part of the planet's overall silhouette. In physical-scale views, use the physical ring radii. Keep the system's orbital and presentation transforms consistent so moons and rings do not drift apart as scale mode changes.
-
-Ring occurrence probability, radial profile families, composition mix and exact size ranges remain OPEN. Saturn's rings are a reference for strong divisions and a thin disk, not a required template for every generated system. Their particles range from smaller than sand to mountain-sized, while the main rings are typically about 10 m thick. [NASA's Cassini overview](https://science.nasa.gov/mission/cassini/science/rings/) summarizes this span.
-
-### 5.2 Shader-based zoom detail
-
-**DECIDED direction.** Render the ring as an annular surface with a dedicated procedural shader. Preserve one seeded global ring structure while increasing visual detail with zoom:
-
-1. **Distant system view:** show a smooth annulus with readable radial bands, divisions and gaps, driven by a radial density/optical-depth profile.
-2. **Intermediate view:** reveal filtered grain, clumps and density variation without aliasing.
-3. **Close view:** use a stable procedural field of particle-like dots/chunks in ring-local coordinates. Increase their apparent size and shape detail as the camera approaches, so individual-looking icy or rocky pieces resolve at a substantially greater camera distance than the dedicated minor-moon close-up.
-
-The shader should sample the same global ring profile at every zoom level. A suitable domain is ring-plane radius and azimuth on an annular mesh, with a seeded cell/hash or blue-noise-like distribution for particle centers and sizes. Shade the flecks with varied material color, roughness and simple facet/normal cues so they read as reflective chunks rather than a flat stipple texture. Use screen-space derivatives or equivalent filtering to stabilize and antialias the field as it moves and changes scale.
-
-Animate the pattern with differential orbital motion: angular flow depends on radius, rather than rotating the entire ring texture at one rate. Derive and wrap phases from sandbox time and host mass so the same ring state is reproducible and adjacent radial bands shear coherently. A few density waves, streaks and clumps can make the distribution less uniform. Keep the procedural sample world-anchored so it does not crawl or reshuffle as the camera moves.
-
-These are shader-rendered visual particle samples, not individually addressable or authoritative rocks. Do not create billions of ECS entities, run particle N-body simulation or allocate a complete ring-sized particle buffer. Per-frame work should be bounded by the annulus' visible screen coverage and a fixed shader evaluation cost.
-
-### 5.3 Depth and lighting cues
-
-**PROVISIONAL visual techniques.** Use the thin ring geometry, opacity structure and lighting to give the shader field depth without turning the rings into a thick halo:
-
-- Vary optical depth with radius. Dense bands should partially obscure the planet or far-side ring through them; gaps and sparse ringlets should reveal what lies behind. Let viewing angle affect effective path opacity.
-- Light particles from the system star with a ring-material response that varies by composition, roughness, illumination angle and view angle. A restrained phase-angle response can suggest stronger backscatter or an opposition brightening without a full radiative-transfer model.
-- Compute the host planet's shadow across the ring plane and the ring's shadow on the host. Their changing positions make the ring plane legible in depth. Moon shadows can be added if they remain affordable and visually useful.
-- Add subtle ringshine: sunlight reflected from the lit ring surface can provide a weak fill on the host's night side and nearby bodies. Keep this secondary to direct illumination and make it profile-driven so the effect can be tuned per ring system.
-- Use layered particle-like forms, small normal/height variations and local self-shadow cues for close views. Keep their aggregate vertical thickness near the intended thin-disk appearance; stronger local relief is a presentation approximation and should be inspectable/tunable.
-- Preserve perspective and occlusion where the ring passes in front of and behind the planet. Test above-plane, low-elevation/edge-on and backlit views so transparency and depth ordering do not flatten the ring into a decal.
-
-NASA Cassini images document both ring shadows on Saturn and shadows cast by moons and out-of-plane structures across the rings. Sunlit rings can also illuminate the planet's night side. Ring brightness varies with viewing phase; Cassini photometry identifies an opposition surge near zero phase angle. These observations motivate the cues above, but do not require a complete particle-scattering simulation. Use analytic opacity/shadow masks or similarly bounded approximations before considering full shadow-map or radiative-transfer work. See [NASA on ring shadows](https://science.nasa.gov/photojournal/rings-and-shadows/), [NASA on shadows across the rings](https://science.nasa.gov/resource/shadows-everywhere/), [NASA on ringshine](https://science.nasa.gov/photojournal/light-and-dark-tricks/), and [Cassini observations of Saturn's ring opposition effect](https://www.sciencedirect.com/science/article/pii/S0019103513003849).
-
-Use screen-space LOD selection and smooth cross-fades or filtered shader transitions to avoid popping. The display-space mapping is a significant implementation risk: ring radii, orbiting moons and the parent body must remain visually registered in all scale modes. Rings are thin physically, but presentation may emphasize their visibility as part of the parent system; preserve the intended cross-scale shape rather than applying a separate arbitrary ring scale.
-
-### 5.4 Moon overlap and wake investigation
-
-**DECIDED first-pass visual allowance.** Major moons may overlap or appear embedded in rings. Do not require moon-cleared gaps, gravitational scattering, capture or detailed ring exchange for the first ring pass. Evaluate the overlap visually and adjust the interaction model later.
-
-**INVESTIGATE before committing to a wake feature.** Study whether moons travelling through or embedded in a ring should produce a visible wake. Pan is an example of a small moon within Saturn's Encke Gap that creates waves and wakes in nearby ring material; [NASA's Pan overview](https://science.nasa.gov/saturn/moons/pan/) describes these interactions. The proposed investigation should establish:
-
-- Which moon sizes/orbits produce a legible wake at the game's available zoom levels.
-- Whether a seeded density perturbation tied to the moon's analytic orbital position and local orbital velocity can convey the effect.
-- How to keep the wake stable and continuous as a moon moves, crosses a view boundary or changes ring LOD.
-- Whether to represent a broad gap, trailing/leading wave, local particle displacement or a combination.
-- The visual and GPU cost of the effect, and whether it is valuable enough for the first ring implementation.
-
-This is an investigation item, not a commitment to implement a physically detailed wake. A future visual prototype can decide whether major moons, minor shepherd-like moons, or both should influence the ring profile.
-
-Minor moons inside rings should only be visible at zoom levels where their geometry and nearby ring grains can be presented together convincingly. No separate ring-particle entities are needed around each minor moon; the local particle field is sampled from the host ring representation.
-
-## 6. Inspection and shared controls
+## 5. Inspection and shared controls
 
 Expose generated feature data through the existing typed action/query contract and development-only `game.*` interface, not through an internal-only ECS view. Extend `game.inspect` to report the information needed to understand each generated result, including:
 
 - Host satellite budget and sampled budget fraction, with generated/unused mass where applicable.
 - Satellite class (major or minor), parent ID, physical mass/radius and analytical orbit.
-- Host spin/equatorial orientation used for regular moon orbits and rings.
+- Host spin/equatorial orientation used for regular moon orbits.
 - Minor-body shape seed/profile and generator version; current close-up orientation when relevant.
-- Ring seed/profile, radial bounds and profile parameters; current ring LOD or comparable presentation state if useful for visual debugging.
 
 Generation controls should enter through the shared configuration and regeneration action. Any later player-facing manipulation or inspection action must use the same validated typed contract as ordinary controls. Preserve stable domain IDs; do not expose generic ECS mutation.
 
-## 7. Proposed implementation order and review gates
+## 6. Proposed implementation order and review gates
 
 These are proposed work boundaries for a later owner-authorized implementation task, not authorization to start them.
 
@@ -217,46 +160,24 @@ These are proposed work boundaries for a later owner-authorized implementation t
 
 **Review gate:** Same seed/version reconstructs the same silhouette; overview exaggeration keeps minor bodies legible while clearly smaller than major moons and hosts; a close-up frames a Pan-sized body at about 40 km field of view and restores physical scale for the host, nearby satellites and star source; zooming out returns to the ordinary system view without requiring unimplemented intermediate-scale detail.
 
-### Step C — Ring profiles and zoom LOD
-
-- Generate seeded ring profiles aligned with host spin and scale them with the parent in system display modes.
-- Implement an annular shader with smooth distant bands, filtered intermediate grain and close procedural particle-like chunks.
-- Evaluate lighting, optical depth, host/ring shadows, front/behind occlusion and shader stability from several viewing and illumination angles.
-- Allow the agreed major-moon overlap and inspect it visually before adding orbit-dependent gaps.
-- Include at least one ringed gas-giant fixture and inspect all scale modes.
-
-**Review gate:** Ring bands remain registered to their host and satellites across scale modes; the particle pattern remains stable as the camera and sandbox time advance; dots read as lit chunks with visible depth and opacity, not a flat screen-space texture; LOD transitions preserve the same global pattern without obvious popping; work remains bounded as ring extent grows.
-
-### Step D — Wake feasibility study
-
-- Capture candidate moon/ring configurations and assess wake readability, stability, and GPU cost.
-- Decide whether to proceed with a stylized analytic wake, limit it to certain moon classes, defer it, or omit it.
-- If approved later, expose all generated wake inputs and current presentation state through inspection.
-
-## 8. Verification and performance evidence
+## 7. Verification and performance evidence
 
 When implementation is authorized, verify:
 
-- Repeated generation with the same seed, settings and generator version reproduces budgets, satellite classes, physical values, orbit elements, shape descriptions and ring profiles.
+- Repeated generation with the same seed, settings and generator version reproduces budgets, satellite classes, physical values, orbit elements and shape descriptions.
 - Host mass budgets are respected; satellite masses remain positive and finite; generated stable orbital intervals do not overlap invalidly.
 - Batch statistics match the intended population tendencies, including the low-moon tail, common multiples and rare high-count systems.
-- Equatorial moon/ring orientation agrees with the host spin pole, including tilted hosts.
+- Equatorial moon orientation agrees with the host spin pole, including tilted hosts.
 - Minor-body shapes are bounded, reconstructible and sufficiently tessellated at close-up without per-frame regeneration.
-- Ring shader work is bounded by visible screen coverage; all LODs represent one seeded radial profile and do not crawl during camera or time changes.
-- The overlap fixture, zoom transitions and close-up return path are visually reviewed in the actual renderer.
+- Minor-body zoom transitions and the close-up return path are visually reviewed in the actual renderer.
 - `game.inspect` and the normal generation/navigation controls expose the same supported state and behavior.
 
 Record release-mode generation and rendering measurements on representative hardware, including a deliberately dense system. More analytical bodies are expected to cost less than dynamic local simulation, but every new body still adds generation, presentation and inspection work. Do not infer performance from analytic orbits alone.
 
-## 9. References
+## 8. References
 
 - [Regular satellite-system mass ratios and formation models, MNRAS (2019)](https://academic.oup.com/mnras/article/488/1/1005/5528632)
 - [Pan — NASA Science](https://science.nasa.gov/saturn/moons/pan/)
-- [Cassini science: Saturn's rings — NASA Science](https://science.nasa.gov/mission/cassini/science/rings/)
-- [Rings and Shadows — NASA Photojournal](https://science.nasa.gov/photojournal/rings-and-shadows/)
-- [Shadows Everywhere — NASA Science](https://science.nasa.gov/resource/shadows-everywhere/)
-- [Light and Dark Tricks — NASA Photojournal](https://science.nasa.gov/photojournal/light-and-dark-tricks/)
-- [The opposition effect in Saturn's main rings as seen by Cassini ISS](https://www.sciencedirect.com/science/article/pii/S0019103513003849)
 - [World generation](design/world-generation.md)
 - [Rendering and navigation](design/rendering-and-navigation.md)
 - [Technical architecture](design/technical-architecture.md)

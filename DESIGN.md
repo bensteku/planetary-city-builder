@@ -4,7 +4,7 @@
 
 - **Original design version:** 0.2 (initial development handoff)
 - **Original design date:** 2026-11-24
-- **Status:** Pre-production; the M1.5 procedural-appearance prototype is implemented, with owner visual review and release GPU measurements still open
+- **Status:** Pre-production; the M1.5 procedural-appearance prototype is implemented, owner visual review remains open, and system-view GPU profiling is deferred unless a slowdown appears
 - **Audience:** Project owner and Codex (AI-assisted engineering)
 - **Working title:** Planetary City-Builder (placeholder, not a branding decision)
 
