@@ -29,6 +29,7 @@ pub enum ScaleMode {
 pub struct DisplayScale {
     mode: ScaleMode,
     blend: f32,
+    adaptive_context_spacing_scale: f32,
 }
 
 impl Default for DisplayScale {
@@ -36,6 +37,7 @@ impl Default for DisplayScale {
         Self {
             mode: ScaleMode::Adaptive,
             blend: 0.0,
+            adaptive_context_spacing_scale: 1.0,
         }
     }
 }
@@ -69,6 +71,24 @@ impl DisplayScale {
 
     pub fn blend(self) -> f32 {
         self.blend
+    }
+
+    pub fn adaptive_context_spacing_scale(self) -> f32 {
+        self.adaptive_context_spacing_scale
+    }
+
+    pub(crate) fn advance_adaptive_context_spacing_scale(
+        &mut self,
+        delta_seconds: f32,
+        target_scale: f32,
+    ) {
+        let target = target_scale.clamp(1.0, 16.0);
+        let amount = 1.0 - (-8.0 * delta_seconds.max(0.0)).exp();
+        self.adaptive_context_spacing_scale +=
+            (target - self.adaptive_context_spacing_scale) * amount;
+        if (target - self.adaptive_context_spacing_scale).abs() < 1.0e-4 {
+            self.adaptive_context_spacing_scale = target;
+        }
     }
 
     /// Preserve body size near the view center while the rest of the scene moves toward scale.

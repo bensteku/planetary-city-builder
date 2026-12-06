@@ -10,6 +10,7 @@ use bevy::prelude::Query;
 pub(super) fn update_body_positions(
     clock: &SandboxClock,
     display_scale: &DisplayScale,
+    context_spacing_scale: f32,
     navigation: &NavigationState,
     presentation: &mut PresentationState,
     body_records: &Query<&BodyRecord>,
@@ -110,6 +111,7 @@ pub(super) fn update_body_positions(
             (Some(parent_index), None, Some(orbit)) => {
                 let parent = &presentation.bodies[parent_index];
                 if let Ok(parent_body) = body_records.get(parent.domain_entity) {
+                    let spacing_scale = if is_moon { 1.0 } else { context_spacing_scale };
                     match orbit.position_at_seconds(
                         parent_body.mass_kg,
                         body.mass_kg,
@@ -123,7 +125,7 @@ pub(super) fn update_body_positions(
                                     parent.presentation_radius,
                                     presentation_radius,
                                     body_orbit_blend,
-                                ),
+                                ) * spacing_scale,
                             parent_physical_position_m
                                 + DVec3::new(
                                     local_position_m.x_m,
@@ -169,7 +171,7 @@ pub(super) fn update_body_positions(
                                         0.0,
                                         presentation_radius,
                                         body_orbit_blend,
-                                    ),
+                                    ) * context_spacing_scale,
                                 parent_physical_position_m
                                     + DVec3::new(
                                         local_position_m.x_m,
@@ -260,6 +262,7 @@ pub(super) fn update_body_positions(
                         },
                     )
                 };
+            let spacing_scale = if is_moon { 1.0 } else { context_spacing_scale };
             display_scale
                 .map_orbital_offset_blended(
                     apoapsis,
@@ -269,6 +272,7 @@ pub(super) fn update_body_positions(
                     body_orbit_blend,
                 )
                 .length()
+                * spacing_scale
         });
         presentation.bodies[index].local_orbit_bound = local_orbit_bound;
         let orbit_bound = parent_bound + local_orbit_bound + display_radius;

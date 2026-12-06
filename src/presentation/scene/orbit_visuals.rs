@@ -98,7 +98,14 @@ pub(super) fn update_orbit_visuals(
                 body_orbit_blend,
                 segment_count,
             )
-            .map(|point| parent_position + point),
+            .map(|point| {
+                let context_spacing_scale = if is_moon {
+                    1.0
+                } else {
+                    display_scale.adaptive_context_spacing_scale()
+                };
+                parent_position + point * context_spacing_scale
+            }),
             orbit_color(body_link.kind),
         );
     }

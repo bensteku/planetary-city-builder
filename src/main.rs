@@ -4,7 +4,10 @@ use bevy::{
 };
 use planetary_city_builder::{
     presentation::SystemScenePlugin,
-    universe::{GenerationConfig, SystemId, generate_system, install_generated_system},
+    universe::{
+        ASTRONOMICAL_UNIT_M, DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig, SystemId,
+        ValueRange, generate_system, install_generated_system,
+    },
 };
 
 fn main() {
@@ -16,14 +19,21 @@ fn main() {
         }
     };
     let mut default_generation_config = GenerationConfig::default();
-    // The fixed startup seed then has one marbled giant alongside two banded giants.
+    // This startup fixture includes a moon orbit crossing the innermost giant's ring.
+    default_generation_config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
+        0.1 * ASTRONOMICAL_UNIT_M,
+        10.0 * ASTRONOMICAL_UNIT_M,
+    ));
+    default_generation_config.overrides.ring_system_probability =
+        Some(DEFAULT_RING_SYSTEM_PROBABILITY);
+    // Keep the ordinary gas-giant appearance comparison in the showcase system.
     default_generation_config
         .gas_giant_appearance
         .marbled_style_probability = Some(0.30);
     default_generation_config
         .overrides
         .force_innermost_gas_giant_ring = true;
-    let generated_system = generate_system(SystemId(1), 42, &default_generation_config)
+    let generated_system = generate_system(SystemId(1), 1225, &default_generation_config)
         .expect("the default system configuration is valid");
 
     let mut app = App::new();

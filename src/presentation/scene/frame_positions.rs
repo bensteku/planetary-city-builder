@@ -6,6 +6,7 @@ use bevy::math::{DVec3, Vec3};
 pub(super) fn update_frame_positions(
     clock: &SandboxClock,
     display_scale: &DisplayScale,
+    context_spacing_scale: f32,
     presentation: &mut PresentationState,
     frame_records: &Query<&OrbitalFrameRecord>,
 ) {
@@ -50,7 +51,7 @@ pub(super) fn update_frame_positions(
                             0.0,
                             0.0,
                             display_scale.blend(),
-                        ),
+                        ) * context_spacing_scale,
                     parent_physical
                         + DVec3::new(
                             local_position_m.x_m,
@@ -85,6 +86,7 @@ pub(super) fn update_frame_positions(
                     display_scale.blend(),
                 )
                 .length()
+                * context_spacing_scale
         });
         presentation.frame_display_positions.push(display_position);
         presentation

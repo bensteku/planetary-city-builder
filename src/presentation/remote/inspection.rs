@@ -283,7 +283,8 @@ pub(super) fn inspect_scene(
         },
         "scale": {
             "mode": display_scale.mode(),
-            "physical_blend": display_scale.blend()
+            "physical_blend": display_scale.blend(),
+            "adaptive_context_spacing_scale": display_scale.adaptive_context_spacing_scale()
         },
         "clock": {
             "elapsed_seconds": clock.elapsed_seconds(),
