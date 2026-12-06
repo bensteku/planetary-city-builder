@@ -1,3 +1,4 @@
+use super::ring_aware_orbits::moon_orbit_mapping;
 use super::state::{PresentationBody, PresentationState};
 use crate::presentation::{
     DisplayScale,
@@ -161,13 +162,22 @@ fn focus_context_extent(
         y_m: 0.0,
         z_m: 0.0,
     };
-    let moon_offset = display_scale.map_orbital_offset_blended(
-        apoapsis,
-        focused_body.kind,
+    let (parent_display_radius, orbit_display_scale) = moon_orbit_mapping(
+        display_scale,
+        focused_body,
+        context_body,
         context_link.presentation_radius,
+        context_display_radius,
         focused_link.presentation_radius,
         0.0,
     );
+    let moon_offset = display_scale.map_orbital_offset_blended(
+        apoapsis,
+        focused_body.kind,
+        parent_display_radius,
+        focused_link.presentation_radius,
+        0.0,
+    ) * orbit_display_scale;
     let moon_display_radius = focused_link.presentation_radius;
     extent = extent.max(moon_offset.length() + moon_display_radius);
     extent

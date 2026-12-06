@@ -2,7 +2,7 @@ use bevy::prelude::{Resource, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::universe::{
-    ASTRONOMICAL_UNIT_M, BodyKind, EARTH_RADIUS_M, OrbitalPosition, SOLAR_RADIUS_M,
+    ASTRONOMICAL_UNIT_M, BodyKind, EARTH_RADIUS_M, OrbitElements, OrbitalPosition, SOLAR_RADIUS_M,
 };
 
 const PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = 0.3 * ASTRONOMICAL_UNIT_M;
@@ -253,6 +253,60 @@ impl DisplayScale {
             (physical_offset_m.z_m / Self::METERS_PER_DISPLAY_UNIT) as f32,
         );
         presentation.lerp(physical, blend.clamp(0.0, 1.0))
+    }
+
+    /// Uniformly expands a stylized moon orbit when its host's displayed ring would overlap it.
+    /// The physical orbit is unchanged; the correction naturally vanishes in physical scale.
+    pub(crate) fn ring_clearance_orbit_scale(
+        self,
+        orbit: OrbitElements,
+        body_kind: BodyKind,
+        parent_display_radius: f32,
+        body_display_radius: f32,
+        ring_outer_display_radius: f32,
+        blend: f32,
+    ) -> f32 {
+        if !matches!(body_kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+            || !ring_outer_display_radius.is_finite()
+            || ring_outer_display_radius <= 0.0
+        {
+            return 1.0;
+        }
+
+        let blend = blend.clamp(0.0, 1.0);
+        if blend >= 1.0 {
+            return 1.0;
+        }
+        let periapsis_m = orbit.semi_major_axis_m * (1.0 - orbit.eccentricity);
+        if !periapsis_m.is_finite() || periapsis_m <= 0.0 {
+            return 1.0;
+        }
+        let mapped_periapsis = self
+            .map_orbital_offset_blended(
+                OrbitalPosition {
+                    x_m: periapsis_m,
+                    y_m: 0.0,
+                    z_m: 0.0,
+                },
+                body_kind,
+                parent_display_radius,
+                body_display_radius,
+                blend,
+            )
+            .length();
+        if !mapped_periapsis.is_finite() || mapped_periapsis <= 0.0 {
+            return 1.0;
+        }
+
+        let visible_gap = MOON_ORBIT_CLEARANCE as f32 * (1.0 - blend);
+        let required_periapsis =
+            ring_outer_display_radius + body_display_radius.max(0.0) + visible_gap;
+        let scale = required_periapsis / mapped_periapsis;
+        if scale.is_finite() {
+            scale.max(1.0)
+        } else {
+            1.0
+        }
     }
 
     /// Exaggerates body size by class, keeping moons visually distinct from planets.

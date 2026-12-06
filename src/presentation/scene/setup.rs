@@ -177,6 +177,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             kind: record.kind,
             presentation_radius,
             local_orbit_bound: 0.0,
+            local_orbit_display_scale: 1.0,
             domain_entity,
             proxy_entity,
             parent_index,

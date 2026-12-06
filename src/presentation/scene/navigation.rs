@@ -1,4 +1,7 @@
-use super::state::{MutableSceneCamera, MutableSelectionIndicator, PresentationState};
+use super::{
+    ring_aware_orbits::moon_orbit_mapping,
+    state::{MutableSceneCamera, MutableSelectionIndicator, PresentationState},
+};
 use crate::presentation::{
     DisplayScale, ScaleMode,
     navigation::{CameraPose, FocusTarget, NavigationMode, NavigationState, PickCandidate},
@@ -210,13 +213,27 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
             let parent_relative_orbit = orbit
                 .position_at_seconds(parent.mass_kg, body.mass_kg, elapsed_seconds)
                 .ok()?;
-            let parent_to_moon = display_scale.map_orbital_offset_blended(
-                parent_relative_orbit,
-                body.kind,
+            let parent_display_radius = presentation
+                .display_radii
+                .get(parent_index)
+                .copied()
+                .unwrap_or(parent_link.presentation_radius);
+            let (mapped_parent_radius, orbit_display_scale) = moon_orbit_mapping(
+                &display_scale,
+                body,
+                parent,
                 parent_link.presentation_radius,
+                parent_display_radius,
                 body_link.presentation_radius,
                 orbit_blend,
             );
+            let parent_to_moon = display_scale.map_orbital_offset_blended(
+                parent_relative_orbit,
+                body.kind,
+                mapped_parent_radius,
+                body_link.presentation_radius,
+                orbit_blend,
+            ) * orbit_display_scale;
             let parent_radius = display_scale.map_body_radius_blended(
                 parent.radius_m,
                 parent.kind,

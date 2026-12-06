@@ -4,6 +4,7 @@ use super::{
         orbit_color, orbit_line_segment_count, orbit_path_points, projected_orbit_radius_px,
     },
     navigation::vertical_fov,
+    ring_aware_orbits::moon_orbit_mapping,
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight},
 };
 use crate::presentation::{
@@ -60,12 +61,30 @@ pub(super) fn update_orbit_visuals(
             display_scale.blend()
         };
         let presentation_radius = body_link.presentation_radius;
-        let (parent_presentation_radius, parent_position, mapping_kind) =
+        let (parent_presentation_radius, parent_position, mapping_kind, orbit_display_scale) =
             if let Some(parent_index) = body_link.parent_index {
+                let parent_link = &presentation.bodies[parent_index];
+                let parent_display_radius = presentation.display_radii[parent_index];
+                let (parent_orbit_radius, orbit_scale) = if is_moon
+                    && let Ok(parent_body) = body_records.get(parent_link.domain_entity)
+                {
+                    moon_orbit_mapping(
+                        &display_scale,
+                        body,
+                        parent_body,
+                        parent_link.presentation_radius,
+                        parent_display_radius,
+                        presentation_radius,
+                        body_orbit_blend,
+                    )
+                } else {
+                    (parent_link.presentation_radius, 1.0)
+                };
                 (
-                    presentation.bodies[parent_index].presentation_radius,
+                    parent_orbit_radius,
                     presentation.display_positions[parent_index],
                     body_link.kind,
+                    orbit_scale,
                 )
             } else if let Some(parent_frame_index) = body_link.parent_frame_index {
                 (
@@ -76,9 +95,10 @@ pub(super) fn update_orbit_visuals(
                     } else {
                         body_link.kind
                     },
+                    1.0,
                 )
             } else {
-                (0.0, Vec3::ZERO, body_link.kind)
+                (0.0, Vec3::ZERO, body_link.kind, 1.0)
             };
         let projected_orbit_radius_px = projected_orbit_radius_px(
             body_link.local_orbit_bound,
@@ -98,6 +118,7 @@ pub(super) fn update_orbit_visuals(
                 body_orbit_blend,
                 segment_count,
             )
+            .map(|point| point * orbit_display_scale)
             .map(|point| {
                 let context_spacing_scale = if is_moon {
                     1.0

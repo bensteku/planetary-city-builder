@@ -15,6 +15,7 @@ mod physical_record_edits;
 mod position_update;
 mod proxy_update;
 mod regeneration;
+mod ring_aware_orbits;
 mod ring_lighting;
 mod ring_motion;
 mod ring_visuals;

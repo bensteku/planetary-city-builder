@@ -242,6 +242,7 @@ pub(super) fn inspect_scene(
                 "display_position": presentation.display_positions.get(index).map(|position| [position.x, position.y, position.z]),
                 "physical_position_m": presentation.physical_positions_m.get(index).map(|position| position.to_array()),
                 "display_radius": presentation.display_radii.get(index),
+                "local_orbit_display_scale": body.local_orbit_display_scale,
                 "mass_kg": record.mass_kg,
                 "mass_is_override": record.mass_is_override,
                 "radius_m": record.radius_m,

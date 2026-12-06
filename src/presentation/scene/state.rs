@@ -91,6 +91,7 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) kind: BodyKind,
     pub(in crate::presentation) presentation_radius: f32,
     pub(in crate::presentation::scene) local_orbit_bound: f32,
+    pub(in crate::presentation) local_orbit_display_scale: f32,
     pub(in crate::presentation) domain_entity: Entity,
     pub(in crate::presentation) proxy_entity: Entity,
     pub(in crate::presentation) parent_index: Option<usize>,
