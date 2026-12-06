@@ -16,8 +16,8 @@ pub(in crate::presentation) use cloud_wind::{
 };
 pub(in crate::presentation) use jet_phase::{JetPhaseUniforms, evaluate_jet_phases};
 pub(in crate::presentation::scene) use lighting::{
-    DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, SolarMappedLighting,
-    SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
+    DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, ParentShadowUniform,
+    SolarMappedLighting, SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
     presentation_illumination_gain, solar_luminous_power_lm,
 };
 pub(in crate::presentation::scene) use ring_material::{

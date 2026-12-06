@@ -10,6 +10,7 @@ mod geometry;
 mod input;
 mod navigation;
 mod orbit_visuals;
+mod parent_shadow;
 mod physical_record_edits;
 mod position_update;
 mod proxy_update;

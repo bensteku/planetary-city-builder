@@ -223,11 +223,55 @@ fn ring_host_shadow_visibility(
     }
 
     let closest_point = ring_point_host_radii + light_direction * closest_t;
-    let penumbra_radius = max(tan(star_offset_and_radius.w) * closest_t, 0.0015);
-    let blocked = 1.0 - smoothstep(
-        1.0 - penumbra_radius,
-        1.0 + penumbra_radius,
-        length(closest_point),
+    let separation = length(closest_point);
+    let stellar_disc_radius = max(tan(star_offset_and_radius.w) * closest_t, 0.00001);
+
+    // At the host's plane, the projected host and stellar discs have radii 1
+    // and stellar_disc_radius. Compute the fraction of the stellar disc not
+    // covered by the host; this gives a true umbra and a physically sized
+    // finite-star penumbra for both moons and ring particles.
+    if separation >= 1.0 + stellar_disc_radius {
+        return 1.0;
+    }
+    if separation + stellar_disc_radius <= 1.0 {
+        return 0.0;
+    }
+    if separation + 1.0 <= stellar_disc_radius {
+        return 1.0 - 1.0 / (stellar_disc_radius * stellar_disc_radius);
+    }
+
+    let distance_squared = separation * separation;
+    let star_radius_squared = stellar_disc_radius * stellar_disc_radius;
+    let host_angle = acos(clamp(
+        (distance_squared + 1.0 - star_radius_squared) / (2.0 * separation),
+        -1.0,
+        1.0,
+    ));
+    let star_angle = acos(clamp(
+        (distance_squared + star_radius_squared - 1.0)
+            / (2.0 * separation * stellar_disc_radius),
+        -1.0,
+        1.0,
+    ));
+    let overlap_radicand = max(
+        (-separation + stellar_disc_radius + 1.0)
+            * (separation + stellar_disc_radius - 1.0)
+            * (separation - stellar_disc_radius + 1.0)
+            * (separation + stellar_disc_radius + 1.0),
+        0.0,
     );
-    return 1.0 - blocked;
+    let overlap_area = star_radius_squared * star_angle + host_angle
+        - 0.5 * sqrt(overlap_radicand);
+    return clamp(1.0 - overlap_area / (3.14159265359 * star_radius_squared), 0.0, 1.0);
+}
+
+fn ring_two_sided_face_illumination(
+    face_cosine: f32,
+    transmission: f32,
+    scatter_floor: f32,
+) -> f32 {
+    let bounded_transmission = clamp(transmission, 0.0, 1.0);
+    let opposite_face_transfer = bounded_transmission
+        + clamp(scatter_floor, 0.0, 1.0) * (1.0 - bounded_transmission);
+    return max(face_cosine, 0.0) + max(-face_cosine, 0.0) * opposite_face_transfer;
 }

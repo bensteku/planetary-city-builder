@@ -73,6 +73,9 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "ring.inner_radius_m and ring.outer_radius_m": "meters from the host center",
             "ring_presentation.display_inner_radius and display_outer_radius": "current display-space radii from the host center",
             "ring_presentation.projected_width_px and projected_grain_size_px": "estimated screen-space radial and grain sizes in physical pixels",
+            "ring_presentation.parent_particle_size_px and child_particle_size_px": "estimated projected diameter for each procedural particle detail tier in physical pixels",
+            "ring_presentation.parent_particle_weight and child_particle_weight": "dimensionless parent/child detail blend weights",
+            "ring_presentation.procedural_particle_layer_active": "whether the seeded close-particle field has nonzero weight at the nearest annulus patch",
             "ring_presentation.view_plane_cosine": "absolute cosine between the camera direction and ring plane normal; 1 is face-on and 0 is edge-on",
             "ring_presentation.stellar_plane_incidence": "irradiance-weighted absolute cosine between stellar directions and the ring plane normal",
             "ring_presentation.shadow_source_count": "number of stellar sources used by analytic ring shadows and ringshine",
@@ -80,6 +83,9 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "ring.material_density_kg_m3": "kilograms per cubic meter",
             "ring.normal_optical_depth": "dimensionless normal optical depth",
             "ring.reference_mean_motion_rad_s": "radians per second, derived from host mass and ring radius"
+        },
+        "body_presentation_schema": {
+            "bodies[].parent_shadow_enabled": "whether finite-star occultation by a rocky-planet or gas-giant parent is applied to this moon"
         },
         "ring_generation_schema": {
             "body_field": "bodies[].ring_generation",
@@ -120,10 +126,10 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "lod_weights": {
                 "distant": "filtered annulus contribution",
                 "intermediate": "band-clumping contribution",
-                "close": "local particle-impostor contribution at the nearest ring patch; the rest of the annulus remains on its current representation"
+                "close": "local procedural-particle contribution at the nearest ring patch; the rest of the annulus remains on its current representation"
             },
             "close_detail_weight_at_nearest_ring_patch": "local near-field blend weight at the point on the annulus nearest the camera",
-            "close_particle_size_px": "estimated impostor diameter in physical pixels at the nearest ring patch",
+            "close_particle_size_px": "estimated procedural particle diameter in physical pixels at the nearest ring patch",
             "close_particle_tuning": {
                 "site_spacing_scale": 0.42,
                 "particle_diameter_scale": 0.90,
@@ -131,10 +137,10 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
                 "gap_particle_visibility_floor": 0.30,
                 "gap_density_response_power": 2.0,
                 "gap_edge_filter_max_fraction_of_width": 0.125,
-                "description": "denser seeded sites with smaller silhouettes; particle gap samples cap edge filtering to 12.5% of each gap width so narrow gaps retain a resolved interior, while gap-centered sites use a sparse 2.5% occupancy floor and fragments inside gaps fade to the 30% visibility floor"
+                "description": "The flat annulus mesh shades a seeded, ring-local jittered cell field directly in its fragment shader. Parent cells are spaced at 0.0078125 outer radii; the child field uses 0.202 of that spacing and blends in over a 5-8 px parent-particle diameter. Authored gap optical depth controls stochastic site occupancy, with a 2.5% floor and a 30% particle-visibility floor in gaps. Matching 0.65-1.8 host-radius and 1.5-3.5 px fades crossfade particles against annulus opacity per fragment. The layer allocates no per-particle mesh, vertices, entities, or draw calls. Seeded positions and rotations are static in ring-local coordinates."
             },
             "close_patch_distance_display": "camera-to-nearest-annulus distance in display units",
-            "close_layer_scope": "eligible whenever camera proximity and projected clump size require it, regardless of selected body; per-fragment distance fades from 0.12 to 1.6 host radii and projected clump-size fades from 0.55 to 1.35 physical pixels preserve the smooth annulus farther away",
+            "close_layer_scope": "selection-independent. The existing flat annulus mesh shades a seeded particle field in its fragment shader; no per-particle mesh or draw batch is created. Annulus opacity and particle coverage use complementary weights based on matching local camera-distance (0.65-1.8 host radii) and projected-size (1.5-3.5 px) fades. The annulus reaches zero opacity where the particle field fully replaces it and fades back as particle coverage fades; the same ring remains smooth outside that local contribution.",
             "view_plane_cosine": "absolute camera/ring-plane cosine for interpreting edge-on captures",
             "stellar_plane_incidence": "irradiance-weighted light/ring-plane cosine; controls the ringshine incident-light approximation",
             "shadow_source_count": "active generated stellar sources evaluated by the analytic ring-shadow approximation",

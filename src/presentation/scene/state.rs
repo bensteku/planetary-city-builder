@@ -103,6 +103,7 @@ pub(in crate::presentation) struct PresentationBody {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
 pub(in crate::presentation) struct RingPresentationTelemetry {
     pub(in crate::presentation) display_inner_radius: f32,
     pub(in crate::presentation) display_outer_radius: f32,
@@ -112,6 +113,13 @@ pub(in crate::presentation) struct RingPresentationTelemetry {
     pub(in crate::presentation) close_detail_weight: f32,
     pub(in crate::presentation) close_particle_size_px: f32,
     pub(in crate::presentation) close_patch_distance_display: f32,
+    pub(in crate::presentation) parent_particle_weight: f32,
+    pub(in crate::presentation) child_particle_weight: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) parent_particle_size_px: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) child_particle_size_px: f32,
+    pub(in crate::presentation) procedural_particle_layer_active: bool,
     pub(in crate::presentation) view_plane_cosine: f32,
     pub(in crate::presentation) stellar_plane_incidence: f32,
     pub(in crate::presentation) shadow_source_count: u8,

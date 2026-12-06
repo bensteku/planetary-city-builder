@@ -16,7 +16,9 @@ use super::super::{
     },
 };
 use super::{navigation_mode_name, rejected};
-use crate::universe::{BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock};
+use crate::universe::{
+    BodyKind, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +70,14 @@ pub(super) fn inspect_scene(
         .enumerate()
         .filter_map(|(index, body)| {
             let record = world.get::<BodyRecord>(body.domain_entity)?;
+            let parent_shadow_enabled = matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+                && body
+                    .parent_index
+                    .and_then(|parent_index| presentation.bodies.get(parent_index))
+                    .is_some_and(|parent| {
+                        matches!(parent.kind, BodyKind::RockyPlanet | BodyKind::GasGiant)
+                    })
+                && presentation.bodies.iter().any(|candidate| candidate.kind == BodyKind::Star);
             let storm_motion = evaluate_storm_motion(
                 &body.appearance,
                 clock.elapsed_seconds(),
@@ -209,6 +219,11 @@ pub(super) fn inspect_scene(
                         "close_detail_weight_at_nearest_ring_patch": telemetry.close_detail_weight,
                         "close_particle_size_px": telemetry.close_particle_size_px,
                         "close_patch_distance_display": telemetry.close_patch_distance_display,
+                        "parent_particle_weight": telemetry.parent_particle_weight,
+                        "child_particle_weight": telemetry.child_particle_weight,
+                        "parent_particle_size_px": telemetry.parent_particle_size_px,
+                        "child_particle_size_px": telemetry.child_particle_size_px,
+                        "procedural_particle_layer_active": telemetry.procedural_particle_layer_active,
                         "view_plane_cosine": telemetry.view_plane_cosine,
                         "stellar_plane_incidence": telemetry.stellar_plane_incidence,
                         "shadow_source_count": telemetry.shadow_source_count,
@@ -236,6 +251,7 @@ pub(super) fn inspect_scene(
                 "luminosity_is_override": record.luminosity_is_override,
                 "appearance": appearance,
                 "presentation_illumination_gain": body.lighting_gain,
+                "parent_shadow_enabled": parent_shadow_enabled,
                 "spin": record.spin,
                 "spin_orientation_system_xyzw": record.spin.orientation_at_seconds(clock.elapsed_seconds()).map(|rotation| [rotation.x, rotation.y, rotation.z, rotation.w]),
                 "spin_is_override": record.spin_is_override,

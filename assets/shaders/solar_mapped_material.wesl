@@ -9,6 +9,7 @@ import package::shaders::ring_profile::{
     ring_interval_coverage,
     ring_radial_profile,
     ring_shadow_filter_footprint,
+    ring_two_sided_face_illumination,
 };
 
 @if(PREPASS_PIPELINE)
@@ -33,6 +34,12 @@ struct RingLightingUniform {
     host_position_radius: vec4<f32>,
     seed: vec4<u32>,
     gaps: array<vec4<f32>, 4>,
+    star_offsets: array<vec4<f32>, 3>,
+    star_weights: vec4<f32>,
+}
+
+struct ParentShadowUniform {
+    host_position_radius: vec4<f32>,
     star_offsets: array<vec4<f32>, 3>,
     star_weights: vec4<f32>,
 }
@@ -62,6 +69,7 @@ struct SolarMappedLighting {
     lod: vec4<f32>,
     features: array<vec4<f32>, 32>,
     ring_lighting: RingLightingUniform,
+    parent_shadow: ParentShadowUniform,
 }
 
 struct DisplacedSurfacePoint {
@@ -109,6 +117,28 @@ const RINGSHINE_DIFFUSE_SCATTER_GAIN: f32 = 0.65;
 // These bounded floors approximate the broad two-sided scatter of unresolved
 // ice and dust without adding geometric thickness to the system-view disk.
 const RINGSHINE_PARTICLE_SCATTER_FLOOR: f32 = 0.12;
+
+fn evaluate_parent_shadow_visibility(surface_position: vec3<f32>) -> f32 {
+    let shadow = solar_mapped_lighting.parent_shadow;
+    let host_radius = shadow.host_position_radius.w;
+    if host_radius <= 0.0001 {
+        return 1.0;
+    }
+    let surface_host_radii = (surface_position - shadow.host_position_radius.xyz) / host_radius;
+    var visibility = 0.0;
+    var total_weight = 0.0;
+    for (var source_index = 0u; source_index < 3u; source_index += 1u) {
+        let weight = shadow.star_weights[source_index];
+        if weight > 0.0 {
+            visibility += weight * ring_host_shadow_visibility(
+                surface_host_radii,
+                shadow.star_offsets[source_index],
+            );
+            total_weight += weight;
+        }
+    }
+    return select(1.0, visibility / max(total_weight, 0.0001), total_weight > 0.0);
+}
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
 var<uniform> solar_mapped_lighting: SolarMappedLighting;
@@ -284,12 +314,13 @@ fn evaluate_ring_ringshine(
                             let stellar_plane_cosine = dot(plane_normal, star_direction);
                             let path_cosine = max(abs(stellar_plane_cosine), 0.075);
                             let ring_transmission = exp(-optical_depth / path_cosine);
-                            let face_stellar_cosine = dot(ring_face_normal, star_direction);
                             let ring_scattering = 1.0 - ring_transmission;
-                            let opposite_face_transfer = ring_transmission
-                                + RINGSHINE_PARTICLE_SCATTER_FLOOR * ring_scattering;
-                            let face_illumination = max(face_stellar_cosine, 0.0)
-                                + max(-face_stellar_cosine, 0.0) * opposite_face_transfer;
+                            let face_stellar_cosine = dot(ring_face_normal, star_direction);
+                            let face_illumination = ring_two_sided_face_illumination(
+                                face_stellar_cosine,
+                                ring_transmission,
+                                RINGSHINE_PARTICLE_SCATTER_FLOOR,
+                            );
                             let host_shadow = ring_host_shadow_visibility(ring_point, source);
                             let particle_scatter_lobe = max(
                                 ring_exit_cosine,
@@ -1957,6 +1988,7 @@ fn fragment(
     let surface_offset_host_radii = (pbr_input.world_position.xyz - ring_host.xyz)
         / max(ring_host.w, 0.0001);
     let ring_lighting = evaluate_ring_lighting(surface_offset_host_radii, pbr_input.N);
+    let parent_shadow_visibility = evaluate_parent_shadow_visibility(display_world_position.xyz);
     // Let ringshine illuminate the mapped surface color instead of painting a
     // uniform overlay across the night side. This preserves the cloud bands
     // and material variation visible on the directly lit hemisphere.
@@ -1967,6 +1999,7 @@ fn fragment(
     );
     out.color = vec4<f32>(
         out.color.rgb * mix(0.25, 1.0, ring_lighting.x)
+            * parent_shadow_visibility
             + ring_lighting.yzw * surface_albedo,
         out.color.a,
     );

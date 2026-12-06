@@ -6,6 +6,7 @@ use super::{
     },
     geometry::{smoothstep01, sphere_lod_for_projected_diameter},
     navigation::vertical_fov,
+    parent_shadow::parent_shadow_uniform,
     state::{
         PresentationState, PrimaryWindowSingle, RenderProxy, SceneCameraSingle, SharedSphereMeshes,
         StarLight,
@@ -69,6 +70,12 @@ pub(super) fn update_body_proxies(
             physical_offset.x,
             physical_offset.y,
             physical_offset.z,
+        );
+        let parent_shadow = parent_shadow_uniform(
+            body_link.kind,
+            body_link.parent_index,
+            &presentation,
+            &body_records,
         );
         let orientation = body
             .spin
@@ -146,6 +153,7 @@ pub(super) fn update_body_proxies(
             let params = &material.extension.params;
             params.position_transform != position_transform
                 || params.illumination.x != body_link.lighting_gain
+                || params.parent_shadow != parent_shadow
                 || params.gas_flow != gas_flow
                 || params.gas_motion != gas_motion
                 || params.jet_speed_profiles != jet_phases.profiles
@@ -158,6 +166,7 @@ pub(super) fn update_body_proxies(
             let params = &mut material.extension.params;
             params.position_transform = position_transform;
             params.illumination.x = body_link.lighting_gain;
+            params.parent_shadow = parent_shadow;
             params.gas_flow = gas_flow;
             params.gas_motion = gas_motion;
             params.jet_speed_profiles = jet_phases.profiles;
