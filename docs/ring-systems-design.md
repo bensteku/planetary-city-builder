@@ -75,6 +75,8 @@ Render each ring system as an annular surface with a dedicated procedural shader
 
 Use ring-plane radius and azimuth as the material domain. Seeded radial fields, authored gaps and particle sites remain fixed in ring-local coordinates. The close impostor sites use a seed-rotated, jittered Voronoi distribution instead of one particle at each regular grid cell, preventing a visible lattice. Their near/far blend follows local camera distance and projected particle size, per fragment, so one part of a large annulus can resolve into clumps while other parts retain the smooth shader.
 
+Sample authored gap density at each seeded particle center. The close layer squares that center density before applying a 0.03 minimum site-occupancy probability at a gap center; the response is softened across the particle's radial footprint. Particle coverage and opacity follow the center sample so individual clumps can straddle gap edges while gap centers remain sparsely populated. Keep particle spacing and silhouette radius as separate presentation controls. Current tuning uses 0.42 of generated spacing and 0.90 of the cell-relative silhouette radius, increasing site density while reducing apparent particle diameter.
+
 ### 3.2 LOD and smooth transitions
 
 Select detail from projected size and screen-space footprint, not a few hard camera-distance thresholds. Use derivatives such as fwidth, or equivalent filtering, to determine whether radial divisions occupy enough pixels to resolve. Filter subpixel structure into its average density/color and fade intermediate radial variation in smoothly.

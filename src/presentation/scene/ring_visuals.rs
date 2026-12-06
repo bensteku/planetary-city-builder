@@ -1,6 +1,9 @@
 use super::ring_motion::evaluate_ring_phases;
 use super::{
-    appearance::{RingDisplayMaterial, RingDisplayUniform, SolarMappedMaterial},
+    appearance::{
+        RING_GRAIN_SPACING_SCALE, RING_PARTICLE_DIAMETER_SCALE, RingDisplayMaterial,
+        RingDisplayUniform, SolarMappedMaterial,
+    },
     geometry::smoothstep01,
     navigation::vertical_fov,
     ring_lighting::ring_lighting_uniform,
@@ -21,9 +24,6 @@ use bevy::prelude::*;
 
 const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
-// Small, readable shader impostors; generated grain data stays physical.
-const RING_GRAIN_DISPLAY_SCALE: f32 = 0.75;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_ring_proxies(
     clock: Res<SandboxClock>,
@@ -147,8 +147,10 @@ pub(super) fn update_ring_proxies(
             view_direction,
             focal_pixels,
         );
-        let projected_grain_size_px =
-            projected_width_px * profile.grain_scale_radial_fraction * RING_GRAIN_DISPLAY_SCALE;
+        let projected_grain_size_px = projected_width_px
+            * profile.grain_scale_radial_fraction
+            * RING_GRAIN_SPACING_SCALE
+            * RING_PARTICLE_DIAMETER_SCALE;
         let intermediate_lod = smoothstep01(
             (projected_width_px - INTERMEDIATE_START_PX)
                 / (INTERMEDIATE_FULL_PX - INTERMEDIATE_START_PX),
@@ -159,7 +161,9 @@ pub(super) fn update_ring_proxies(
             inner_radius,
             outer_radius,
             display_radius,
-            profile.grain_scale_radial_fraction * RING_GRAIN_DISPLAY_SCALE,
+            profile.grain_scale_radial_fraction
+                * RING_GRAIN_SPACING_SCALE
+                * RING_PARTICLE_DIAMETER_SCALE,
             focal_pixels,
         );
         let close_view_enabled = selected_moon_parent == Some(body_id);
@@ -186,7 +190,7 @@ pub(super) fn update_ring_proxies(
         let mut uniform = RingDisplayUniform::from_profile(profile);
         uniform.position_transform = position_transform;
         uniform.lighting = lighting_uniform;
-        uniform.detail.x *= RING_GRAIN_DISPLAY_SCALE;
+        uniform.detail.x *= RING_GRAIN_SPACING_SCALE;
         uniform.detail.z = intermediate_lod;
         // The shader applies this layer per fragment, using local camera
         // distance and screen-space cell size to limit it to the near patch.

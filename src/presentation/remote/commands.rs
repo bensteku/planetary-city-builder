@@ -124,6 +124,13 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             },
             "close_detail_weight_at_nearest_ring_patch": "local near-field blend weight at the point on the annulus nearest the camera",
             "close_particle_size_px": "estimated impostor diameter in physical pixels at the nearest ring patch",
+            "close_particle_tuning": {
+                "site_spacing_scale": 0.42,
+                "particle_diameter_scale": 0.90,
+                "gap_center_site_occupancy_floor": 0.03,
+                "gap_density_response_power": 2.0,
+                "description": "denser seeded sites with smaller silhouettes; authored-gap occupancy follows squared site-center gap density with a sparse 3% floor"
+            },
             "close_patch_distance_display": "camera-to-nearest-annulus distance in display units",
             "close_layer_scope": "eligible only while a moon orbiting this host is selected; per-fragment distance fades from 0.12 to 1.6 host radii and projected clump-size fades from 0.55 to 1.35 physical pixels preserve the smooth annulus farther away",
             "view_plane_cosine": "absolute camera/ring-plane cosine for interpreting edge-on captures",
