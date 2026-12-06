@@ -2,6 +2,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::alpha_discard,
 };
+import package::shaders::ring_profile::{ring_gap_density, ring_radial_profile};
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
@@ -17,6 +18,18 @@ import bevy_pbr::render::{
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
+
+struct RingLightingUniform {
+    profile: vec4<f32>,
+    color: vec4<f32>,
+    plane_normal: vec4<f32>,
+    host_position_radius: vec4<f32>,
+    seed: vec4<u32>,
+    gaps: array<vec4<f32>, 4>,
+    star_offsets: array<vec4<f32>, 3>,
+    star_weights: vec4<f32>,
+}
+
 struct SolarMappedLighting {
     position_transform: vec4<f32>,
     surface: vec4<f32>,
@@ -41,6 +54,7 @@ struct SolarMappedLighting {
     gas_motion: vec4<f32>,
     lod: vec4<f32>,
     features: array<vec4<f32>, 32>,
+    ring_lighting: RingLightingUniform,
 }
 
 struct DisplacedSurfacePoint {
@@ -82,6 +96,96 @@ struct GasSurfaceFootprints {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
 var<uniform> solar_mapped_lighting: SolarMappedLighting;
+
+fn evaluate_ring_lighting(
+    surface_offset_host_radii: vec3<f32>,
+    surface_normal: vec3<f32>,
+) -> vec4<f32> {
+    let ring = solar_mapped_lighting.ring_lighting;
+    if ring.profile.y <= ring.profile.x || ring.profile.z <= 0.0 {
+        return vec4<f32>(1.0, 0.0, 0.0, 0.0);
+    }
+
+    let plane_normal = normalize(ring.plane_normal.xyz);
+    let surface_direction = normalize(surface_offset_host_radii);
+    let surface_normalized = normalize(surface_normal);
+    let ring_width_host_radii = max(ring.profile.y - ring.profile.x, 0.0001);
+    let optical_depth_response = 1.0 - exp(-ring.profile.z);
+    let equatorial_visibility = pow(
+        clamp(1.0 - abs(dot(surface_direction, plane_normal)), 0.0, 1.0),
+        1.6,
+    );
+
+    var visibility = 0.0;
+    var total_weight = 0.0;
+    var ringshine = vec3<f32>(0.0);
+    for (var source_index = 0u; source_index < 3u; source_index += 1u) {
+        let weight = ring.star_weights[source_index];
+        if weight > 0.0 {
+            let source = ring.star_offsets[source_index];
+            let to_star = source.xyz - surface_offset_host_radii;
+            let star_distance = length(to_star);
+            let light_direction = to_star / max(star_distance, 0.0001);
+            var transmission = 1.0;
+
+            let plane_incidence = dot(light_direction, plane_normal);
+            if abs(plane_incidence) > 0.0001 {
+                let ring_intersection_t = -dot(surface_offset_host_radii, plane_normal)
+                    / plane_incidence;
+                if ring_intersection_t > 0.0 && ring_intersection_t < star_distance {
+                    let intersection = surface_offset_host_radii
+                        + light_direction * ring_intersection_t;
+                    let projected_intersection = intersection
+                        - plane_normal * dot(intersection, plane_normal);
+                    let ring_radius = length(projected_intersection);
+                    let radial_fraction = (
+                        ring_radius - ring.profile.x
+                    ) / ring_width_host_radii;
+                    let angular_softness = tan(source.w) * ring_intersection_t
+                        / ring_width_host_radii;
+                    let radial_footprint = max(
+                        max(fwidth(radial_fraction), angular_softness),
+                        0.0001,
+                    );
+                    let annulus_coverage = smoothstep(
+                        0.0,
+                        radial_footprint,
+                        radial_fraction,
+                    ) * (1.0 - smoothstep(
+                        1.0 - radial_footprint,
+                        1.0,
+                        radial_fraction,
+                    ));
+                    let radial_profile = ring_radial_profile(
+                        radial_fraction,
+                        ring.profile.x / ring.profile.y,
+                        ring.seed.xy,
+                    );
+                    let gap_density = ring_gap_density(
+                        radial_fraction,
+                        radial_footprint,
+                        ring.gaps,
+                    );
+                    let optical_depth = ring.profile.z * radial_profile.x * gap_density
+                        * annulus_coverage;
+                    transmission = exp(-optical_depth / max(abs(plane_incidence), 0.075));
+                }
+            }
+
+            visibility += weight * transmission;
+            total_weight += weight;
+
+            let surface_sun_cosine = dot(surface_normalized, light_direction);
+            let night_side = 1.0 - smoothstep(-0.18, 0.12, surface_sun_cosine);
+            let ring_illumination = abs(plane_incidence);
+            ringshine += ring.color.rgb * ring.profile.w * optical_depth_response
+                * equatorial_visibility * ring_illumination * night_side * weight;
+        }
+    }
+
+    visibility = select(1.0, visibility / max(total_weight, 0.0001), total_weight > 0.0);
+    return vec4<f32>(visibility, ringshine);
+}
 
 fn rotate_by_quaternion(vector: vec3<f32>, quaternion: vec4<f32>) -> vec3<f32> {
     let axis = quaternion.xyz;
@@ -1641,6 +1745,24 @@ fn fragment(
     } else {
         out.color = pbr_input.material.base_color;
     }
+
+    let ring_host = solar_mapped_lighting.ring_lighting.host_position_radius;
+    let surface_offset_host_radii = (pbr_input.world_position.xyz - ring_host.xyz)
+        / max(ring_host.w, 0.0001);
+    let ring_lighting = evaluate_ring_lighting(surface_offset_host_radii, pbr_input.N);
+    // Let ringshine illuminate the mapped surface color instead of painting a
+    // uniform overlay across the night side. This preserves the cloud bands
+    // and material variation visible on the directly lit hemisphere.
+    let surface_albedo = clamp(
+        pbr_input.material.base_color.rgb,
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
+    out.color = vec4<f32>(
+        out.color.rgb * mix(0.25, 1.0, ring_lighting.x)
+            + ring_lighting.yzw * surface_albedo,
+        out.color.a,
+    );
 
     // Only direct lighting uses the remapped world position. Restore display coordinates for
     // post-processing such as fog, which is defined in camera/render space.

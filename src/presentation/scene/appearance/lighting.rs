@@ -1,6 +1,7 @@
 use super::super::state::PresentationState;
 use super::cloud_wind::GAS_TEMPORAL_FILTER_STRENGTH;
 use super::gas_giant::{MAX_GAS_GIANT_BANDS, MAX_GAS_GIANT_STORMS};
+use super::ring_material::RingLightingUniform;
 use super::{surface::SurfaceAppearance, surface_features::SURFACE_FEATURE_COUNT};
 use crate::presentation::DisplayScale;
 use crate::universe::{ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
@@ -50,6 +51,7 @@ pub(in crate::presentation::scene) struct SolarMappedUniform {
     pub(in crate::presentation::scene) gas_motion: Vec4,
     pub(in crate::presentation::scene) lod: Vec4,
     pub(in crate::presentation::scene) features: [Vec4; SURFACE_FEATURE_COUNT],
+    pub(in crate::presentation::scene) ring_lighting: RingLightingUniform,
 }
 
 impl SolarMappedUniform {
@@ -154,6 +156,7 @@ impl SolarMappedUniform {
             gas_motion: Vec4::new(0.0, 0.0, GAS_TEMPORAL_FILTER_STRENGTH, 0.0),
             lod: Vec4::ZERO,
             features: appearance.features,
+            ring_lighting: RingLightingUniform::default(),
         }
     }
 }

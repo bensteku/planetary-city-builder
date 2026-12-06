@@ -1,4 +1,4 @@
-use crate::universe::RingSystemProfile;
+use crate::universe::{MAX_STARS, RingSystemProfile};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
@@ -15,6 +15,25 @@ pub(in crate::presentation::scene) type RingDisplayMaterial =
 pub(in crate::presentation::scene) struct RingMaterialExtension {
     #[uniform(100)]
     pub(in crate::presentation::scene) params: RingDisplayUniform,
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default, PartialEq)]
+pub(in crate::presentation::scene) struct RingLightingUniform {
+    /// Inner radius in host radii, outer radius in host radii, normal optical depth, ringshine gain.
+    pub(in crate::presentation::scene) profile: Vec4,
+    /// Linear RGB material color.
+    pub(in crate::presentation::scene) color: Vec4,
+    /// Ring plane normal in system coordinates.
+    pub(in crate::presentation::scene) plane_normal: Vec4,
+    /// Host center in physical display units and physical host radius in display units.
+    pub(in crate::presentation::scene) host_position_radius: Vec4,
+    /// Low/high profile seed words, profile version and padding.
+    pub(in crate::presentation::scene) seed: UVec4,
+    pub(in crate::presentation::scene) gaps: [Vec4; 4],
+    /// Star offsets from the host, in host radii; W stores apparent angular radius.
+    pub(in crate::presentation::scene) star_offsets: [Vec4; MAX_STARS as usize],
+    /// Normalized irradiance weights for up to MAX_STARS sources.
+    pub(in crate::presentation::scene) star_weights: Vec4,
 }
 
 #[derive(ShaderType, Reflect, Debug, Clone, Default)]
@@ -36,6 +55,7 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) basis_n: Vec4,
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
     pub(in crate::presentation::scene) phase_samples: [Vec4; RING_PHASE_PACK_COUNT],
+    pub(in crate::presentation::scene) lighting: RingLightingUniform,
 }
 
 impl RingDisplayUniform {
@@ -80,6 +100,7 @@ impl RingDisplayUniform {
             basis_n: Vec4::Z,
             gaps,
             phase_samples: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
+            lighting: RingLightingUniform::default(),
         }
     }
 }

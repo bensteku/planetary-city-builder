@@ -1,15 +1,18 @@
 use super::ring_motion::evaluate_ring_phases;
 use super::{
-    appearance::{RingDisplayMaterial, RingDisplayUniform},
+    appearance::{RingDisplayMaterial, RingDisplayUniform, SolarMappedMaterial},
     geometry::smoothstep01,
     navigation::vertical_fov,
+    ring_lighting::ring_lighting_uniform,
     state::{
         PresentationState, PrimaryWindowSingle, RingPresentationTelemetry, RingProxy,
         SceneCameraSingle,
     },
 };
 use crate::presentation::DisplayScale;
-use crate::universe::{BodyRecord, RingGenerationOutcome, RingSystemProfile, SandboxClock};
+use crate::universe::{
+    BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
+};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
@@ -26,6 +29,7 @@ pub(super) fn update_ring_proxies(
     mut presentation: ResMut<PresentationState>,
     body_records: Query<&BodyRecord>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
+    mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
     mut ring_proxies: Query<(&RingProxy, &mut Transform)>,
 ) {
     let (camera, camera_transform, projection) = *camera;
@@ -131,8 +135,17 @@ pub(super) fn update_ring_proxies(
         let screen_motion_visibility = phase_quality
             * (1.0 - smoothstep01((approximate_phase_change_per_pixel - 0.75) / (2.4 - 0.75)));
 
+        let lighting_uniform = ring_lighting_uniform(
+            profile,
+            body,
+            physical_position_m,
+            body_link.lighting_gain,
+            &presentation,
+            &body_records,
+        );
         let mut uniform = RingDisplayUniform::from_profile(profile);
         uniform.position_transform = position_transform;
+        uniform.lighting = lighting_uniform;
         uniform.detail.x *= RING_GRAIN_DISPLAY_SCALE;
         uniform.detail.z = intermediate_lod;
         uniform.detail.w = close_lod;
@@ -156,8 +169,21 @@ pub(super) fn update_ring_proxies(
         uniform.basis_n = basis_n.extend(0.0);
         uniform.phase_samples = phase_samples;
 
+        let view_plane_cosine = basis_n.dot(view_direction).abs();
+        let star_plane_incidence = (0..MAX_STARS as usize)
+            .map(|index| {
+                let source = lighting_uniform.star_offsets[index].truncate();
+                source.try_normalize().map_or(0.0, |direction| {
+                    direction.dot(basis_n).abs() * lighting_uniform.star_weights[index]
+                })
+            })
+            .sum::<f32>();
+
         if let Some(mut material) = ring_materials.get_mut(&material_handle) {
             material.extension.params = uniform;
+        }
+        if let Some(mut material) = solar_materials.get_mut(&body_link.material) {
+            material.extension.params.ring_lighting = lighting_uniform;
         }
         if let Ok((proxy, mut transform)) = ring_proxies.get_mut(proxy_entity) {
             debug_assert_eq!(proxy.body_id, body_id);
@@ -176,6 +202,10 @@ pub(super) fn update_ring_proxies(
             ],
             projected_width_px,
             projected_grain_size_px,
+            view_plane_cosine,
+            stellar_plane_incidence: star_plane_incidence,
+            shadow_source_count: lighting_uniform.star_weights.w as u8,
+            ringshine_gain: lighting_uniform.profile.w,
             motion_detail_visibility: screen_motion_visibility,
             phase_inner_rad: phase_summary[0],
             phase_middle_rad: phase_summary[1],

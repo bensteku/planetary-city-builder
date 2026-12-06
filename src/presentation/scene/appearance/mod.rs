@@ -21,7 +21,8 @@ pub(in crate::presentation::scene) use lighting::{
     presentation_illumination_gain, solar_luminous_power_lm,
 };
 pub(in crate::presentation::scene) use ring_material::{
-    RING_PHASE_SAMPLE_COUNT, RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
+    RING_PHASE_SAMPLE_COUNT, RingDisplayMaterial, RingDisplayUniform, RingLightingUniform,
+    RingMaterialExtension,
 };
 pub(in crate::presentation) use storm_motion::{StormMotionUniforms, evaluate_storm_motion};
 pub(in crate::presentation::scene) use surface::{SurfaceAppearance, surface_appearance};

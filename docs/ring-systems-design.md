@@ -1,6 +1,6 @@
 # Ring systems
 
-**Status** — Owner-directed design specification. The global 35% gas-giant occurrence rate, physically conditioned variation and default startup showcase requirement are decided. Step A generation and inspection are implemented. The first Step B shader implementation is ready for owner visual review; Step C remains unstarted. Some profile distributions and shader treatments remain provisional.
+**Status** — Owner-directed design specification. Step A generation and inspection are implemented. Step B's smooth distant/intermediate annulus is accepted; system-view close particle detail is deferred to the later minor-body close-up presentation. Step C's analytic shadows and ringshine are implemented and visually reviewed in fixed-seed views; owner review remains open. Moon-overlap review remains deferred. Some profile distributions and lighting controls remain provisional.
 
 **Purpose** — Specify seeded, inspectable ring systems for gas giants, including plausible generation bounds, system-view presentation, shader detail across zoom levels, lighting and verification. Ring particles remain an implicit visual population.
 
@@ -16,7 +16,7 @@ This document complements [world generation](design/world-generation.md), [rende
 - Align the ring plane to the host's equator using the host spin pole. Ring dimensions follow the host's mapped radius in adaptive and presentation views; physical-scale views use the physical radial extents.
 - Major moons may overlap or appear embedded in rings in the first visual pass. Moon-cleared gaps, shepherding, wakes and detailed ring exchange are out of scope until the overlap is reviewed.
 - Ring particles are shader-rendered visual samples. Do not create individual authoritative particle bodies, allocate a full ring particle buffer or run ring-particle N-body simulation.
-- Keep low- and medium-zoom rings as a flat annular visual. At high zoom, use virtual 3D facets and normals fixed in ring-local coordinates, so flecks look three-dimensional as the camera rotates and their lighting response changes continuously; do not add geometric thickness to the disk or instantiate 3D particle objects.
+- Keep ring systems in natural system views as a flat annular visual. Defer recognizable floating ice and rock clumps to the later minor-body close-up presentation; do not add geometric thickness to the ring disk or instantiate ring particle objects.
 
 **DECIDED startup showcase requirement.** Once ring generation is implemented, the fixed system loaded by the default release startup, currently launched with **cargo run --release**, must always display a ring on its innermost gas giant. Implement this as a deterministic startup-scenario generation override that selects the innermost gas giant by physical orbital distance. Keep the general occurrence setting active for other eligible hosts. Do not hard-code a current planet index or make every gas giant ringed solely to satisfy this fixture. Pass the override through normal generation configuration before the system is generated, and report it in generation provenance/inspection.
 
@@ -67,27 +67,27 @@ Generation must terminate in bounded work. If a host has no valid radial interva
 
 ### 3.1 Annular geometry and shared radial structure
 
-Render each ring system as an annular surface with a dedicated procedural shader. The same seeded radial optical-depth/material profile drives all zoom levels:
+Render each ring system as an annular surface with a dedicated procedural shader. The same seeded radial optical-depth/material profile drives its system-view appearance and analytic shadows:
 
 1. **Distant system view:** filtered smooth annulus with readable broad bands, divisions and gaps.
-2. **Intermediate view:** grain, streaks, clumps and density variation emerge without aliasing.
-3. **Close view:** a stable ring-local field of particle-like icy or rocky flecks/chunks appears with varied color, roughness and simple facet/normal cues defined in ring-local coordinates. Let the ring-grain field become legible from a greater camera distance than a dedicated minor-body close-up.
+2. **Intermediate view:** filtered broad and fine radial variation adds depth without fleck hatching, angular distortion or visible crawling.
+3. **Close system view:** continue using the smooth annulus and intermediate radial detail. A dedicated ring-sector particle view is deferred until minor-body close-up navigation exists.
 
-Use ring-plane radius and azimuth as the material domain. A seeded hash/cell field or blue-noise-like distribution can place visual particle samples without storing particle records. Keep close-view detail tied to stable ring coordinates so camera movement does not make grains crawl or reshuffle.
+Use ring-plane radius and azimuth as the material domain. Seeded radial fields and authored gaps remain fixed in ring-local coordinates. Do not show the former cell-based flecks in the current system view; their partly screen-resolved pattern produced hatch patches.
 
 ### 3.2 LOD and smooth transitions
 
-Select detail from projected size and screen-space footprint, not a few hard camera-distance thresholds. Use derivatives such as fwidth, or equivalent filtering, to determine whether radial divisions, clumps and grains occupy enough pixels to resolve. Filter subpixel structure into its average density/color and fade fine samples in as they become resolvable.
+Select detail from projected size and screen-space footprint, not a few hard camera-distance thresholds. Use derivatives such as fwidth, or equivalent filtering, to determine whether radial divisions occupy enough pixels to resolve. Filter subpixel structure into its average density/color and fade intermediate radial variation in smoothly.
 
-Blend neighboring levels over a continuous pixel-size range. Use complementary contributions with matched average optical depth and premultiplied color so transitions do not pop, flash or change the apparent ring mass. Preserve the same seeded global profile through every blend. Keep ring geometry and shader evaluation bounded by the visible annulus and a fixed per-fragment sample budget.
+Blend distant and intermediate contributions over a continuous pixel-size range. Use complementary contributions with matched average optical depth and premultiplied color so transitions do not pop, flash or change the apparent ring mass. Preserve the same seeded global profile through every blend. Keep ring geometry and shader evaluation bounded by the visible annulus.
 
-Keep low- and medium-zoom rings as a flat annular surface. At high zoom, shade particle-like flecks with virtual facet normals fixed in ring-local coordinates and evaluate them against the current light and view directions, so their highlights and shading change as the camera rotates. Use screen-space filtering for raster coverage at low elevation; do not extrude the annulus or add geometric thickness to the particle field.
+Keep the annulus flat at all current system-view zooms. The camera will not resolve physical ring thickness; the 3D-looking floating rubble treatment belongs to later minor-body close-up presentation. Do not enable a close fleck contribution until that view can frame it without hatch patches.
 
 ### 3.3 Differential orbital motion
 
-The particle-like pattern is visual, not individually addressable. Advance it by differential orbital motion: local angular speed depends on ring radius and host mass rather than applying one rotation rate to the whole texture. The pattern at simulation time must be derived from seed/profile and absolute sandbox time, so seeking to the same time reproduces the same appearance without integration drift.
+Differential particle motion is deferred with close particle detail. The current system-view radial bands and authored gaps remain static in ring-local coordinates as simulation time passes; only their lighting and geometric shadows change as the system moves.
 
-Use f64 CPU calculations for wrapped phases before uploading shader uniforms; avoid multiplying large elapsed times by angular rates in shader f32. A fixed-size radial phase table can give the shader a smooth, bounded approximation of phase across the annulus. Filter radial phase changes finer than the projected pixel footprint. Keep radial optical-depth bands anchored to their generated profile while non-axisymmetric flecks/clumps orbit and shear.
+The profile retains its derived Keplerian rate and epoch phase for future particle presentation. Keep any later motion based on absolute sandbox time and fixed radial-profile data so it cannot make authored gaps wander.
 
 ## 4. Orientation, display scale and occlusion
 
@@ -95,7 +95,7 @@ Use the host's spin pole to construct a stable equatorial ring frame. Do not rot
 
 Place the ring proxy at the host's current display-space position and derive its displayed radial scale from the host's current mapped radius. In adaptive and presentation modes, this makes the ring part of the parent body's overall silhouette. In physical-scale mode, the same mapping recovers the ring's physical radii from its stored SI extents. Do not add a separately tuned ring scale that allows it to drift away from the host or its moons during scale transitions.
 
-Use opaque planet depth to resolve the near and far parts of the annulus correctly. Ring fragments behind the planet should fail the depth test; front-side fragments should composite over it. Test above-plane, low-elevation/edge-on and backlit views, as well as scale-mode transitions. Major-moon overlap is accepted for the initial pass. Minor moons inside rings should appear only at zoom levels where their geometry and nearby grains can be presented together convincingly; sample those grains from the host ring field rather than creating a separate local particle population.
+Use opaque planet depth to resolve the near and far parts of the annulus correctly. Ring fragments behind the planet should fail the depth test; front-side fragments should composite over it. Test above-plane, low-elevation/edge-on and backlit views, as well as scale-mode transitions. Major-moon overlap is allowed by generation and rendering, but review of that interaction is deferred. Do not create moon-cleared gaps, wakes or a separate local particle population in this step.
 
 ## 5. Lighting and depth cues
 
@@ -104,9 +104,9 @@ Use opaque planet depth to resolve the near and far parts of the annulus correct
 - Vary optical depth with radius. Dense bands partially obscure the planet or far-side ring; gaps and sparse ringlets reveal what lies behind. Derive viewing-angle path opacity from normal optical depth and the ring-plane incidence, with a bound near edge-on views.
 - Light particles from the system star with material response varying by composition, roughness, illumination angle and view angle. A restrained phase-angle term can suggest backscatter/opposition brightening without full radiative transfer.
 - Compute the host planet's shadow across the ring plane and the ring's shadow on the host with analytic opacity masks or similarly bounded shader approximations before considering shadow maps.
-- Add subtle ringshine only after the direct-light, occlusion and shadow result is visually reviewed. It should remain weaker than direct lighting and be profile-driven.
+- Add restrained, profile-driven ringshine to the host's night side. Scale it by ring material color, normal optical depth, stellar illumination of the ring plane, and the surface's orientation relative to the ring plane. Keep it weaker than direct lighting and let it remain visible only after direct-light occlusion and ring shadows are applied.
 - Add moon shadows only if they are visually useful after the first pass.
-- Use virtual facet/normal cues for close-view grains, derived in ring-local coordinates and shaded against current light and view directions. Keep the disk visually planar; no geometric thickness is needed for the flecks to read as three-dimensional.
+- Keep any future floating-rubble close-up as a separate minor-body presentation. The system-view ring shader stays smooth and planar.
 
 NASA Cassini observations of Saturn's ring shadows, ringshine and phase-dependent brightness motivate these cues but are not requirements for a complete particle-scattering model. See [NASA on ring shadows](https://science.nasa.gov/photojournal/rings-and-shadows/), [NASA on shadows across the rings](https://science.nasa.gov/resource/shadows-everywhere/), [NASA on ringshine](https://science.nasa.gov/photojournal/light-and-dark-tricks/), [Cassini observations of ring opposition brightness](https://www.sciencedirect.com/science/article/pii/S0019103513003849), and [NASA's overview of Saturn's rings](https://science.nasa.gov/mission/cassini/science/rings/).
 
@@ -121,6 +121,7 @@ Extend read-only game.inspect output to include:
 - Inner/outer physical radii, radial optical-depth/band/gap parameters, material family and composition-related controls.
 - Seeded grain-scale/facet parameters and any screen-space filtering controls useful for visual debugging.
 - Current presentation LOD/transition weight and display-scale mapping when useful for visual debugging.
+- Camera/ring-plane incidence, irradiance-weighted star/ring-plane incidence, active shadow-source count and ringshine gain used by the current presentation.
 - Derived local orbital rate and current wrapped phase at representative radii when useful to diagnose motion.
 
 Use stable domain IDs, not runtime ECS handles. game.describe should report generation parameter names, ranges and physical units. Do not add direct player ring manipulation unless it is defined as a supported game action and exposed through this same typed contract.
@@ -142,11 +143,11 @@ These proposed work boundaries prioritize a ring-only first win and keep moon po
 ### Step B — Annulus shader and zoom transitions
 
 - Add a dedicated annulus material/shader, shared mesh and host-linked presentation proxy.
-- Implement filtered distant bands, intermediate clumping and close particle-like chunks from the same seed/profile.
+- Implement filtered distant and intermediate radial detail from the same seed/profile. Keep the system-view close fleck contribution disabled; defer particle-like rubble to minor-body close-up presentation.
 - Integrate ring orientation and radial scale with the host spin pole, current body display radius and every scale mode.
-- Add deterministic differential orbital motion from sandbox time and host mass.
+- Keep generated orbital rates and phase available for later particle presentation; radial bands, clumps and gaps shown in the system view stay static in ring-local coordinates.
 
-**Review gate:** Ring bands and bounds remain aligned with host and satellites across scale modes; the particle pattern is stable under camera motion and time seeking; all three LODs transition smoothly without visible popping or pattern crawl; particle facets retain a convincing 3D lighting response as the camera rotates.
+**Review gate:** Ring bands and bounds remain aligned with the host across scale modes; the distant and intermediate views transition smoothly without popping, crawling or hatching. Close particle readability is deferred until minor-body close-up navigation exists.
 
 **Current implementation for review (provisional, 2026-12-05):** The Bevy material uses one shared 512-segment flat annulus only as raster coverage; a ring-specific WESL shader supplies the seeded bands, optical depth, gaps, clumps and particle-like flecks. Close flecks are shader cells with ring-local virtual normals, not meshes or thickened geometry. The renderer currently multiplies the generated grain scale by 3.0 for legibility and applies a minimum diffuse fill of 0.08 after PBR lighting; both are presentation adjustments, not physical particle measurements or albedos. It also uses the host's bounded presentation illumination gain. In the fixed seed-42 startup system, `planet-1`'s ring projects to about 0.92 px in the full overview and is therefore subpixel; when focused at 1.74 display units, its projected radial width is about 104 px and the shader detail is visible. These captures validate shader loading and basic appearance, not every Step B review criterion. Owner visual review remains open.
 
@@ -162,25 +163,36 @@ These proposed work boundaries prioritize a ring-only first win and keep moon po
 
 ### Step C — Shadows, visual review and follow-up
 
-- Evaluate host shadows on the disk, disk shadows on the host, edge-on treatment and front/behind occlusion.
-- Allow major moons to overlap and review that result before considering gaps or wakes.
-- Consider ringshine only if it improves the night-side result without obscuring direct lighting.
-- Capture fixed-seed overview, intermediate, close, edge-on and backlit views for owner review.
+- Add an analytic host-planet shadow mask to the disk and an analytic disk shadow mask to the host. Both use the shared static seeded radial density/gap profile and support every generated stellar source.
+- Review grazing-angle opacity, edge-on raster coverage, transparent front/behind planet occlusion, and transitions between distant and intermediate ring detail.
+- Add profile-driven ringshine to the host's night side, attenuated by ring optical depth and stellar incidence; keep it weaker than direct lighting.
+- Defer major-moon overlap review, moon shadows, moon-cleared gaps and wakes.
+- Capture fixed-seed overview, intermediate, closest-supported smooth-ring, edge-on, backlit, host-shadow-on-disk and disk-shadow-on-host views.
 
-**Review gate:** The ring reads as a thin, lit particle system from representative angles and scales; projected transitions and shadows are visually coherent; inspection matches the rendered profile and current LOD.
+**Review gate:** The ring reads as a thin, translucent patterned annulus from representative angles and supported scales. Shadows move with system geometry while the radial gaps remain fixed; ringshine adds a restrained night-side cue; front/behind occlusion and LOD transitions are visually coherent. Inspection exposes the current view incidence, stellar incidence, shadow source count, ringshine input and LOD alongside the generated profile.
+
+**Step C implementation and visual review (2026-12-06):** The ring disk and host surface now share a WESL radial-profile helper for broad bands, ringlets and authored gaps. For each generated stellar source, the ring shader tests whether the host blocks the star with a finite-angular-size penumbra; the host shader intersects each star ray with the tilted ring plane and attenuates the already-lit host output by the sampled ring optical depth and gap density. Both paths use the generated star set and update from current system geometry. Ringshine adds a bounded, profile-colored night-side fill weighted by ring optical depth, stellar incidence and the host's equatorial region; it is modulated by the host's per-pixel mapped color to preserve visible surface structure. These are analytic presentation approximations: both shadow masks scale the already-lit RGB, including ambient contribution, with a 0.25 host transmission floor and a 0.04 ring floor. Neither path models volumetric transport or multiple scattering. The material and ring-profile data remain authoritative; moon shadows and moon/ring overlap were not changed.
+
+Release captures of the seed-42 startup system cover face-on, edge-on and backlit views (`captures/ring-stepc-faceon-wide.png`, `captures/ring-stepc-edge-on.png`, and `captures/ring-stepc-backlit.png`). The face-on capture shows the lit ring and a narrow ring-plane shadow on the host; the edge-on view confirms the thin carrier, front/behind planet depth behavior and the host shadow crossing the disk. Its pointed far edge is the annulus silhouette at a measured view-plane cosine of 0.017, where the flat disk projects to only a few pixels of radial width, not a drifting gap or a mesh spur. The backlit view keeps the annulus smooth without reintroducing hatching. `game.inspect` reports ring-plane view cosine, irradiance-weighted stellar incidence, active shadow-source count and ringshine gain. The shader loaded in release without WESL errors, `cargo fmt --all --check` and `cargo check --features dev-control --locked` pass. No tests or GPU performance measurements were run; system-view performance is not an acceptance gate under the owner's direction. Fixed captures review representative poses, but do not claim a temporal shadow-motion comparison.
+
+**Ringshine detail and shadow-depth follow-up (2026-12-06):** Owner review found that a uniform additive ring-color fill flattened the gas-giant night side and that the host shadow remained too bright on the ring. Ringshine now multiplies the host's per-pixel linear mapped color, preserving its cloud bands and storm contrast; its base gain is raised to compensate for the surface-reflectance response. The ring's host-shadow floor is reduced from 0.18 to 0.012. Matched release captures at simulation time 0 and a 2.493-unit focused camera distance (`captures/ring-tune-lit-v4.png` and `captures/ring-tune-night-v4.png`) show unchanged detail on the lit hemisphere, discernible gas structure on the night side, and a much darker near-side ring shadow. The release shader loads cleanly. The ambient contribution and ring shadow remain bounded artistic approximations rather than a scattering model.
 
 **Wake investigation is deferred.** A later owner-directed visual study may evaluate whether any moon sizes/orbits warrant an analytic density perturbation. It should establish legibility, continuity through movement and LOD changes, and cost before a wake feature is committed. Pan's interaction with Saturn's Encke Gap is a reference example, not a required template. [NASA's Pan overview](https://science.nasa.gov/saturn/moons/pan/).
 
 ## 8. Verification and performance direction
 
-When implementation is authorized, verify:
+Verify:
 
 - Repeated generation with the same seed, settings and generator version reproduces occurrence results, profiles, physical values and resolved radial structure.
 - Profile extents are finite, outside the host surface, and below the chosen conservative Hill stability bound; dense/sparse structures have the intended Roche-relative tendencies.
 - Configured frequency matches seeded batch statistics without depending on generation order; forced startup selection resolves to the innermost gas giant.
 - Ring plane orientation agrees with the host spin pole, including tilted hosts, and the pattern does not inherit prime-meridian rotation.
-- Screen-space filtering and LOD transitions preserve a single seeded profile without popping, crawling or subpixel aliasing.
-- The ring remains registered with host positions/radii across all scale modes and uses correct near/far planet occlusion.
+- Screen-space filtering and the distant/intermediate transition preserve a single seeded profile without popping, crawling, hatching or subpixel aliasing. Close particle detail remains deferred.
+- The shared radial optical-depth/gap function produces matching annulus shading and analytic disk shadows; seeded gaps remain fixed while shadow geometry responds to stellar/system movement.
+- Host-on-disk and disk-on-host shadows remain correctly aligned with the host spin pole and all contributing stars.
+- Edge-on opacity, alpha-blended front/behind occlusion, and disk/planet overlap are visually coherent in fixed-seed captures.
+- Ringshine follows profile color, optical depth, stellar incidence and the host's night side without overwhelming direct light.
+- The ring remains registered with the host's displayed radii across all scale modes and uses correct near/far planet occlusion.
 - The default release startup displays a ring on its innermost gas giant; game.inspect and normal generation controls expose the same result and provenance.
 
 **System-view performance direction (owner, 2026-12-05).** The current system view has ample performance headroom, including on weaker systems. Do not make GPU profiling, optimization or texture baking an acceptance gate for ring work while that remains true. Keep shader work bounded as ordinary engineering practice; revisit measurement only if visible slowdown appears or later scene additions materially change the workload. This document makes no measured GPU-cost claim.
