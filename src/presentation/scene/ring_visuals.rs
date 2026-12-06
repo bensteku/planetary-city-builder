@@ -12,12 +12,9 @@ use super::{
         SceneCameraSingle,
     },
 };
-use crate::presentation::{
-    DisplayScale,
-    navigation::{NavigationMode, NavigationState},
-};
+use crate::presentation::{DisplayScale, navigation::NavigationState};
 use crate::universe::{
-    BodyKind, BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
+    BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
 };
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
@@ -49,21 +46,6 @@ pub(super) fn update_ring_proxies(
     let view_direction = camera_transform.forward().as_vec3();
     let focal_pixels = viewport_focal_pixels(viewport_height, vertical_fov(projection));
     let elapsed_seconds = clock.elapsed_seconds();
-    let selected_moon_parent = if navigation.mode != NavigationMode::Overview {
-        navigation
-            .selected_body
-            .and_then(|selected_id| {
-                presentation
-                    .bodies
-                    .iter()
-                    .find(|body| body.body_id == selected_id)
-            })
-            .and_then(|body| body_records.get(body.domain_entity).ok())
-            .filter(|body| matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
-            .and_then(|body| body.parent)
-    } else {
-        None
-    };
 
     for ring_index in 0..presentation.rings.len() {
         let body_index = presentation.rings[ring_index].body_index;
@@ -166,12 +148,7 @@ pub(super) fn update_ring_proxies(
                 * RING_PARTICLE_DIAMETER_SCALE,
             focal_pixels,
         );
-        let close_view_enabled = selected_moon_parent == Some(body_id);
-        let close_lod = if close_view_enabled {
-            close_metrics.weight
-        } else {
-            0.0
-        };
+        let close_lod = close_metrics.weight;
 
         let (phase_samples, phase_gradient, phase_quality, phase_summary) =
             evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
@@ -192,9 +169,9 @@ pub(super) fn update_ring_proxies(
         uniform.lighting = lighting_uniform;
         uniform.detail.x *= RING_GRAIN_SPACING_SCALE;
         uniform.detail.z = intermediate_lod;
-        // The shader applies this layer per fragment, using local camera
-        // distance and screen-space cell size to limit it to the near patch.
-        uniform.detail.w = if close_view_enabled { 1.0 } else { 0.0 };
+        // The shader limits this layer per fragment using local camera
+        // distance and projected cell size, regardless of body selection.
+        uniform.detail.w = 1.0;
         uniform.lod = Vec4::new(
             1.0 - intermediate_lod,
             intermediate_lod * (1.0 - close_lod),

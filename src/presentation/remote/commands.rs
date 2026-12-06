@@ -134,7 +134,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
                 "description": "denser seeded sites with smaller silhouettes; particle gap samples cap edge filtering to 12.5% of each gap width so narrow gaps retain a resolved interior, while gap-centered sites use a sparse 2.5% occupancy floor and fragments inside gaps fade to the 30% visibility floor"
             },
             "close_patch_distance_display": "camera-to-nearest-annulus distance in display units",
-            "close_layer_scope": "eligible only while a moon orbiting this host is selected; per-fragment distance fades from 0.12 to 1.6 host radii and projected clump-size fades from 0.55 to 1.35 physical pixels preserve the smooth annulus farther away",
+            "close_layer_scope": "eligible whenever camera proximity and projected clump size require it, regardless of selected body; per-fragment distance fades from 0.12 to 1.6 host radii and projected clump-size fades from 0.55 to 1.35 physical pixels preserve the smooth annulus farther away",
             "view_plane_cosine": "absolute camera/ring-plane cosine for interpreting edge-on captures",
             "stellar_plane_incidence": "irradiance-weighted light/ring-plane cosine; controls the ringshine incident-light approximation",
             "shadow_source_count": "active generated stellar sources evaluated by the analytic ring-shadow approximation",
