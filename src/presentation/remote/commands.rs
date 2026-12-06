@@ -120,8 +120,12 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "lod_weights": {
                 "distant": "filtered annulus contribution",
                 "intermediate": "band-clumping contribution",
-                "close": "deferred in system view; shader-only particle-like facets remain reserved for minor-body close-up presentation"
+                "close": "local particle-impostor contribution at the nearest ring patch; the rest of the annulus remains on its current representation"
             },
+            "close_detail_weight_at_nearest_ring_patch": "local near-field blend weight at the point on the annulus nearest the camera",
+            "close_particle_size_px": "estimated impostor diameter in physical pixels at the nearest ring patch",
+            "close_patch_distance_display": "camera-to-nearest-annulus distance in display units",
+            "close_layer_scope": "eligible only while a moon orbiting this host is selected; per-fragment distance fades from 0.12 to 1.6 host radii and projected clump-size fades from 0.55 to 1.35 physical pixels preserve the smooth annulus farther away",
             "view_plane_cosine": "absolute camera/ring-plane cosine for interpreting edge-on captures",
             "stellar_plane_incidence": "irradiance-weighted light/ring-plane cosine; controls the ringshine incident-light approximation",
             "shadow_source_count": "active generated stellar sources evaluated by the analytic ring-shadow approximation",

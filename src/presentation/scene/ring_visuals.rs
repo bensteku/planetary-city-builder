@@ -9,21 +9,25 @@ use super::{
         SceneCameraSingle,
     },
 };
-use crate::presentation::DisplayScale;
+use crate::presentation::{
+    DisplayScale,
+    navigation::{NavigationMode, NavigationState},
+};
 use crate::universe::{
-    BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
+    BodyKind, BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
 };
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
 const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
-// Presentation-only enlargement of shader flecks; generated ring data stays physical.
-const RING_GRAIN_DISPLAY_SCALE: f32 = 3.0;
+// Small, readable shader impostors; generated grain data stays physical.
+const RING_GRAIN_DISPLAY_SCALE: f32 = 0.75;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_ring_proxies(
     clock: Res<SandboxClock>,
+    navigation: Res<NavigationState>,
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
     mut presentation: ResMut<PresentationState>,
@@ -32,7 +36,7 @@ pub(super) fn update_ring_proxies(
     mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
     mut ring_proxies: Query<(&RingProxy, &mut Transform)>,
 ) {
-    let (camera, camera_transform, projection) = *camera;
+    let (camera, _, projection) = *camera;
     let viewport_height = camera
         .physical_viewport_size()
         .map_or_else(
@@ -40,11 +44,26 @@ pub(super) fn update_ring_proxies(
             |size| size,
         )
         .y as f32;
-    let camera_position = camera_transform.translation();
+    let camera_transform = navigation.pose.transform();
+    let camera_position = camera_transform.translation;
     let view_direction = camera_transform.forward().as_vec3();
-    let pixels_per_display_unit =
-        viewport_pixels_per_unit(viewport_height, vertical_fov(projection));
+    let focal_pixels = viewport_focal_pixels(viewport_height, vertical_fov(projection));
     let elapsed_seconds = clock.elapsed_seconds();
+    let selected_moon_parent = if navigation.mode != NavigationMode::Overview {
+        navigation
+            .selected_body
+            .and_then(|selected_id| {
+                presentation
+                    .bodies
+                    .iter()
+                    .find(|body| body.body_id == selected_id)
+            })
+            .and_then(|body| body_records.get(body.domain_entity).ok())
+            .filter(|body| matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
+            .and_then(|body| body.parent)
+    } else {
+        None
+    };
 
     for ring_index in 0..presentation.rings.len() {
         let body_index = presentation.rings[ring_index].body_index;
@@ -91,6 +110,17 @@ pub(super) fn update_ring_proxies(
         let basis_u = (ring_frame * DVec3::X).as_vec3();
         let basis_v = (ring_frame * DVec3::Y).as_vec3();
         let basis_n = (ring_frame * DVec3::Z).as_vec3();
+        let camera_relative = camera_position - display_position;
+        let camera_ring_local = Vec3::new(
+            camera_relative.dot(basis_u),
+            camera_relative.dot(basis_v),
+            camera_relative.dot(basis_n),
+        );
+        let view_ring_local = Vec3::new(
+            view_direction.dot(basis_u),
+            view_direction.dot(basis_v),
+            view_direction.dot(basis_n),
+        );
         let rotation = Quat::from_xyzw(
             ring_frame.x as f32,
             ring_frame.y as f32,
@@ -115,7 +145,7 @@ pub(super) fn update_ring_proxies(
             display_position,
             camera_position,
             view_direction,
-            pixels_per_display_unit,
+            focal_pixels,
         );
         let projected_grain_size_px =
             projected_width_px * profile.grain_scale_radial_fraction * RING_GRAIN_DISPLAY_SCALE;
@@ -123,11 +153,21 @@ pub(super) fn update_ring_proxies(
             (projected_width_px - INTERMEDIATE_START_PX)
                 / (INTERMEDIATE_FULL_PX - INTERMEDIATE_START_PX),
         );
-        // Keep system-view rings on their smooth annulus and intermediate
-        // structure. The cell-based fleck LOD creates visible hatch patches
-        // when only the near, screen-resolved parts of a tilted ring activate.
-        // Revisit it with the dedicated minor-body close-up presentation.
-        let close_lod = 0.0;
+        let close_metrics = close_detail_metrics(
+            camera_ring_local,
+            view_ring_local,
+            inner_radius,
+            outer_radius,
+            display_radius,
+            profile.grain_scale_radial_fraction * RING_GRAIN_DISPLAY_SCALE,
+            focal_pixels,
+        );
+        let close_view_enabled = selected_moon_parent == Some(body_id);
+        let close_lod = if close_view_enabled {
+            close_metrics.weight
+        } else {
+            0.0
+        };
 
         let (phase_samples, phase_gradient, phase_quality, phase_summary) =
             evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
@@ -148,7 +188,9 @@ pub(super) fn update_ring_proxies(
         uniform.lighting = lighting_uniform;
         uniform.detail.x *= RING_GRAIN_DISPLAY_SCALE;
         uniform.detail.z = intermediate_lod;
-        uniform.detail.w = close_lod;
+        // The shader applies this layer per fragment, using local camera
+        // distance and screen-space cell size to limit it to the near patch.
+        uniform.detail.w = if close_view_enabled { 1.0 } else { 0.0 };
         uniform.lod = Vec4::new(
             1.0 - intermediate_lod,
             intermediate_lod * (1.0 - close_lod),
@@ -167,6 +209,8 @@ pub(super) fn update_ring_proxies(
         uniform.basis_u = basis_u.extend(0.0);
         uniform.basis_v = basis_v.extend(0.0);
         uniform.basis_n = basis_n.extend(0.0);
+        uniform.closeup_camera = camera_ring_local.extend(display_radius);
+        uniform.closeup_view = view_ring_local.extend(focal_pixels);
         uniform.phase_samples = phase_samples;
 
         let view_plane_cosine = basis_n.dot(view_direction).abs();
@@ -202,6 +246,9 @@ pub(super) fn update_ring_proxies(
             ],
             projected_width_px,
             projected_grain_size_px,
+            close_detail_weight: close_lod,
+            close_particle_size_px: close_metrics.particle_size_px,
+            close_patch_distance_display: close_metrics.nearest_distance_display,
             view_plane_cosine,
             stellar_plane_incidence: star_plane_incidence,
             shadow_source_count: lighting_uniform.star_weights.w as u8,
@@ -214,6 +261,62 @@ pub(super) fn update_ring_proxies(
     }
 }
 
+#[derive(Clone, Copy)]
+struct CloseDetailMetrics {
+    weight: f32,
+    particle_size_px: f32,
+    nearest_distance_display: f32,
+}
+
+fn close_detail_metrics(
+    camera_local: Vec3,
+    view_local: Vec3,
+    inner_radius: f32,
+    outer_radius: f32,
+    host_display_radius: f32,
+    grain_scale: f32,
+    focal_pixels: f32,
+) -> CloseDetailMetrics {
+    let grain_size_display = (outer_radius - inner_radius) * grain_scale;
+    if !grain_size_display.is_finite() || grain_size_display <= 0.0 {
+        return CloseDetailMetrics {
+            weight: 0.0,
+            particle_size_px: 0.0,
+            nearest_distance_display: f32::INFINITY,
+        };
+    }
+
+    let camera_plane_radius = camera_local.truncate().length();
+    let nearest_radius = camera_plane_radius.clamp(inner_radius, outer_radius);
+    let nearest_direction = if camera_plane_radius > 1.0e-5 {
+        camera_local.truncate() / camera_plane_radius
+    } else {
+        Vec2::X
+    };
+    let nearest_point = nearest_direction * nearest_radius;
+    let offset_to_surface = Vec3::new(
+        nearest_point.x - camera_local.x,
+        nearest_point.y - camera_local.y,
+        -camera_local.z,
+    );
+    let nearest_distance_display = offset_to_surface.length();
+    let view_depth = offset_to_surface.dot(view_local);
+    let particle_size_px = if view_depth > 1.0e-4 {
+        grain_size_display * 0.65 * focal_pixels / view_depth
+    } else {
+        0.0
+    };
+    let screen_resolution = smoothstep01((particle_size_px - 0.55) / (1.35 - 0.55));
+    let proximity =
+        1.0 - smoothstep01((nearest_distance_display / host_display_radius - 0.12) / (1.6 - 0.12));
+
+    CloseDetailMetrics {
+        weight: screen_resolution * proximity,
+        particle_size_px,
+        nearest_distance_display,
+    }
+}
+
 fn generated_profile(body: &BodyRecord) -> Option<&RingSystemProfile> {
     match body.ring_generation.as_ref()? {
         RingGenerationOutcome::Generated { profile, .. } => Some(profile),
@@ -222,7 +325,7 @@ fn generated_profile(body: &BodyRecord) -> Option<&RingSystemProfile> {
     }
 }
 
-fn viewport_pixels_per_unit(viewport_height: f32, vertical_fov: f32) -> f32 {
+fn viewport_focal_pixels(viewport_height: f32, vertical_fov: f32) -> f32 {
     if viewport_height <= 0.0 || !viewport_height.is_finite() || vertical_fov <= 0.0 {
         return 0.0;
     }
@@ -234,11 +337,11 @@ fn projected_size_pixels(
     display_position: Vec3,
     camera_position: Vec3,
     view_direction: Vec3,
-    pixels_per_display_unit: f32,
+    focal_pixels: f32,
 ) -> f32 {
     let depth = (display_position - camera_position).dot(view_direction);
-    if depth <= 0.0 || pixels_per_display_unit <= 0.0 {
+    if depth <= 0.0 || focal_pixels <= 0.0 {
         return 0.0;
     }
-    (display_size as f32 * pixels_per_display_unit / depth).max(0.0)
+    (display_size as f32 * focal_pixels / depth).max(0.0)
 }

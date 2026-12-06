@@ -67,10 +67,10 @@ impl Plugin for SystemScenePlugin {
                 regeneration::apply_pending_regeneration,
                 position_update::update_scene_positions,
                 proxy_update::update_body_proxies,
-                ring_visuals::update_ring_proxies,
                 orbit_visuals::update_orbit_visuals,
                 navigation::advance_navigation_state,
                 navigation::update_navigation_camera,
+                ring_visuals::update_ring_proxies,
             )
                 .chain(),
         );

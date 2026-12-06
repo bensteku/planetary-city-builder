@@ -53,6 +53,10 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) basis_u: Vec4,
     pub(in crate::presentation::scene) basis_v: Vec4,
     pub(in crate::presentation::scene) basis_n: Vec4,
+    /// Camera position relative to the ring center in ring-local display units; W is host display radius.
+    pub(in crate::presentation::scene) closeup_camera: Vec4,
+    /// Camera forward in ring-local coordinates; W is the viewport focal length in pixels.
+    pub(in crate::presentation::scene) closeup_view: Vec4,
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
     pub(in crate::presentation::scene) phase_samples: [Vec4; RING_PHASE_PACK_COUNT],
     pub(in crate::presentation::scene) lighting: RingLightingUniform,
@@ -98,6 +102,8 @@ impl RingDisplayUniform {
             basis_u: Vec4::X,
             basis_v: Vec4::Y,
             basis_n: Vec4::Z,
+            closeup_camera: Vec4::ZERO,
+            closeup_view: Vec4::ZERO,
             gaps,
             phase_samples: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),
