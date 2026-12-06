@@ -9,7 +9,8 @@ pub(in crate::presentation::scene) const RING_PHASE_SAMPLE_COUNT: usize = 32;
 const RING_PHASE_PACK_COUNT: usize = RING_PHASE_SAMPLE_COUNT / 4;
 pub(in crate::presentation::scene) const RING_GRAIN_SPACING_SCALE: f32 = 0.42;
 pub(in crate::presentation::scene) const RING_PARTICLE_DIAMETER_SCALE: f32 = 0.90;
-pub(in crate::presentation::scene) const RING_GAP_PARTICLE_OCCUPANCY_FLOOR: f32 = 0.03;
+pub(in crate::presentation::scene) const RING_GAP_PARTICLE_OCCUPANCY_FLOOR: f32 = 0.025;
+pub(in crate::presentation::scene) const RING_GAP_PARTICLE_VISIBILITY_FLOOR: f32 = 0.30;
 
 pub(in crate::presentation::scene) type RingDisplayMaterial =
     ExtendedMaterial<StandardMaterial, RingMaterialExtension>;
@@ -60,7 +61,7 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) closeup_camera: Vec4,
     /// Camera forward in ring-local coordinates; W is the viewport focal length in pixels.
     pub(in crate::presentation::scene) closeup_view: Vec4,
-    /// Close-particle radius scale and minimum seeded site occupancy in authored gaps.
+    /// Close-particle radius scale, minimum gap-center occupancy, and minimum particle visibility in gaps.
     pub(in crate::presentation::scene) closeup_particle: Vec4,
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
     pub(in crate::presentation::scene) phase_samples: [Vec4; RING_PHASE_PACK_COUNT],
@@ -112,7 +113,7 @@ impl RingDisplayUniform {
             closeup_particle: Vec4::new(
                 RING_PARTICLE_DIAMETER_SCALE,
                 RING_GAP_PARTICLE_OCCUPANCY_FLOOR,
-                0.0,
+                RING_GAP_PARTICLE_VISIBILITY_FLOOR,
                 0.0,
             ),
             gaps,

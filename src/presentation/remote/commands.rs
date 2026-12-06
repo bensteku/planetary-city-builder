@@ -127,9 +127,11 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "close_particle_tuning": {
                 "site_spacing_scale": 0.42,
                 "particle_diameter_scale": 0.90,
-                "gap_center_site_occupancy_floor": 0.03,
+                "gap_center_site_occupancy_floor": 0.025,
+                "gap_particle_visibility_floor": 0.30,
                 "gap_density_response_power": 2.0,
-                "description": "denser seeded sites with smaller silhouettes; authored-gap occupancy follows squared site-center gap density with a sparse 3% floor"
+                "gap_edge_filter_max_fraction_of_width": 0.125,
+                "description": "denser seeded sites with smaller silhouettes; particle gap samples cap edge filtering to 12.5% of each gap width so narrow gaps retain a resolved interior, while gap-centered sites use a sparse 2.5% occupancy floor and fragments inside gaps fade to the 30% visibility floor"
             },
             "close_patch_distance_display": "camera-to-nearest-annulus distance in display units",
             "close_layer_scope": "eligible only while a moon orbiting this host is selected; per-fragment distance fades from 0.12 to 1.6 host radii and projected clump-size fades from 0.55 to 1.35 physical pixels preserve the smooth annulus farther away",

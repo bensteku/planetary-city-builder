@@ -90,18 +90,45 @@ fn ring_gap_density(
     radial_footprint: f32,
     gaps: array<vec4<f32>, 4>,
 ) -> f32 {
+    return ring_gap_density_impl(radial_fraction, radial_footprint, gaps, false);
+}
+
+// Particle sites need a narrower edge filter than the screen-filtered annulus:
+// when a pixel footprint approaches a small gap's width, the two edge ramps
+// overlap and make the gap sample look denser than its authored residual.
+fn ring_particle_gap_density(
+    radial_fraction: f32,
+    radial_footprint: f32,
+    gaps: array<vec4<f32>, 4>,
+) -> f32 {
+    return ring_gap_density_impl(radial_fraction, radial_footprint, gaps, true);
+}
+
+fn ring_gap_density_impl(
+    radial_fraction: f32,
+    radial_footprint: f32,
+    gaps: array<vec4<f32>, 4>,
+    cap_to_gap_width: bool,
+) -> f32 {
     var density = 1.0;
     for (var gap_index = 0u; gap_index < 4u; gap_index += 1u) {
         let gap = gaps[gap_index];
         if gap.w > 0.5 {
-            let gap_start = 1.0 - smoothstep(
-                gap.x - radial_footprint,
-                gap.x + radial_footprint,
+            let gap_width = max(gap.y - gap.x, 0.00001);
+            let footprint = select(
+                radial_footprint,
+                min(radial_footprint, gap_width * 0.125),
+                cap_to_gap_width,
+            );
+            // Coverage rises after the gap's inner edge and falls at its outer edge.
+            let gap_start = smoothstep(
+                gap.x - footprint,
+                gap.x + footprint,
                 radial_fraction,
             );
-            let gap_end = smoothstep(
-                gap.y - radial_footprint,
-                gap.y + radial_footprint,
+            let gap_end = 1.0 - smoothstep(
+                gap.y - footprint,
+                gap.y + footprint,
                 radial_fraction,
             );
             density = mix(density, gap.z, gap_start * gap_end);

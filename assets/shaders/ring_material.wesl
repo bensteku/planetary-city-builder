@@ -1,6 +1,7 @@
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import package::shaders::ring_profile::{
     ring_gap_density,
+    ring_particle_gap_density,
     ring_hash,
     ring_host_shadow_visibility,
     ring_hash_u32 as hash_u32,
@@ -295,13 +296,11 @@ fn fragment(
     let grain_radius = (0.25 + 0.16 * ring_hash(grain_cell, 0x3971a1e5u, ring_display.seed.xy))
         * ring_display.closeup_particle.x;
     let grain_aspect = 0.72 + 0.70 * ring_hash(grain_cell, 0xc50498e3u, ring_display.seed.xy);
-    let site_radial_footprint = max(
-        radial_footprint,
-        grain_scale * grain_radius * grain_aspect,
-    );
-    let site_gap_density = ring_gap_density(
+    // Keep gap occupancy independent of particle diameter. The particle-gap
+    // helper also caps pixel filtering to preserve each narrow gap's interior.
+    let site_gap_density = ring_particle_gap_density(
         grain_center_material.x,
-        site_radial_footprint,
+        radial_footprint,
         ring_display.gaps,
     );
     let site_gap_response = site_gap_density * site_gap_density;
@@ -348,6 +347,18 @@ fn fragment(
         1.0 + grain_antialias,
         grain_distance,
     );
+    // Filter each particle fragment at pixel resolution, with edge softness
+    // capped by its authored gap width so narrow gaps attenuate silhouette spill.
+    let fragment_gap_density = ring_particle_gap_density(
+        radial_fraction,
+        radial_footprint,
+        ring_display.gaps,
+    );
+    let gap_particle_visibility = mix(
+        ring_display.closeup_particle.z,
+        1.0,
+        fragment_gap_density,
+    );
     let site_optical_depth = max(
         ring_display.profile.y * band_density * site_gap_density,
         0.0,
@@ -358,10 +369,12 @@ fn fragment(
         0.015,
     );
     let particle_alpha = grain_coverage * site_presence
-        * min(site_alpha / expected_particle_coverage, 1.0);
+        * min(site_alpha / expected_particle_coverage, 1.0)
+        * gap_particle_visibility;
     let particle_transition = particle_mix * max(radial_particle_fill, site_presence);
     let alpha = mix(continuous_alpha, particle_alpha, particle_transition);
-    let visible_grain = grain_coverage * particle_transition * site_presence;
+    let visible_grain = grain_coverage * particle_transition * site_presence
+        * gap_particle_visibility;
 
     let grain_tint = 0.72 + 0.55 * ring_hash(grain_cell, 0x14f083e1u, ring_display.seed.xy);
     let local_clump_tint = mix(clump_tint, 1.0, particle_mix);
