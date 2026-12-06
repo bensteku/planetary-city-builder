@@ -154,9 +154,11 @@ fn fragment(
 
     // Broad, slightly irregular radial zones survive at system scale; finer
     // ringlets are filtered into their average as their screen footprint shrinks.
+    // Keep these smooth variations axisymmetric so they read as layered bands,
+    // rather than the angular clumping used by the deferred fleck treatment.
     let broad_coordinate = vec2<f32>(
         radial_fraction * (6.0 + f32(ring_display.seed.x % 4u)),
-        static_angle * 0.75,
+        0.0,
     );
     let broad_filter = 1.0 - smoothstep(
         0.8,
@@ -166,36 +168,44 @@ fn fragment(
     let broad_noise = value_noise(broad_coordinate, 0x31a7d915u);
     let broad_density = mix(1.0, 0.55 + broad_noise * 0.90, broad_filter);
 
-    let fine_coordinate = vec2<f32>(radial_fraction * 34.0, static_angle * 3.2);
+    let fine_coordinate = vec2<f32>(radial_fraction * 24.0, 0.0);
     let fine_filter = 1.0 - smoothstep(
         0.65,
         1.55,
         max(fwidth(fine_coordinate.x), fwidth(fine_coordinate.y)),
     );
     let fine_noise = value_noise(fine_coordinate, 0x713bcac5u);
-    let fine_density = mix(1.0, 0.72 + fine_noise * 0.56, fine_filter);
+    let fine_density = mix(1.0, 0.82 + fine_noise * 0.36, fine_filter);
 
-    // Seeded, narrow dark ringlets break up the continuous annulus. Their tiny
-    // angular wander avoids perfectly machined concentric grooves.
+    // Seeded, narrow dark ringlets add fine radial stratification while keeping
+    // the annulus smooth and concentric at system-view scales.
     var ringlet_density = 1.0;
+    let annulus_width = max(1.0 - ring_display.profile.x, 0.0);
+    let wide_annulus = smoothstep(0.18, 0.55, annulus_width);
+    let count_variation = ring_hash(vec2<i32>(9, 97), 0x6a09e667u);
+    let ringlet_count = u32(clamp(
+        round(mix(11.0, 7.0, wide_annulus) + (count_variation - 0.5) * 2.0),
+        6.0,
+        12.0,
+    ));
     for (var ringlet_index = 0u; ringlet_index < 12u; ringlet_index += 1u) {
-        let index = i32(ringlet_index);
-        let ringlet_hash = ring_hash(vec2<i32>(index, 53), 0x92b61c8du);
-        if ringlet_hash > 0.27 {
-            let spacing = 1.0 / 12.0;
-            let center = (f32(ringlet_index) + 0.5 + (ringlet_hash - 0.5) * 0.36) * spacing;
-            let width_hash = ring_hash(vec2<i32>(index, 91), 0x4ab35fc1u);
-            let width = 0.004 + width_hash * 0.010;
-            let wander_phase = ring_hash(vec2<i32>(index, 117), 0xa82f045bu) * 6.28318530718;
-            let wandering_center = center + 0.0015 * sin(static_angle * 2.0 + wander_phase);
-            let distance = abs(radial_fraction - wandering_center);
-            let ringlet_coverage = 1.0 - smoothstep(
-                width,
-                width + radial_footprint,
-                distance,
-            );
-            let ringlet_filter = smoothstep(0.25, 1.0, width / radial_footprint);
-            ringlet_density *= mix(1.0, 0.12, ringlet_coverage * ringlet_filter);
+        if ringlet_index < ringlet_count {
+            let index = i32(ringlet_index);
+            let ringlet_hash = ring_hash(vec2<i32>(index, 53), 0x92b61c8du);
+            if ringlet_hash > 0.24 {
+                let spacing = 1.0 / f32(ringlet_count);
+                let center = (f32(ringlet_index) + 0.5 + (ringlet_hash - 0.5) * 0.44) * spacing;
+                let width_hash = ring_hash(vec2<i32>(index, 91), 0x4ab35fc1u);
+                let width = 0.004 + width_hash * 0.010;
+                let distance = abs(radial_fraction - center);
+                let ringlet_coverage = 1.0 - smoothstep(
+                    width,
+                    width + radial_footprint,
+                    distance,
+                );
+                let ringlet_filter = smoothstep(0.25, 1.0, width / radial_footprint);
+                ringlet_density *= mix(1.0, 0.22, ringlet_coverage * ringlet_filter);
+            }
         }
     }
     let band_density = clamp(broad_density * fine_density * ringlet_density, 0.08, 1.9);
@@ -270,6 +280,22 @@ fn fragment(
     let plane_normal = normalize(ring_display.basis_n.xyz) * plane_side;
     let view_cosine = max(abs(dot(plane_normal, pbr_input.V)), 0.075);
     let continuous_alpha = (1.0 - exp(-optical_depth / view_cosine)) * edge_coverage;
+    let material_luminance = dot(ring_display.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let dark_material = 1.0 - smoothstep(0.10, 0.32, material_luminance);
+    let radial_variation = 0.14 + dark_material * 0.24 + wide_annulus * 0.05;
+    let broad_tone = (broad_noise - 0.5) * radial_variation;
+    let fine_tone = (fine_noise - 0.5) * radial_variation * 0.20;
+    let ringlet_tone = (ringlet_density - 1.0) * radial_variation * 0.10;
+    let radial_tint = clamp(
+        vec3<f32>(
+            1.0 + broad_tone + fine_tone,
+            1.0 + broad_tone * 0.74 + fine_tone * 0.60,
+            1.0 + broad_tone * 0.42 - fine_tone * 0.25 + ringlet_tone,
+        ),
+        vec3<f32>(0.72),
+        vec3<f32>(1.28),
+    );
+    let continuous_color = ring_display.color.rgb * radial_tint;
 
     let grain_scale = max(ring_display.detail.x, 0.0001);
     let grain_coordinate = vec2<f32>(
@@ -320,19 +346,35 @@ fn fragment(
     let visible_grain = grain_coverage * particle_transition;
 
     let grain_tint = 0.52 + 0.96 * ring_hash(grain_cell, 0x14f083e1u);
-    let grain_color = ring_display.color.rgb * grain_tint * clump_tint;
-    let lit_color = mix(ring_display.color.rgb, grain_color, visible_grain)
+    let grain_color = continuous_color * grain_tint * clump_tint;
+    let lit_color = mix(continuous_color, grain_color, visible_grain)
         * ring_display.motion.w;
 
+    // A very shallow, deterministic radial normal wave gives the bands soft
+    // light and shade. It changes neither the annulus silhouette nor its
+    // material coordinates, and fades out when the waves become subpixel.
+    let relief_phase = broad_coordinate.x * 6.28318530718 + seed_offset;
+    let relief_footprint = fwidth(relief_phase);
+    let relief_filter = 1.0 - smoothstep(0.8, 1.8, relief_footprint);
+    let radial_relief_slope = (
+        0.026 * cos(relief_phase) + 0.015 * cos(relief_phase * 1.7 + seed_offset)
+    ) * relief_filter;
+    let radial_direction = normalize(
+        ring_display.basis_u.xyz * ring_position.x
+            + ring_display.basis_v.xyz * ring_position.y,
+    );
+    let smooth_normal = normalize(
+        plane_normal + radial_direction * radial_relief_slope * plane_side,
+    );
     let facet_slope = tan(ring_display.detail.y);
     let facet_x = (ring_hash(grain_cell, 0xa52931d3u) * 2.0 - 1.0) * facet_slope;
     let facet_y = (ring_hash(grain_cell, 0x32b89a51u) * 2.0 - 1.0) * facet_slope;
     let facet_normal = normalize(
-        plane_normal
+        smooth_normal
             + normalize(ring_display.basis_u.xyz) * facet_x
             + normalize(ring_display.basis_v.xyz) * facet_y,
     );
-    let lit_normal = normalize(mix(plane_normal, facet_normal, visible_grain));
+    let lit_normal = normalize(mix(smooth_normal, facet_normal, visible_grain));
     pbr_input.world_normal = lit_normal;
     pbr_input.N = lit_normal;
     pbr_input.material.base_color = vec4<f32>(lit_color, alpha);

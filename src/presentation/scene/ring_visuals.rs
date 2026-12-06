@@ -15,8 +15,6 @@ use bevy::prelude::*;
 
 const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
-const PARTICLE_FADE_START_PX: f32 = 0.45;
-const PARTICLE_FADE_FULL_PX: f32 = 1.2;
 // Presentation-only enlargement of shader flecks; generated ring data stays physical.
 const RING_GRAIN_DISPLAY_SCALE: f32 = 3.0;
 
@@ -121,10 +119,11 @@ pub(super) fn update_ring_proxies(
             (projected_width_px - INTERMEDIATE_START_PX)
                 / (INTERMEDIATE_FULL_PX - INTERMEDIATE_START_PX),
         );
-        let close_lod = smoothstep01(
-            (projected_grain_size_px - PARTICLE_FADE_START_PX)
-                / (PARTICLE_FADE_FULL_PX - PARTICLE_FADE_START_PX),
-        );
+        // Keep system-view rings on their smooth annulus and intermediate
+        // structure. The cell-based fleck LOD creates visible hatch patches
+        // when only the near, screen-resolved parts of a tilted ring activate.
+        // Revisit it with the dedicated minor-body close-up presentation.
+        let close_lod = 0.0;
 
         let (phase_samples, phase_gradient, phase_quality, phase_summary) =
             evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);

@@ -10,7 +10,7 @@ use super::orbit_limits;
 use super::physical::ensure_positive_finite;
 use super::random::{GenerationStage, rng_for, sample_log_range, sample_range};
 
-const INNER_SURFACE_CLEARANCE_FACTOR: f64 = 1.03;
+pub(super) const MIN_INNER_RADIUS_FACTOR: f64 = 1.20;
 pub(super) const MIN_RING_WIDTH_RATIO: f64 = 1.2;
 pub(super) const MAX_ROCHE_EXTENSION_RATIO: f64 = 2.0;
 pub(super) const MAX_GAPS: u8 = 4;
@@ -103,7 +103,7 @@ fn generate_selected_ring(
 
     let mut profile_rng = rng_for(seed, planet.id.path, GenerationStage::RingProfile);
     let profile_seed = profile_rng.random::<u64>();
-    let minimum_inner_radius_m = INNER_SURFACE_CLEARANCE_FACTOR * planet.radius_m;
+    let minimum_inner_radius_m = MIN_INNER_RADIUS_FACTOR * planet.radius_m;
     let normal_optical_depth = profile_rng.random_range(0.15_f32..=1.5);
     let roche_extension_ratio = if normal_optical_depth >= 0.9 {
         profile_rng.random_range(0.9..=1.2)

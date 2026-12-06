@@ -5,7 +5,9 @@ use super::super::model::{
 use super::GenerationError;
 use super::orbit_limits::STABLE_HILL_FRACTION;
 use super::physical::ensure_positive_finite;
-use super::rings::{MAX_GAPS, MAX_ROCHE_EXTENSION_RATIO, MIN_RING_WIDTH_RATIO};
+use super::rings::{
+    MAX_GAPS, MAX_ROCHE_EXTENSION_RATIO, MIN_INNER_RADIUS_FACTOR, MIN_RING_WIDTH_RATIO,
+};
 
 pub(super) fn validate_ring_generation(
     host: &BodyRecord,
@@ -40,7 +42,7 @@ pub(super) fn validate_ring_generation(
             if *forced
                 || !valid_selection_provenance(*occurrence_probability, *occurrence_draw, *forced)
                 || !inner_radius_m.is_finite()
-                || *inner_radius_m <= host.radius_m
+                || *inner_radius_m < MIN_INNER_RADIUS_FACTOR * host.radius_m
                 || !maximum_outer_radius_m.is_finite()
                 || *maximum_outer_radius_m >= *inner_radius_m * MIN_RING_WIDTH_RATIO
                 || !valid_material_density(*material, *material_density_kg_m3)
@@ -141,7 +143,7 @@ fn validate_ring_profile(
         });
 
     if profile.version != RING_PROFILE_VERSION
-        || profile.inner_radius_m <= host.radius_m
+        || profile.inner_radius_m < MIN_INNER_RADIUS_FACTOR * host.radius_m
         || profile.outer_radius_m <= profile.inner_radius_m
         || profile.stable_outer_bound_m > STABLE_HILL_FRACTION * profile.hill_radius_m
         || profile.outer_radius_m > profile.stable_outer_bound_m

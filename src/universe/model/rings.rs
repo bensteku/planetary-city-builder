@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const RING_PROFILE_VERSION: u32 = 1;
+pub const RING_PROFILE_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
