@@ -76,7 +76,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "ring_presentation.view_plane_cosine": "absolute cosine between the camera direction and ring plane normal; 1 is face-on and 0 is edge-on",
             "ring_presentation.stellar_plane_incidence": "irradiance-weighted absolute cosine between stellar directions and the ring plane normal",
             "ring_presentation.shadow_source_count": "number of stellar sources used by analytic ring shadows and ringshine",
-            "ring_presentation.ringshine_gain": "presentation-scaled additive ringshine factor before optical-depth and angle terms",
+            "ring_presentation.ringshine_gain": "presentation-scaled ringshine gain before sector, optical-depth, shadow, and surface-angle terms",
             "ring.material_density_kg_m3": "kilograms per cubic meter",
             "ring.normal_optical_depth": "dimensionless normal optical depth",
             "ring.reference_mean_motion_rad_s": "radians per second, derived from host mass and ring radius"
@@ -125,7 +125,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "view_plane_cosine": "absolute camera/ring-plane cosine for interpreting edge-on captures",
             "stellar_plane_incidence": "irradiance-weighted light/ring-plane cosine; controls the ringshine incident-light approximation",
             "shadow_source_count": "active generated stellar sources evaluated by the analytic ring-shadow approximation",
-            "ringshine_gain": "presentation-scaled ring-material fill strength; final per-pixel ringshine also depends on optical depth and angle",
+            "ringshine_gain": "presentation-scaled ringshine gain; final per-pixel light also depends on visible ring sectors, optical depth, shadows, surface latitude, and terminator angle",
             "motion_detail_visibility": "current screen-space visibility after differential-shear filtering",
             "phase_at_inner_rad, phase_at_middle_rad, phase_at_outer_rad": "wrapped shader phases evaluated from sandbox time and host mass"
         },

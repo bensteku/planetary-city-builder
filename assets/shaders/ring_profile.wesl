@@ -109,3 +109,98 @@ fn ring_gap_density(
     }
     return density;
 }
+
+// Approximate the fraction of a radial pixel footprint covered by an interval.
+// Filtering this coverage after nonlinear light attenuation preserves partial
+// transmission through subpixel gaps instead of turning them into a solid band.
+fn ring_interval_coverage(
+    radial_fraction: f32,
+    radial_footprint: f32,
+    interval_start: f32,
+    interval_end: f32,
+) -> f32 {
+    let footprint = max(radial_footprint, 0.000001);
+    let pixel_start = radial_fraction - footprint * 0.5;
+    let pixel_end = radial_fraction + footprint * 0.5;
+    let overlap = max(
+        0.0,
+        min(pixel_end, interval_end) - max(pixel_start, interval_start),
+    );
+    return clamp(overlap / footprint, 0.0, 1.0);
+}
+
+fn ring_gap_transmission(
+    radial_fraction: f32,
+    radial_footprint: f32,
+    optical_depth: f32,
+    view_cosine: f32,
+    gaps: array<vec4<f32>, 4>,
+) -> f32 {
+    let path_cosine = max(abs(view_cosine), 0.075);
+    var transmission = exp(-optical_depth / path_cosine);
+    for (var gap_index = 0u; gap_index < 4u; gap_index += 1u) {
+        let gap = gaps[gap_index];
+        if gap.w > 0.5 {
+            let coverage = ring_interval_coverage(
+                radial_fraction,
+                radial_footprint,
+                gap.x,
+                gap.y,
+            );
+            let gap_transmission = exp(-optical_depth * gap.z / path_cosine);
+            transmission = mix(transmission, gap_transmission, coverage);
+        }
+    }
+    return transmission;
+}
+
+fn ring_shadow_filter_footprint(
+    pixel_footprint: f32,
+    gaps: array<vec4<f32>, 4>,
+) -> f32 {
+    let base_footprint = max(pixel_footprint, 0.000001);
+    var narrowest_gap_pixels = 1000000.0;
+    var has_gap = false;
+    for (var gap_index = 0u; gap_index < 4u; gap_index += 1u) {
+        let gap = gaps[gap_index];
+        if gap.w > 0.5 {
+            let gap_width = max(gap.y - gap.x, 0.0);
+            narrowest_gap_pixels = min(narrowest_gap_pixels, gap_width / base_footprint);
+            has_gap = true;
+        }
+    }
+    if !has_gap {
+        return base_footprint;
+    }
+
+    // Broaden unresolved shadow gaps by at most 1.75 screen pixels. The
+    // continuous footprint blend retains resolved edges as the view zooms in.
+    let unresolved = 1.0 - smoothstep(0.75, 2.5, narrowest_gap_pixels);
+    return base_footprint * (1.0 + 0.75 * unresolved);
+}
+
+fn ring_host_shadow_visibility(
+    ring_point_host_radii: vec3<f32>,
+    star_offset_and_radius: vec4<f32>,
+) -> f32 {
+    let to_star = star_offset_and_radius.xyz - ring_point_host_radii;
+    let star_distance = length(to_star);
+    if star_distance <= 0.0001 {
+        return 1.0;
+    }
+
+    let light_direction = to_star / star_distance;
+    let closest_t = -dot(ring_point_host_radii, light_direction);
+    if closest_t <= 0.0 || closest_t >= star_distance {
+        return 1.0;
+    }
+
+    let closest_point = ring_point_host_radii + light_direction * closest_t;
+    let penumbra_radius = max(tan(star_offset_and_radius.w) * closest_t, 0.0015);
+    let blocked = 1.0 - smoothstep(
+        1.0 - penumbra_radius,
+        1.0 + penumbra_radius,
+        length(closest_point),
+    );
+    return 1.0 - blocked;
+}

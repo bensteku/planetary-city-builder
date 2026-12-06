@@ -2,6 +2,7 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import package::shaders::ring_profile::{
     ring_gap_density,
     ring_hash,
+    ring_host_shadow_visibility,
     ring_hash_u32 as hash_u32,
     ring_radial_profile,
     ring_value_noise as value_noise,
@@ -74,35 +75,6 @@ fn phase_at(radial_fraction: f32) -> f32 {
     let second_phase = phase_sample(second_index);
     let phase_delta = atan2(sin(second_phase - first_phase), cos(second_phase - first_phase));
     return first_phase + phase_delta * fract(table_position);
-}
-
-fn host_shadow_visibility(ring_point_host_radii: vec3<f32>) -> f32 {
-    let weights = ring_display.lighting.star_weights;
-    var visibility = 0.0;
-    var total_weight = 0.0;
-    for (var source_index = 0u; source_index < 3u; source_index += 1u) {
-        let weight = weights[source_index];
-        if weight > 0.0 {
-            let source = ring_display.lighting.star_offsets[source_index];
-            let to_star = source.xyz - ring_point_host_radii;
-            let star_distance = length(to_star);
-            let light_direction = to_star / max(star_distance, 0.0001);
-            let closest_t = -dot(ring_point_host_radii, light_direction);
-            var blocked = 0.0;
-            if closest_t > 0.0 && closest_t < star_distance {
-                let closest_point = ring_point_host_radii + light_direction * closest_t;
-                let penumbra_radius = max(tan(source.w) * closest_t, 0.0015);
-                blocked = 1.0 - smoothstep(
-                    1.0 - penumbra_radius,
-                    1.0 + penumbra_radius,
-                    length(closest_point),
-                );
-            }
-            visibility += weight * (1.0 - blocked);
-            total_weight += weight;
-        }
-    }
-    return select(1.0, visibility / max(total_weight, 0.0001), total_weight > 0.0);
 }
 
 @vertex
@@ -365,7 +337,24 @@ fn fragment(
             + ring_display.basis_v.xyz * ring_position.y,
     );
     let ring_point_host_radii = ring_direction_system * ring_radius_host_radii;
-    let host_shadow = host_shadow_visibility(ring_point_host_radii);
+    var host_shadow = 0.0;
+    var total_shadow_weight = 0.0;
+    for (var source_index = 0u; source_index < 3u; source_index += 1u) {
+        let weight = ring_display.lighting.star_weights[source_index];
+        if weight > 0.0 {
+            let source = ring_display.lighting.star_offsets[source_index];
+            host_shadow += weight * ring_host_shadow_visibility(
+                ring_point_host_radii,
+                source,
+            );
+            total_shadow_weight += weight;
+        }
+    }
+    host_shadow = select(
+        1.0,
+        host_shadow / max(total_shadow_weight, 0.0001),
+        total_shadow_weight > 0.0,
+    );
     out.color = vec4<f32>(
         out.color.rgb * mix(RING_HOST_SHADOW_FLOOR, 1.0, host_shadow),
         out.color.a,

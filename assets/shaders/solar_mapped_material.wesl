@@ -2,7 +2,14 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::alpha_discard,
 };
-import package::shaders::ring_profile::{ring_gap_density, ring_radial_profile};
+import package::shaders::ring_profile::{
+    ring_gap_density,
+    ring_gap_transmission,
+    ring_host_shadow_visibility,
+    ring_interval_coverage,
+    ring_radial_profile,
+    ring_shadow_filter_footprint,
+};
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
@@ -94,8 +101,222 @@ struct GasSurfaceFootprints {
     latitude: f32,
 }
 
+const RINGSHINE_AZIMUTH_SAMPLES: u32 = 16u;
+const RINGSHINE_RADIAL_SAMPLES: u32 = 3u;
+const RINGSHINE_PI: f32 = 3.14159265359;
+const RINGSHINE_DIFFUSE_SCATTER_GAIN: f32 = 0.65;
+// The flat annulus cannot resolve particle facets or a finite vertical layer.
+// These bounded floors approximate the broad two-sided scatter of unresolved
+// ice and dust without adding geometric thickness to the system-view disk.
+const RINGSHINE_PARTICLE_SCATTER_FLOOR: f32 = 0.12;
+
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
 var<uniform> solar_mapped_lighting: SolarMappedLighting;
+
+fn evaluate_ring_ringshine(
+    surface_offset_host_radii: vec3<f32>,
+    surface_normal: vec3<f32>,
+) -> vec3<f32> {
+    let ring = solar_mapped_lighting.ring_lighting;
+    if ring.profile.y <= ring.profile.x || ring.profile.z <= 0.0 || ring.profile.w <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+
+    let plane_normal = normalize(ring.plane_normal.xyz);
+    let surface_projection = surface_offset_host_radii
+        - plane_normal * dot(surface_offset_host_radii, plane_normal);
+    let reference_axis = vec3<f32>(0.0, 0.0, 1.0);
+    var basis_u = normalize(cross(plane_normal, reference_axis));
+    if abs(dot(plane_normal, reference_axis)) > 0.9 {
+        basis_u = normalize(cross(plane_normal, vec3<f32>(1.0, 0.0, 0.0)));
+    }
+    if dot(surface_projection, surface_projection) > 0.000001 {
+        basis_u = normalize(surface_projection);
+    }
+    let basis_v = normalize(cross(plane_normal, basis_u));
+    let surface_normalized = normalize(surface_normal);
+    let ring_width = ring.profile.y - ring.profile.x;
+    let radial_step = ring_width / f32(RINGSHINE_RADIAL_SAMPLES);
+    let azimuth_step = 6.28318530718 / f32(RINGSHINE_AZIMUTH_SAMPLES);
+    let radial_inner_fraction = ring.profile.x / ring.profile.y;
+    var ringshine = vec3<f32>(0.0);
+    var unresolved_ringshine = vec3<f32>(0.0);
+
+    // The annulus has no geometric thickness, so a strict flat-surface
+    // integral has no energy at the equatorial horizon. Approximate the broad
+    // particle-scattering lobe using the overlap between the visible surface
+    // azimuth and starward ring azimuth. It peaks near the terminator and fades
+    // smoothly toward the anti-stellar point.
+    let surface_direction = normalize(surface_offset_host_radii);
+    let equatorial_visibility = pow(
+        clamp(1.0 - abs(dot(surface_direction, plane_normal)), 0.0, 1.0),
+        1.6,
+    );
+    var surface_ring_direction = vec3<f32>(0.0);
+    let surface_projection_length_squared = dot(surface_projection, surface_projection);
+    if surface_projection_length_squared > 0.000001 {
+        surface_ring_direction = surface_projection * inverseSqrt(surface_projection_length_squared);
+    }
+    let diffuse_ring_radius = 0.5 * (ring.profile.x + ring.profile.y);
+    let optical_depth_response = 1.0 - exp(-ring.profile.z);
+    if surface_projection_length_squared > 0.000001 {
+        for (var source_index = 0u; source_index < 3u; source_index += 1u) {
+            let star_weight = ring.star_weights[source_index];
+            if star_weight > 0.0 {
+                let source = ring.star_offsets[source_index];
+                let to_star = source.xyz - surface_offset_host_radii;
+                let star_distance = length(to_star);
+                if star_distance > 0.0001 {
+                    let star_direction = to_star / star_distance;
+                    let surface_sun_cosine = dot(surface_normalized, star_direction);
+                    let night_side = 1.0 - smoothstep(-0.02, 0.12, surface_sun_cosine);
+                    let star_ring_projection = star_direction
+                        - plane_normal * dot(star_direction, plane_normal);
+                    let star_ring_length_squared = dot(star_ring_projection, star_ring_projection);
+                    if star_ring_length_squared > 0.000001 {
+                        let star_ring_direction = star_ring_projection * inverseSqrt(star_ring_length_squared);
+                        let azimuth_cosine = dot(surface_ring_direction, star_ring_direction);
+                        let illuminated_visible_arc = pow(
+                            clamp(0.5 + 0.5 * azimuth_cosine, 0.0, 1.0),
+                            2.5,
+                        );
+                        var sector_direction = star_ring_direction;
+                        let sector_bisector = surface_ring_direction + star_ring_direction;
+                        let sector_bisector_length_squared = dot(sector_bisector, sector_bisector);
+                        if sector_bisector_length_squared > 0.000001 {
+                            sector_direction = sector_bisector * inverseSqrt(sector_bisector_length_squared);
+                        }
+                        let sector_shadow = ring_host_shadow_visibility(
+                            sector_direction * diffuse_ring_radius,
+                            source,
+                        );
+                        let stellar_plane_illumination = abs(dot(plane_normal, star_direction));
+                        unresolved_ringshine += ring.color.rgb
+                            * ring.profile.w
+                            * star_weight
+                            * optical_depth_response
+                            * equatorial_visibility
+                            * stellar_plane_illumination
+                            * night_side
+                            * illuminated_visible_arc
+                            * sector_shadow
+                            * RINGSHINE_DIFFUSE_SCATTER_GAIN;
+                    }
+                }
+            }
+        }
+    }
+
+    // A small fixed quadrature samples both radial extent and ring azimuth.
+    // Each sample accounts for the visible ring face, local surface horizon,
+    // stellar illumination, and the host planet's shadow across the ring.
+    for (var source_index = 0u; source_index < 3u; source_index += 1u) {
+        let star_weight = ring.star_weights[source_index];
+        if star_weight > 0.0 {
+            let source = ring.star_offsets[source_index];
+            let to_star_from_surface = source.xyz - surface_offset_host_radii;
+            let surface_star_distance = length(to_star_from_surface);
+            if surface_star_distance > 0.0001 {
+                let surface_star_direction = to_star_from_surface / surface_star_distance;
+                let surface_sun_cosine = dot(surface_normalized, surface_star_direction);
+                let night_side = 1.0 - smoothstep(-0.18, 0.12, surface_sun_cosine);
+                // Reflected ring light falls off across the unlit hemisphere:
+                // the near-terminator surface sees more illuminated ring arc
+                // than the anti-stellar point on the far side.
+                let terminator_falloff = pow(
+                    clamp(1.0 + surface_sun_cosine, 0.0, 1.0),
+                    1.25,
+                );
+
+                for (var radial_index = 0u; radial_index < RINGSHINE_RADIAL_SAMPLES; radial_index += 1u) {
+                    let radial_start = ring.profile.x + f32(radial_index) * radial_step;
+                    let radial_end = radial_start + radial_step;
+                    let ring_radius = 0.5 * (radial_start + radial_end);
+                    let radial_fraction = (ring_radius - ring.profile.x) / ring_width;
+                    let radial_profile = ring_radial_profile(
+                        radial_fraction,
+                        radial_inner_fraction,
+                        ring.seed.xy,
+                    );
+                    let gap_density = ring_gap_density(
+                        radial_fraction,
+                        0.0001,
+                        ring.gaps,
+                    );
+                    let optical_depth = max(
+                        ring.profile.z * radial_profile.x * gap_density,
+                        0.0,
+                    );
+                    let annular_sample_area = 0.5
+                        * (radial_end * radial_end - radial_start * radial_start)
+                        * azimuth_step;
+
+                    for (var sector_index = 0u; sector_index < RINGSHINE_AZIMUTH_SAMPLES; sector_index += 1u) {
+                        // Anchor one sample to the surface point's radial direction.
+                        // This avoids missing the narrow, nearby arc that dominates
+                        // the local view factor on the planet's equatorial regions.
+                        let angle = f32(sector_index) * azimuth_step;
+                        let ring_direction = basis_u * cos(angle) + basis_v * sin(angle);
+                        let ring_point = ring_direction * ring_radius;
+                        let to_surface = surface_offset_host_radii - ring_point;
+                        let distance_squared = max(dot(to_surface, to_surface), 0.0001);
+                        let to_surface_direction = to_surface * inverseSqrt(distance_squared);
+                        let surface_to_ring_direction = -to_surface_direction;
+                        let surface_incidence = max(
+                            dot(surface_normalized, surface_to_ring_direction),
+                            0.0,
+                        );
+
+                        let surface_side = select(
+                            -1.0,
+                            1.0,
+                            dot(to_surface, plane_normal) >= 0.0,
+                        );
+                        let ring_face_normal = plane_normal * surface_side;
+                        let ring_exit_cosine = max(
+                            dot(ring_face_normal, to_surface_direction),
+                            0.0,
+                        );
+                        let to_star_from_ring = source.xyz - ring_point;
+                        let star_distance = length(to_star_from_ring);
+                        if surface_incidence > 0.0 && star_distance > 0.0001 {
+                            let star_direction = to_star_from_ring / star_distance;
+                            let stellar_plane_cosine = dot(plane_normal, star_direction);
+                            let path_cosine = max(abs(stellar_plane_cosine), 0.075);
+                            let ring_transmission = exp(-optical_depth / path_cosine);
+                            let face_stellar_cosine = dot(ring_face_normal, star_direction);
+                            let ring_scattering = 1.0 - ring_transmission;
+                            let opposite_face_transfer = ring_transmission
+                                + RINGSHINE_PARTICLE_SCATTER_FLOOR * ring_scattering;
+                            let face_illumination = max(face_stellar_cosine, 0.0)
+                                + max(-face_stellar_cosine, 0.0) * opposite_face_transfer;
+                            let host_shadow = ring_host_shadow_visibility(ring_point, source);
+                            let particle_scatter_lobe = max(
+                                ring_exit_cosine,
+                                RINGSHINE_PARTICLE_SCATTER_FLOOR,
+                            );
+                            let geometric_weight = annular_sample_area
+                                * surface_incidence
+                                * particle_scatter_lobe
+                                / (distance_squared * RINGSHINE_PI);
+                            ringshine += ring.color.rgb
+                                * ring.profile.w
+                                * star_weight
+                                * night_side
+                                * terminator_falloff
+                                * host_shadow
+                                * face_illumination
+                                * ring_scattering
+                                * geometric_weight;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return ringshine + unresolved_ringshine;
+}
 
 fn evaluate_ring_lighting(
     surface_offset_host_radii: vec3<f32>,
@@ -107,18 +328,9 @@ fn evaluate_ring_lighting(
     }
 
     let plane_normal = normalize(ring.plane_normal.xyz);
-    let surface_direction = normalize(surface_offset_host_radii);
-    let surface_normalized = normalize(surface_normal);
     let ring_width_host_radii = max(ring.profile.y - ring.profile.x, 0.0001);
-    let optical_depth_response = 1.0 - exp(-ring.profile.z);
-    let equatorial_visibility = pow(
-        clamp(1.0 - abs(dot(surface_direction, plane_normal)), 0.0, 1.0),
-        1.6,
-    );
-
     var visibility = 0.0;
     var total_weight = 0.0;
-    var ringshine = vec3<f32>(0.0);
     for (var source_index = 0u; source_index < 3u; source_index += 1u) {
         let weight = ring.star_weights[source_index];
         if weight > 0.0 {
@@ -126,9 +338,9 @@ fn evaluate_ring_lighting(
             let to_star = source.xyz - surface_offset_host_radii;
             let star_distance = length(to_star);
             let light_direction = to_star / max(star_distance, 0.0001);
+            let plane_incidence = dot(light_direction, plane_normal);
             var transmission = 1.0;
 
-            let plane_incidence = dot(light_direction, plane_normal);
             if abs(plane_incidence) > 0.0001 {
                 let ring_intersection_t = -dot(surface_offset_host_radii, plane_normal)
                     / plane_incidence;
@@ -143,47 +355,42 @@ fn evaluate_ring_lighting(
                     ) / ring_width_host_radii;
                     let angular_softness = tan(source.w) * ring_intersection_t
                         / ring_width_host_radii;
-                    let radial_footprint = max(
-                        max(fwidth(radial_fraction), angular_softness),
-                        0.0001,
+                    let screen_footprint = max(fwidth(radial_fraction), 0.0001);
+                    let filtered_screen_footprint = ring_shadow_filter_footprint(
+                        screen_footprint,
+                        ring.gaps,
                     );
-                    let annulus_coverage = smoothstep(
-                        0.0,
+                    let radial_footprint = max(filtered_screen_footprint, angular_softness);
+                    let annulus_coverage = ring_interval_coverage(
+                        radial_fraction,
                         radial_footprint,
-                        radial_fraction,
-                    ) * (1.0 - smoothstep(
-                        1.0 - radial_footprint,
+                        0.0,
                         1.0,
-                        radial_fraction,
-                    ));
+                    );
                     let radial_profile = ring_radial_profile(
                         radial_fraction,
                         ring.profile.x / ring.profile.y,
                         ring.seed.xy,
                     );
-                    let gap_density = ring_gap_density(
+                    let optical_depth = ring.profile.z * radial_profile.x;
+                    let annulus_transmission = ring_gap_transmission(
                         radial_fraction,
                         radial_footprint,
+                        optical_depth,
+                        plane_incidence,
                         ring.gaps,
                     );
-                    let optical_depth = ring.profile.z * radial_profile.x * gap_density
-                        * annulus_coverage;
-                    transmission = exp(-optical_depth / max(abs(plane_incidence), 0.075));
+                    transmission = mix(1.0, annulus_transmission, annulus_coverage);
                 }
             }
 
             visibility += weight * transmission;
             total_weight += weight;
-
-            let surface_sun_cosine = dot(surface_normalized, light_direction);
-            let night_side = 1.0 - smoothstep(-0.18, 0.12, surface_sun_cosine);
-            let ring_illumination = abs(plane_incidence);
-            ringshine += ring.color.rgb * ring.profile.w * optical_depth_response
-                * equatorial_visibility * ring_illumination * night_side * weight;
         }
     }
 
     visibility = select(1.0, visibility / max(total_weight, 0.0001), total_weight > 0.0);
+    let ringshine = evaluate_ring_ringshine(surface_offset_host_radii, surface_normal);
     return vec4<f32>(visibility, ringshine);
 }
 

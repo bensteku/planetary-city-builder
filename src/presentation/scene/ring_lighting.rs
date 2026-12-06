@@ -9,7 +9,10 @@ use bevy::prelude::{Color, Query, Vec4};
 const MAX_RINGSHINE_IRRADIANCE: f64 = 4.0;
 // Surface-albedo modulation in the host shader preserves cloud detail while
 // this multiplier keeps the average night-side fill legible.
-const BASE_RINGSHINE_GAIN: f32 = 2.0;
+// The shader integrates reflected light over the ring's solid angle. This
+// art-direction scale compensates for the simplified Lambertian response and
+// remains visible in inspection as the gain used by the current presentation.
+const BASE_RINGSHINE_GAIN: f32 = 8.0;
 
 pub(super) fn ring_lighting_uniform(
     profile: &RingSystemProfile,
