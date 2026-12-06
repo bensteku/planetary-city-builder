@@ -9,17 +9,25 @@ pub(super) fn hill_radius_m(
     orbiting_mass_kg: f64,
     perturbing_mass_kg: f64,
 ) -> Option<f64> {
-    if !orbit.is_valid()
-        || !orbiting_mass_kg.is_finite()
+    if !orbit.is_valid() {
+        return None;
+    }
+    let pericenter_m = orbit.semi_major_axis_m * (1.0 - orbit.eccentricity);
+    let radius_m = pericenter_m * hill_radius_fraction(orbiting_mass_kg, perturbing_mass_kg)?;
+    (radius_m.is_finite() && radius_m > 0.0).then_some(radius_m)
+}
+
+/// Dimensionless Hill-radius fraction at a given orbital distance.
+pub(super) fn hill_radius_fraction(orbiting_mass_kg: f64, perturbing_mass_kg: f64) -> Option<f64> {
+    if !orbiting_mass_kg.is_finite()
         || orbiting_mass_kg <= 0.0
         || !perturbing_mass_kg.is_finite()
         || perturbing_mass_kg <= 0.0
     {
         return None;
     }
-    let pericenter_m = orbit.semi_major_axis_m * (1.0 - orbit.eccentricity);
-    let radius_m = pericenter_m * (orbiting_mass_kg / (3.0 * perturbing_mass_kg)).cbrt();
-    (radius_m.is_finite() && radius_m > 0.0).then_some(radius_m)
+    let fraction = (orbiting_mass_kg / (3.0 * perturbing_mass_kg)).cbrt();
+    (fraction.is_finite() && fraction > 0.0).then_some(fraction)
 }
 
 /// Apply the shared conservative stable-orbit fraction to a Hill radius.

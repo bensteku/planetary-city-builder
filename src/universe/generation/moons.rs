@@ -62,13 +62,14 @@ fn moon_capacity(bounds: MoonOrbitBounds, max_eccentricity: f64) -> u8 {
     let log_span = bounds.outer_m.ln() - bounds.inner_m.ln();
     let minimum_axis_ratio =
         MOON_SPACING_RATIO * (1.0 + max_eccentricity) / (1.0 - max_eccentricity);
-    (1..=MAX_MOONS_PER_PLANET)
+    // Any nonempty stable interval can host one moon; spacing constrains siblings.
+    (2..=MAX_MOONS_PER_PLANET)
         .take_while(|count| {
             let log_step = log_span / (f64::from(*count) + 1.0);
             0.8 * log_step >= minimum_axis_ratio.ln()
         })
         .last()
-        .unwrap_or(0)
+        .unwrap_or(1)
 }
 
 fn allocate_moons(seed: u64, count: u8, capacities: &[u8]) -> Vec<u8> {

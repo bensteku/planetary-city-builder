@@ -2,8 +2,10 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::super::model::{
-    BodyPath, BodyRecord, OrbitElements, ResolvedGenerationConfig, ValueRange,
+    BodyPath, BodyRecord, OrbitElements, ResolvedGenerationConfig, RingGenerationOutcome,
+    ValueRange,
 };
+use super::physical::mass_from_radius_and_density;
 use super::random::{GenerationStage, rng_for, sample_log_range};
 
 const PLANET_ORBIT_JITTER_FRACTION: f64 = 0.1;
@@ -11,6 +13,8 @@ const PLANET_ORBIT_JITTER_FRACTION: f64 = 0.1;
 /// are available through the shared orbit_limits helpers for future population work.
 const MOON_MIN_INNER_RADIUS_FACTOR: f64 = 2.5;
 const MOON_CLEARANCE_FACTOR: f64 = 3.0;
+/// Keep the largest allowed major moon's approximate gravitational zone clear of dense rings.
+const MOON_RING_CLEARANCE_HILL_RADII: f64 = 3.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct MoonOrbitBounds {
@@ -56,8 +60,21 @@ pub(super) fn stable_moon_orbit_bounds(
     let planet_orbit = planet.orbit?;
     let hill_radius_m =
         super::orbit_limits::hill_radius_m(planet_orbit, planet.mass_kg, star_mass_kg)?;
-    let physical_inner_m = (MOON_MIN_INNER_RADIUS_FACTOR * planet.radius_m)
+    let mut physical_inner_m = (MOON_MIN_INNER_RADIUS_FACTOR * planet.radius_m)
         .max(MOON_CLEARANCE_FACTOR * config.moon_radius_m.max);
+    if let Some(RingGenerationOutcome::Generated { profile, .. }) = &planet.ring_generation {
+        // Ring gaps are visual structure, not dynamically cleared corridors. Keep the
+        // full dense annulus outside the most massive supported moon's periapsis Hill zone.
+        let maximum_moon_mass_kg =
+            mass_from_radius_and_density(config.moon_radius_m.max, config.moon_density_kg_m3.max);
+        let moon_hill_fraction =
+            super::orbit_limits::hill_radius_fraction(maximum_moon_mass_kg, planet.mass_kg)?;
+        let ring_clearance_factor = 1.0 - MOON_RING_CLEARANCE_HILL_RADII * moon_hill_fraction;
+        if !ring_clearance_factor.is_finite() || ring_clearance_factor <= 0.0 {
+            return None;
+        }
+        physical_inner_m = physical_inner_m.max(profile.outer_radius_m / ring_clearance_factor);
+    }
     let physical_outer_m = super::orbit_limits::stable_hill_outer_radius_m(hill_radius_m)?;
     let inner_m = physical_inner_m / (1.0 - config.moon_eccentricity.max);
     let outer_m = physical_outer_m / (1.0 + config.moon_eccentricity.max);

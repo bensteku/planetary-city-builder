@@ -65,7 +65,13 @@ The candidate-mass distribution is a major tuning control. It should permit a fe
 
 The major-moon budget describes the regular satellite population. Minor moons have their own population settings and should not spend a meaningful share of the major-moon budget.
 
-### 3.3 Desired population outcomes
+### 3.3 Dense-ring exclusion
+
+**DECIDED.** Major moons do not pass through dense ring bands. When a host has a generated ring profile, place every major moon outside the profile's full outer edge; shader gaps are not dynamically cleared orbital slots. At maximum configured moon eccentricity, the moon's periapsis must leave three approximate satellite Hill radii between the moon and the ring edge. Estimate that Hill radius using the maximum configured moon mass, producing a conservative bound before individual moons are sampled. Keep the resulting orbit inside the host's stable Hill boundary. If those constraints leave no stable interval, do not allocate a major moon to that host; other hosts may still receive it. A nonempty stable interval can hold one moon even when it is too narrow for a multiple-moon system; orbital spacing limits apply between siblings. A future moonlet system may use explicitly modeled, moon-cleared gaps and wakes, but it does not relax this major-moon rule.
+
+The current ring feature models dense main annuli only. Diffuse dust clouds, including E-ring/gossamer-ring analogues and moons embedded within them, are outside the game's planned ring model.
+
+### 3.4 Desired population outcomes
 
 **DECIDED target behavior; numeric frequencies remain OPEN.**
 
@@ -78,7 +84,7 @@ The major-moon budget describes the regular satellite population. Minor moons ha
 
 Evaluate these outcomes across a reproducible batch of generated systems. Tune a mass-budget distribution and moon mass spectrum rather than imposing a fixed count table.
 
-### 3.4 Configuration, caps and compatibility
+### 3.5 Configuration, caps and compatibility
 
 **DECIDED.** Abolish the user-facing system-wide moon-count range. Replace it with explicit per-host budget and mass-spectrum controls, with profile defaults and validated overrides where useful. Do not retain a low global count quota that suppresses the requested population.
 

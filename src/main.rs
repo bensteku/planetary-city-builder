@@ -19,7 +19,8 @@ fn main() {
         }
     };
     let mut default_generation_config = GenerationConfig::default();
-    // This startup fixture includes a moon orbit crossing the innermost giant's ring.
+    // This startup fixture showcases a ring while the moon planner keeps major moons
+    // outside dense ring bands with a conservative satellite-Hill clearance.
     default_generation_config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
         0.1 * ASTRONOMICAL_UNIT_M,
         10.0 * ASTRONOMICAL_UNIT_M,
