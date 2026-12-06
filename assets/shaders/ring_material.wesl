@@ -62,6 +62,7 @@ struct RingParticleSample {
     tint: f32,
     normal: vec3<f32>,
     alpha_scale: f32,
+    transition_seed: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -89,6 +90,7 @@ fn ring_particle_field(
     rotation: f32,
     foreshorten_axis: vec2<f32>,
     foreshorten_scale: f32,
+    normal_side: f32,
     salt: u32,
 ) -> RingParticleSample {
     let seed = ring_display.seed.xy;
@@ -116,12 +118,12 @@ fn ring_particle_field(
     }
 
     if closest_distance >= 100000.0 {
-        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0);
+        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
     }
 
     let candidate_radius = length(selected_center) / max(outer_radius, 0.0001);
     if candidate_radius < inner_fraction || candidate_radius > 1.0 {
-        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0);
+        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
     }
     let candidate_radial_fraction = clamp(
         (candidate_radius - inner_fraction) / max(1.0 - inner_fraction, 0.0001),
@@ -135,14 +137,15 @@ fn ring_particle_field(
     );
     let occupancy = max(gap_density * gap_density, ring_display.closeup_particle.y);
     if ring_hash(selected_cell, salt ^ 0xa0761d65u, seed) > occupancy {
-        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0);
+        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
     }
 
     let radii = cell_spacing * vec2<f32>(
         0.43 + ring_hash(selected_cell, salt ^ 0xe7037ed1u, seed) * 0.15,
         0.30 + ring_hash(selected_cell, salt ^ 0x8ebc6af1u, seed) * 0.12,
     );
-    let orientation = ring_hash(selected_cell, salt ^ 0x589965ccu, seed) * 6.28318530718;
+    let transition_seed = ring_hash(selected_cell, salt ^ 0x589965ccu, seed);
+    let orientation = transition_seed * 6.28318530718;
     let raw_delta = point - selected_center;
     let screen_shape_delta = raw_delta + foreshorten_axis
         * dot(raw_delta, foreshorten_axis) * (foreshorten_scale - 1.0);
@@ -158,20 +161,20 @@ fn ring_particle_field(
     let surface_radius = min(length(selected_offset), 1.0);
     let cap_height = sqrt(max(1.0 - surface_radius * surface_radius, 0.0));
     let virtual_normal_rotated = normalize(vec3<f32>(
-        selected_offset.x * 0.72,
-        selected_offset.y * 0.72,
-        cap_height * 1.12,
+        selected_offset.x * 0.82,
+        selected_offset.y * 0.82,
+        cap_height * 1.05,
     ));
     let virtual_normal_shape = rotate_ring_point(virtual_normal_rotated.xy, orientation);
     let virtual_normal_local = rotate_ring_point(virtual_normal_shape, rotation);
     let virtual_normal = normalize(
         ring_display.basis_u.xyz * virtual_normal_local.x
             + ring_display.basis_v.xyz * virtual_normal_local.y
-            + ring_display.basis_n.xyz * virtual_normal_rotated.z,
+            + ring_display.basis_n.xyz * virtual_normal_rotated.z * normal_side,
     );
     let tint = 0.70 + ring_hash(selected_cell, salt ^ 0xc13fa9a9u, seed) * 0.46;
     let alpha_scale = mix(ring_display.closeup_particle.z, 1.0, gap_density);
-    return RingParticleSample(coverage, tint, virtual_normal, alpha_scale);
+    return RingParticleSample(coverage, tint, virtual_normal, alpha_scale, transition_seed);
 }
 
 fn phase_sample(sample_index: u32) -> f32 {
@@ -360,6 +363,12 @@ fn fragment(
     let screen_resolution = smoothstep(1.5, 3.5, projected_particle_size_px);
     let impostor_handoff = ring_display.detail.w * local_proximity * screen_resolution
         * select(0.0, 1.0, surface_depth > 0.0);
+    // Let the smooth annulus recede decisively while its local handoff stays
+    // continuous. Per-cell activation below prevents the particle population
+    // from ending along the same clean contour.
+    let remaining_annulus = 1.0 - impostor_handoff;
+    let annulus_weight = remaining_annulus * remaining_annulus * remaining_annulus;
+    let particle_progress = 1.0 - remaining_annulus * remaining_annulus;
     let parent_diameter_px = projected_particle_size_px;
     let child_split = smoothstep(5.0, 8.0, parent_diameter_px);
     let rotation = ring_hash(vec2<i32>(71, 19), 0x6a09e667u, ring_display.seed.xy)
@@ -373,6 +382,7 @@ fn fragment(
     var particle_alpha_scale = 0.0;
     var particle_tint = 1.0;
     var particle_normal = plane_normal;
+    var particle_transition_seed = 0.5;
     if impostor_handoff > 0.001 {
         let parent_particles = ring_particle_field(
             rotate_ring_point(ring_local_position * outer_radius_display, rotation),
@@ -383,6 +393,7 @@ fn fragment(
             rotation,
             view_plane_axis,
             foreshorten_scale,
+            plane_side,
             0x51ed270bu,
         );
         var child_particles = parent_particles;
@@ -396,6 +407,7 @@ fn fragment(
                 rotation,
                 view_plane_axis,
                 foreshorten_scale,
+                plane_side,
                 0x90fe27a1u,
             );
         }
@@ -403,6 +415,11 @@ fn fragment(
         particle_alpha_scale = mix(parent_particles.alpha_scale, child_particles.alpha_scale, child_split);
         particle_tint = mix(parent_particles.tint, child_particles.tint, child_split);
         particle_normal = normalize(mix(parent_particles.normal, child_particles.normal, child_split));
+        particle_transition_seed = mix(
+            parent_particles.transition_seed,
+            child_particles.transition_seed,
+            child_split,
+        );
     }
     // The shader particle field replaces the annulus locally. Its coverage and
     // the smooth disk share one handoff, so holes appear only as the smooth
@@ -419,14 +436,26 @@ fn fragment(
     let particle_continuous_alpha = (
         1.0 - exp(-particle_optical_depth / view_cosine)
     ) * edge_coverage;
-    let particle_alpha = particle_continuous_alpha * particle_coverage * particle_alpha_scale;
-    let alpha = mix(continuous_alpha, particle_alpha, impostor_handoff);
-    let particle_mix = impostor_handoff * particle_coverage;
+    let particle_activation_start = particle_transition_seed * 0.60;
+    let particle_activation = smoothstep(
+        particle_activation_start,
+        particle_activation_start + 0.40,
+        particle_progress,
+    );
+    let particle_alpha =
+        particle_continuous_alpha * particle_coverage * particle_alpha_scale * particle_activation;
+    let alpha = clamp(continuous_alpha * annulus_weight + particle_alpha, 0.0, 1.0);
+    let particle_mix = particle_activation * particle_coverage;
     let smooth_color = continuous_color * clump_tint;
     // Close grains use the authored bulk material directly. Carrying the
     // annulus's radial clump/streak modulation into each grain made the field
     // read as a hatch overlay instead of distinct seeded particles.
-    let particle_color = ring_display.color.rgb * particle_tint;
+    // A small cap-facing shade preserves a rounded read even when the broad
+    // ring lighting is nearly uniform. The virtual normal supplies the depth
+    // cue; this adds only one dot product and a square root per fragment.
+    let particle_cap_facing = clamp(dot(particle_normal, plane_normal), 0.0, 1.0);
+    let particle_depth_tone = 0.92 + 0.08 * sqrt(particle_cap_facing);
+    let particle_color = ring_display.color.rgb * particle_tint * particle_depth_tone;
     let lit_color = mix(smooth_color, particle_color, particle_mix) * ring_display.motion.w;
 
     // A very shallow, deterministic radial normal wave gives the bands soft
