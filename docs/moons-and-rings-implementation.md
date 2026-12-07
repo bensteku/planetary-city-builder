@@ -14,17 +14,19 @@ The features should make giant-planet systems feel populated and varied, and mak
 
 - Major-moon abundance is determined per host planet from a physical satellite-mass budget. Remove the current system-wide moon-count target and round-robin allocation.
 - Major moons should usually be present, most gas giants should produce a few, and higher counts should become progressively rarer. Seven or eight should remain possible, exceptional outcomes. A typical giant should not accumulate many Titan-scale moons.
-- Regular major-moon orbits should follow the host's equatorial plane, defined by its spin pole.
+- Regular major-moon orbits should follow the host's equatorial plane, defined by its spin pole, with independently seeded, zero-mean Gaussian tilt components in the local tangent plane. Use a 2.5° standard deviation per component, so 5° is a two-standard-deviation component offset; the total tilt has a Rayleigh distribution and no hard cutoff. Distant or captured exceptions are outside the first regular-moon model.
 - Minor-body generation is conceptually independent of gas giants and should be reusable for small bodies around rocky planets later.
 - Minor bodies are inspected in a system-view close-up. They do not have a landable or tiled surface.
 - No runtime N-body simulation is planned.
 - Major-moon atmospheres are deferred until the solid-world atmosphere work. They are not required for this feature.
 
+This plane choice follows the regular satellite systems we can compare: Saturn's rings and larger moons orbit close to the planet's equator, with Mimas and Tethys about 1–1.5° from the ring plane; the Galilean moons' inclinations to Jupiter's equator are about 0.04–0.51°. These are useful priors, not a universal rule for distant or captured satellites. The prior generator copied the planet's orbit plane around its star, which caused generated moons to visibly tilt away from the host's spin-aligned ring. The current generator instead samples independent zero-mean Gaussian angular offsets in the host-equatorial tangent plane, with σ = 2.5° per axis.
+
 **PROVISIONAL.** Use generation-time calculations, compact versioned records and deterministic runtime evaluation. Prefer a visually legible result when a scientific approximation conflicts with the desired presentation.
 
 ## 2. Current implementation baseline
 
-The generator currently samples a system-wide moon count from a uniform range, calculates stable moon-orbit annuli for eligible planets, then distributes the requested count among them. It has caps of four moons per planet and sixteen per system. Generated moon radii currently come from broad profile ranges, approximately 0.08–0.5 Earth radii. Moon orbits inherit the planet's orbit plane rather than the planet's spin/equatorial plane.
+The generator currently samples a system-wide moon count from a uniform range, calculates stable moon-orbit annuli for eligible planets, then distributes the requested count among them. It has caps of four moons per planet and sixteen per system. Generated moon radii currently come from broad profile ranges, approximately 0.08–0.5 Earth radii. Regular moon orbit planes are aligned to the host spin/equatorial plane with seeded Gaussian tangent-plane variation (σ = 2.5° per axis; 5° at two standard deviations).
 
 Relevant implementation areas include:
 
@@ -58,7 +60,7 @@ The literature constrains total satellite-system mass more directly than the num
 3. Draw a seeded total satellite-mass budget from the host mass and a sampled budget fraction.
 4. Sample individual major-moon masses from a non-uniform, bounded distribution, subtracting each accepted body's mass from the remaining budget. Convert each mass to a radius using its generated composition/density.
 5. Continue until the remaining budget cannot support another major moon, the stable orbital capacity is reached, or a conservative per-host safety bound is reached. Leave unused mass when the remaining budget is too small; do not create arbitrarily tiny objects just to consume every last kilogram.
-6. Assign orbital slots among the stable annulus with adequate spacing. Keep moon orbital planes aligned with the host equator in the first version; add a small inclination spread only if later review supports it.
+6. Assign orbital slots among the stable annulus with adequate spacing. Align regular moon orbital planes with the host equator and sample their two tangent-plane tilt components independently from zero-mean Gaussians with σ = 2.5°. Distant or captured exceptions are outside the first regular-moon model.
 7. Validate that generated masses do not exceed the sampled budget, radii and orbits are finite, and the set of orbits fits the stable annulus.
 
 The candidate-mass distribution is a major tuning control. It should permit a few large moons, several smaller major moons, and rare high-count systems without routinely filling one host with many Titan-sized bodies. Existing moon-radius profile ranges should be reconsidered as part of this work; simply increasing the old cap while retaining the old size sampler would not meet the budget goal.
@@ -67,7 +69,7 @@ The major-moon budget describes the regular satellite population. Minor moons ha
 
 ### 3.3 Dense-ring exclusion
 
-**DECIDED.** Major moons do not pass through dense ring bands. When a host has a generated ring profile, place every major moon outside the profile's full outer edge; shader gaps are not dynamically cleared orbital slots. At maximum configured moon eccentricity, the moon's periapsis must leave three approximate satellite Hill radii between the moon and the ring edge. Estimate that Hill radius using the maximum configured moon mass, producing a conservative bound before individual moons are sampled. Keep the resulting orbit inside the host's stable Hill boundary. If those constraints leave no stable interval, do not allocate a major moon to that host; other hosts may still receive it. A nonempty stable interval can hold one moon even when it is too narrow for a multiple-moon system; orbital spacing limits apply between siblings. A future moonlet system may use explicitly modeled, moon-cleared gaps and wakes, but it does not relax this major-moon rule.
+**DECIDED.** Major moons stay well clear of the entire ring system. When a host has a generated ring profile, place every major moon outside the profile's outer edge; authored gaps are not orbital slots. At maximum configured moon eccentricity, periapsis must remain three approximate satellite Hill radii beyond that edge. Estimate the Hill radius using the maximum configured moon mass, producing a conservative bound before individual moons are sampled. Keep the orbit inside the host's stable Hill boundary. If those constraints leave no stable interval, do not allocate a major moon to that host; other hosts may still receive it. A nonempty stable interval can hold one moon even when it is too narrow for a multiple-moon system; orbital spacing limits apply between siblings. This separation keeps future moon atmospheres and surface landings independent of ring passage. Ring gaps, wakes and moon/ring exchange remain future work for minor bodies.
 
 The current ring feature models dense main annuli only. Diffuse dust clouds, including E-ring/gossamer-ring analogues and moons embedded within them, are outside the game's planned ring model.
 
@@ -150,11 +152,12 @@ These are proposed work boundaries for a later owner-authorized implementation t
 
 - Replace the system-wide count and round-robin allocator with per-host budget-driven sampling.
 - Introduce bounded per-moon masses, convert mass to radius through composition/density, and stop when budget or stable capacity is exhausted.
-- Align regular moon orbit planes with the host spin/equatorial plane.
+- Align regular moon orbit planes with the host spin/equatorial plane, using independent zero-mean Gaussian tangent-plane offsets with σ = 2.5° per axis (5° at 2 SD).
+- Keep every major moon outside the full ring annulus, including authored gaps, with conservative clearance over the complete eccentric orbit.
 - Update generator version, configuration validation, stable random streams, `game.inspect` and documentation.
 - Review deterministic seed fixtures and a batch of generated count/mass/radius outcomes.
 
-**Review gate:** High chance of at least one moon, multiple moons common, strong count tail-off beyond four, rare seven/eight outcomes, no typical multi-Titan system, valid stable orbits and reproducible host mass correlation.
+**Review gate:** High chance of at least one moon, multiple moons common, strong count tail-off beyond four, rare seven/eight outcomes, no typical multi-Titan system, valid stable orbits and reproducible host mass correlation. Regular moon orbital poles follow the host spin pole with the specified zero-mean Gaussian tilt distribution, and major moons remain outside the complete ring annulus.
 
 ### Step B — Minor-body records and close-up
 
@@ -183,6 +186,8 @@ Record release-mode generation and rendering measurements on representative hard
 ## 8. References
 
 - [Regular satellite-system mass ratios and formation models, MNRAS (2019)](https://academic.oup.com/mnras/article/488/1/1005/5528632)
+- [Saturn's rings and larger moons near the equatorial plane — NASA](https://science.nasa.gov/resource/circling-saturn/)
+- [Galilean satellite inclinations to Jupiter's equator — NASA NTRS](https://ntrs.nasa.gov/api/citations/19960034329/downloads/19960034329.pdf#page=41)
 - [Pan — NASA Science](https://science.nasa.gov/saturn/moons/pan/)
 - [World generation](design/world-generation.md)
 - [Rendering and navigation](design/rendering-and-navigation.md)

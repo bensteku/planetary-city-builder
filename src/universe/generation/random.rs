@@ -44,6 +44,7 @@ pub(super) enum GenerationStage {
     RingProfile = 40,
     RingStructure = 41,
     RingPhase = 42,
+    MoonOrbitPlane = 43,
 }
 
 pub(super) fn sample_profiled_count(

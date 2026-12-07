@@ -1,3 +1,4 @@
+use bevy::math::DVec3;
 use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
@@ -15,6 +16,7 @@ const MOON_MIN_INNER_RADIUS_FACTOR: f64 = 2.5;
 const MOON_CLEARANCE_FACTOR: f64 = 3.0;
 /// Keep the largest allowed major moon's approximate gravitational zone clear of dense rings.
 const MOON_RING_CLEARANCE_HILL_RADII: f64 = 3.0;
+const MOON_ORBIT_PLANE_TILT_STD_DEV_RAD: f64 = 2.5_f64.to_radians();
 
 #[derive(Clone, Copy)]
 pub(super) struct MoonOrbitBounds {
@@ -92,6 +94,44 @@ pub(super) fn moon_orbit_axis(
     let log_step = (bounds.outer_m.ln() - bounds.inner_m.ln()) / (f64::from(count) + 1.0);
     let jitter = rng.random_range(-PLANET_ORBIT_JITTER_FRACTION..=PLANET_ORBIT_JITTER_FRACTION);
     (log_min + (f64::from(moon_index) + 1.0 + jitter) * log_step).exp()
+}
+
+/// Sample a regular satellite orbit normal with Gaussian angular offsets around the host equator.
+/// Each tangent-plane component has zero mean and a 2.5-degree standard deviation.
+pub(super) fn sample_moon_orbit_plane(
+    host_spin_pole_system: [f64; 3],
+    rng: &mut ChaCha8Rng,
+) -> Option<(f64, f64)> {
+    let host_pole = DVec3::from_array(host_spin_pole_system).try_normalize()?;
+    let reference = if host_pole.z.abs() < 0.9 {
+        DVec3::Z
+    } else {
+        DVec3::X
+    };
+    let tangent_u = host_pole.cross(reference).try_normalize()?;
+    let tangent_v = host_pole.cross(tangent_u).try_normalize()?;
+
+    let gaussian_radius = (-2.0 * rng.random::<f64>().max(f64::MIN_POSITIVE).ln()).sqrt();
+    let gaussian_angle = rng.random_range(0.0..std::f64::consts::TAU);
+    let (sin_angle, cos_angle) = gaussian_angle.sin_cos();
+    let offset_u = MOON_ORBIT_PLANE_TILT_STD_DEV_RAD * gaussian_radius * cos_angle;
+    let offset_v = MOON_ORBIT_PLANE_TILT_STD_DEV_RAD * gaussian_radius * sin_angle;
+    let tilt_vector = tangent_u * offset_u + tangent_v * offset_v;
+    let tilt_rad = tilt_vector.length();
+    let tilt_direction = tilt_vector.try_normalize()?;
+    let orbit_pole =
+        (host_pole * tilt_rad.cos() + tilt_direction * tilt_rad.sin()).try_normalize()?;
+
+    let inclination_rad = orbit_pole.z.clamp(-1.0, 1.0).acos();
+    let longitude_ascending_node_rad = if inclination_rad.sin().abs() > 1.0e-12 {
+        orbit_pole
+            .x
+            .atan2(-orbit_pole.y)
+            .rem_euclid(std::f64::consts::TAU)
+    } else {
+        0.0
+    };
+    Some((inclination_rad, longitude_ascending_node_rad))
 }
 
 pub(super) fn orbit_elements(

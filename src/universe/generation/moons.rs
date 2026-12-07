@@ -113,7 +113,6 @@ pub(super) fn append_planets_and_moons(
         let bounds = plan.bounds[planet_index];
         let planet_id = planet.id;
         let planet_mass_kg = planet.mass_kg;
-        let planet_orbit = planet.orbit.expect("generated planet has orbital elements");
         let planet_spin = planet.spin;
         bodies.push(planet);
         let count = plan.counts[planet_index];
@@ -146,12 +145,16 @@ pub(super) fn append_planets_and_moons(
                 orientation_rng.random_range(0.0..std::f64::consts::TAU);
             let mut axis_rng = rng_for(seed, path, GenerationStage::MoonOrbitAxis);
             let moon_axis_m = moon_orbit_axis(bounds, count, moon_index, &mut axis_rng);
+            let mut plane_rng = rng_for(seed, path, GenerationStage::MoonOrbitPlane);
+            let (inclination_rad, longitude_ascending_node_rad) =
+                orbit_layout::sample_moon_orbit_plane(planet_spin.pole_system, &mut plane_rng)
+                    .ok_or(GenerationError::InvalidDerivedValue("moon orbital plane"))?;
             let mut orbit_rng = rng_for(seed, path, GenerationStage::MoonOrbitPhase);
             let orbit = orbit_elements(
                 moon_axis_m,
                 eccentricity,
-                planet_orbit.inclination_rad,
-                planet_orbit.longitude_ascending_node_rad,
+                inclination_rad,
+                longitude_ascending_node_rad,
                 argument_of_periapsis_rad,
                 orbit_rng.random_range(0.0..std::f64::consts::TAU),
                 None,
