@@ -26,6 +26,8 @@ import bevy_pbr::render::{
 // Retain a small material cue when the fixed sunlight exposure sees grazing light.
 const RING_MINIMUM_DIFFUSE_FILL: f32 = 0.08;
 const RING_HOST_SHADOW_FLOOR: f32 = 0.012;
+const RING_CLOSE_DETAIL_PROXIMITY_START: f32 = 0.8;
+const RING_CLOSE_DETAIL_PROXIMITY_END: f32 = 2.4;
 
 struct RingLightingUniform {
     profile: vec4<f32>,
@@ -422,7 +424,11 @@ fn fragment(
     );
     let particle_size_display = parent_spacing * ring_display.closeup_particle.x;
     let distance_in_host_radii = length(surface_offset_display) / host_radius_display;
-    let local_proximity = 1.0 - smoothstep(0.433, 1.2, distance_in_host_radii);
+    let local_proximity = 1.0 - smoothstep(
+        RING_CLOSE_DETAIL_PROXIMITY_START,
+        RING_CLOSE_DETAIL_PROXIMITY_END,
+        distance_in_host_radii,
+    );
     let surface_depth = dot(surface_offset_display, ring_display.closeup_view.xyz);
     let projected_particle_size_px = particle_size_display * ring_display.closeup_view.w
         / max(surface_depth, 0.0001);
@@ -502,13 +508,8 @@ fn fragment(
     // The shader particle field replaces the annulus locally. Its coverage and
     // the smooth disk share one handoff, so holes appear only as the smooth
     // representation fades away, and the distant annulus remains untouched.
-    let particle_gap_density = ring_particle_gap_density(
-        radial_fraction,
-        radial_footprint,
-        ring_display.gaps,
-    );
     let particle_optical_depth = max(
-        ring_display.profile.y * mix(0.72, 1.28, broad_noise) * particle_gap_density,
+        ring_display.profile.y * mix(0.72, 1.28, broad_noise),
         0.0,
     );
     let particle_continuous_alpha = (

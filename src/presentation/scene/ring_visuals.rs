@@ -22,8 +22,10 @@ const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
 const PARTICLE_SPLIT_START_PX: f32 = 5.0;
 const PARTICLE_SPLIT_FULL_PX: f32 = 8.0;
-const CLOSE_DETAIL_PROXIMITY_START_HOST_RADII: f32 = 0.433;
-const CLOSE_DETAIL_PROXIMITY_END_HOST_RADII: f32 = 1.2;
+const CLOSE_DETAIL_PROXIMITY_START_HOST_RADII: f32 = 0.8;
+const CLOSE_DETAIL_PROXIMITY_END_HOST_RADII: f32 = 2.4;
+const SHEAR_DETAIL_FULL_CELLS_PER_PIXEL: f32 = 0.9;
+const SHEAR_DETAIL_START_CELLS_PER_PIXEL: f32 = 0.35;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_ring_proxies(
     ring_motion_clock: Res<RingMotionClock>,
@@ -159,10 +161,18 @@ pub(super) fn update_ring_proxies(
 
         let phase_field = evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
         let visible_radial_pixel_span = projected_width_px.min(viewport_diagonal_px.max(1.0));
-        let approximate_phase_change_per_pixel =
-            phase_field.differential_phase_span_rad / visible_radial_pixel_span.max(1.0);
-        let screen_motion_visibility =
-            1.0 - smoothstep01((approximate_phase_change_per_pixel - 0.75) / (2.4 - 0.75));
+        let parent_spacing_fraction = ((profile.outer_radius_m - profile.inner_radius_m)
+            / profile.outer_radius_m) as f32
+            * profile.grain_scale_radial_fraction
+            * RING_GRAIN_SPACING_SCALE;
+        let differential_shear_cells_per_pixel = phase_field.differential_phase_span_rad
+            / visible_radial_pixel_span.max(1.0)
+            / parent_spacing_fraction.max(0.0001);
+        let screen_motion_visibility = 1.0
+            - smoothstep01(
+                (differential_shear_cells_per_pixel - SHEAR_DETAIL_START_CELLS_PER_PIXEL)
+                    / (SHEAR_DETAIL_FULL_CELLS_PER_PIXEL - SHEAR_DETAIL_START_CELLS_PER_PIXEL),
+            );
         let differential_motion_weight = phase_field
             .phase_table_quality
             .min(screen_motion_visibility);
@@ -252,6 +262,7 @@ pub(super) fn update_ring_proxies(
             ringshine_gain: lighting_uniform.profile.w,
             motion_detail_visibility: differential_motion_weight,
             differential_phase_span_rad: phase_field.differential_phase_span_rad,
+            differential_shear_cells_per_pixel,
             phase_table_quality: phase_field.phase_table_quality,
             screen_motion_visibility,
             differential_motion_weight,

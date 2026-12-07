@@ -249,6 +249,7 @@ pub(super) fn inspect_scene(
                         "ringshine_gain": telemetry.ringshine_gain,
                         "motion_detail_visibility": telemetry.motion_detail_visibility,
                         "differential_phase_span_rad": telemetry.differential_phase_span_rad,
+                        "differential_shear_cells_per_pixel": telemetry.differential_shear_cells_per_pixel,
                         "phase_table_quality": telemetry.phase_table_quality,
                         "screen_motion_visibility": telemetry.screen_motion_visibility,
                         "differential_motion_weight": telemetry.differential_motion_weight,

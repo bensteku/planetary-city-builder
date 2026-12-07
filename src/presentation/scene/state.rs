@@ -129,6 +129,8 @@ pub(in crate::presentation) struct RingPresentationTelemetry {
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) differential_phase_span_rad: f32,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) differential_shear_cells_per_pixel: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) phase_table_quality: f32,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) screen_motion_visibility: f32,
