@@ -168,6 +168,8 @@ pub(in crate::presentation::scene) fn apply_game_action(
             let (label, time_scale, paused) = if clock.is_paused() || clock.time_scale() == 0.0 {
                 ("real time", 1.0, false)
             } else if clock.time_scale() == 1.0 {
+                ("2x real time", 2.0, false)
+            } else if clock.time_scale() == 2.0 {
                 ("1/32 default", DEFAULT_SANDBOX_TIME_SCALE / 32.0, false)
             } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 32.0 {
                 ("1/16 default", DEFAULT_SANDBOX_TIME_SCALE / 16.0, false)

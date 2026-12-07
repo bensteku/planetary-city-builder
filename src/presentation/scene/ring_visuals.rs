@@ -20,10 +20,10 @@ use bevy::prelude::*;
 
 const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
-const PARTICLE_SPLIT_START_PX: f32 = 5.0;
-const PARTICLE_SPLIT_FULL_PX: f32 = 8.0;
-const CLOSE_DETAIL_PROXIMITY_START_HOST_RADII: f32 = 0.8;
-const CLOSE_DETAIL_PROXIMITY_END_HOST_RADII: f32 = 2.4;
+const PARTICLE_SPLIT_START_PARENT_DIAMETERS: f32 = 200.0;
+const PARTICLE_SPLIT_FULL_PARENT_DIAMETERS: f32 = 120.0;
+const CLOSE_DETAIL_PROXIMITY_START_HOST_RADII: f32 = 0.45;
+const CLOSE_DETAIL_PROXIMITY_END_HOST_RADII: f32 = 2.25;
 const SHEAR_DETAIL_FULL_CELLS_PER_PIXEL: f32 = 0.9;
 const SHEAR_DETAIL_START_CELLS_PER_PIXEL: f32 = 0.35;
 #[allow(clippy::too_many_arguments)]
@@ -101,11 +101,6 @@ pub(super) fn update_ring_proxies(
             camera_relative.dot(basis_v),
             camera_relative.dot(basis_n),
         );
-        let view_ring_local = Vec3::new(
-            view_direction.dot(basis_u),
-            view_direction.dot(basis_v),
-            view_direction.dot(basis_n),
-        );
         let rotation = Quat::from_xyzw(
             ring_frame.x as f32,
             ring_frame.y as f32,
@@ -149,15 +144,11 @@ pub(super) fn update_ring_proxies(
             focal_pixels,
         );
         let close_lod = close_metrics.weight;
-        let child_split = smoothstep01(
-            (close_metrics.particle_size_px - PARTICLE_SPLIT_START_PX)
-                / (PARTICLE_SPLIT_FULL_PX - PARTICLE_SPLIT_START_PX),
-        );
-        // Pixel resolution selects the parent/child particle field; camera
-        // proximity is applied locally per fragment for a complementary
-        // handoff between the procedural grains and smooth annulus.
-        let parent_particle_weight = close_metrics.resolution_weight * (1.0 - child_split);
-        let child_particle_weight = close_metrics.resolution_weight * child_split;
+        let child_split = close_metrics.child_split_weight;
+        // The nearest-patch telemetry mirrors the shader's distance-driven
+        // parent/child split; local fragment distance drives actual rendering.
+        let parent_particle_weight = close_metrics.weight * (1.0 - child_split);
+        let child_particle_weight = close_metrics.weight * child_split;
 
         let phase_field = evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
         let visible_radial_pixel_span = projected_width_px.min(viewport_diagonal_px.max(1.0));
@@ -190,9 +181,6 @@ pub(super) fn update_ring_proxies(
         uniform.lighting = lighting_uniform;
         uniform.detail.x *= RING_GRAIN_SPACING_SCALE;
         uniform.detail.z = intermediate_lod;
-        // The procedural particle field and smooth annulus share this weight
-        // so their local crossfade is complementary at every point on the ring.
-        uniform.detail.w = close_metrics.resolution_weight;
         uniform.lod = Vec4::new(
             1.0 - intermediate_lod,
             intermediate_lod * (1.0 - close_lod),
@@ -212,7 +200,6 @@ pub(super) fn update_ring_proxies(
         uniform.basis_v = basis_v.extend(0.0);
         uniform.basis_n = basis_n.extend(0.0);
         uniform.closeup_camera = camera_ring_local.extend(display_radius);
-        uniform.closeup_view = view_ring_local.extend(focal_pixels);
         uniform.phase_offsets = phase_field.phase_offsets;
 
         let view_plane_cosine = basis_n.dot(view_direction).abs();
@@ -276,7 +263,7 @@ pub(super) fn update_ring_proxies(
 #[derive(Clone, Copy)]
 struct CloseDetailMetrics {
     weight: f32,
-    resolution_weight: f32,
+    child_split_weight: f32,
     particle_size_px: f32,
     nearest_distance_display: f32,
 }
@@ -293,7 +280,7 @@ fn close_detail_metrics(
     if !grain_size_display.is_finite() || grain_size_display <= 0.0 {
         return CloseDetailMetrics {
             weight: 0.0,
-            resolution_weight: 0.0,
+            child_split_weight: 0.0,
             particle_size_px: 0.0,
             nearest_distance_display: f32::INFINITY,
         };
@@ -313,26 +300,26 @@ fn close_detail_metrics(
         -camera_local.z,
     );
     let nearest_distance_display = offset_to_surface.length();
-    // Use radial distance for this global LOD estimate. Projecting one nearest
-    // ring point onto the camera-forward vector made a small camera tilt set
-    // particle_size_px to zero, hiding the whole patch while other visible
-    // sectors of the annulus were still close enough to resolve.
+    // Keep pixel diameter as diagnostic data only. It no longer gates the
+    // visible representation or its parent/child tier.
     let lod_depth = nearest_distance_display.max(host_display_radius * 0.08);
     let particle_size_px = grain_size_display * focal_pixels / lod_depth;
-    // Keep CPU visibility telemetry and the annulus fragment handoff on the
-    // same thresholds, so zero annulus alpha means the procedural particle
-    // field has reached full local weight.
-    let screen_resolution = smoothstep01((particle_size_px - 1.5) / (3.5 - 1.5));
+    let proximity_distance_host_radii = nearest_distance_display / host_display_radius;
     let proximity = 1.0
         - smoothstep01(
-            (nearest_distance_display / host_display_radius
-                - CLOSE_DETAIL_PROXIMITY_START_HOST_RADII)
+            (proximity_distance_host_radii - CLOSE_DETAIL_PROXIMITY_START_HOST_RADII)
                 / (CLOSE_DETAIL_PROXIMITY_END_HOST_RADII - CLOSE_DETAIL_PROXIMITY_START_HOST_RADII),
+        );
+    let distance_in_parent_diameters = nearest_distance_display / grain_size_display;
+    let child_split_weight = 1.0
+        - smoothstep01(
+            (distance_in_parent_diameters - PARTICLE_SPLIT_FULL_PARENT_DIAMETERS)
+                / (PARTICLE_SPLIT_START_PARENT_DIAMETERS - PARTICLE_SPLIT_FULL_PARENT_DIAMETERS),
         );
 
     CloseDetailMetrics {
-        weight: screen_resolution * proximity,
-        resolution_weight: screen_resolution,
+        weight: proximity,
+        child_split_weight,
         particle_size_px,
         nearest_distance_display,
     }

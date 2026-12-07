@@ -45,7 +45,7 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) position_transform: Vec4,
     /// Inner radius fraction, normal optical depth, roughness, clump strength.
     pub(in crate::presentation::scene) profile: Vec4,
-    /// Grain scale, facet slope, intermediate LOD weight, close LOD weight.
+    /// Grain scale, facet slope, intermediate LOD weight, reserved.
     pub(in crate::presentation::scene) detail: Vec4,
     pub(in crate::presentation::scene) lod: Vec4,
     /// Linear RGB profile color.
@@ -59,8 +59,6 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) basis_n: Vec4,
     /// Camera position relative to the ring center in ring-local display units; W is host display radius.
     pub(in crate::presentation::scene) closeup_camera: Vec4,
-    /// Camera forward in ring-local coordinates; W is the viewport focal length in pixels.
-    pub(in crate::presentation::scene) closeup_view: Vec4,
     /// Close-particle radius scale, minimum gap-center occupancy, and minimum particle visibility in gaps.
     pub(in crate::presentation::scene) closeup_particle: Vec4,
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
@@ -82,7 +80,6 @@ impl Default for RingDisplayUniform {
             basis_v: Vec4::ZERO,
             basis_n: Vec4::ZERO,
             closeup_camera: Vec4::ZERO,
-            closeup_view: Vec4::ZERO,
             closeup_particle: Vec4::ZERO,
             gaps: [Vec4::ZERO; 4],
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
@@ -132,7 +129,6 @@ impl RingDisplayUniform {
             basis_v: Vec4::Y,
             basis_n: Vec4::Z,
             closeup_camera: Vec4::ZERO,
-            closeup_view: Vec4::ZERO,
             closeup_particle: Vec4::new(
                 RING_PARTICLE_DIAMETER_SCALE,
                 RING_GAP_PARTICLE_OCCUPANCY_FLOOR,
