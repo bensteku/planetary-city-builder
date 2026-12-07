@@ -1,6 +1,8 @@
 # Visual capture handbook
 
-Read this file in full before setting up or taking any game capture. Captures are evidence for a specific visual question; frame the scene for that question and verify camera state before judging the image.
+Read this file in full before setting up or taking any game capture. A game screenshot requires the user's explicit authorization in the current turn; permission expires at the end of that turn and must be renewed later. Without it, do not set up, request, take or review a game capture, and do not use another screen-capture method. You may say a capture could help or ask the user to authorize one. When authorized, use only the game's automated `game.capture` feature. Launching the game and querying its data through the API remain permitted without capture authorization.
+
+Captures are evidence for a specific visual question; frame the scene for that question and verify camera state before judging the image.
 
 ## Start and control the game
 
@@ -10,7 +12,7 @@ From the repository root, start the game with the live command API enabled:
 cargo run --release --features dev-control -- --control-http
 ```
 
-Use `http://127.0.0.1:15702/`. Confirm the listener belongs to the process just started; a stale game process can return state from an earlier run. Use the game RPCs for navigation, time, lighting and capture, not a desktop or browser screenshot.
+Use `http://127.0.0.1:15702/`. Confirm the listener belongs to the process just started; a stale game process can return state from an earlier run. Use the game RPCs for navigation, time, lighting and authorized capture, not a desktop or browser screenshot.
 
 The API uses JSON-RPC 2.0. Start with `game.describe` and `game.inspect`. Mutations use `game.action` with `schema_version: 2`, a fresh `request_id`, and an action. The first receipt is usually `queued`; poll `game.command_status` until the action is `completed` or `rejected` before relying on its result.
 

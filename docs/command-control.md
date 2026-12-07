@@ -132,6 +132,8 @@ The runner assigns a unique scenario ID and waits for every action result. Befor
 
 ## Screenshot capture
 
+An agent may request a screenshot only when the user explicitly authorizes it in the current turn. That permission expires at the end of the turn and must be renewed later. Use only `game.capture`; desktop and browser screenshot methods are not permitted. Game launch and data-query RPCs remain available without capture authorization.
+
 Request a primary-window capture with `game.capture`:
 
 ```json
