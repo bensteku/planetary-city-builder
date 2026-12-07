@@ -53,12 +53,13 @@ struct RingDisplayUniform {
     closeup_view: vec4<f32>,
     closeup_particle: vec4<f32>,
     gaps: array<vec4<f32>, 4>,
-    phase_samples: array<vec4<f32>, 8>,
+    phase_offsets: array<vec4<f32>, 256>,
     lighting: RingLightingUniform,
 }
 
 struct RingParticleSample {
     coverage: f32,
+    resolved_coverage: f32,
     tint: f32,
     normal: vec3<f32>,
     alpha_scale: f32,
@@ -90,40 +91,64 @@ fn ring_particle_field(
     rotation: f32,
     foreshorten_axis: vec2<f32>,
     foreshorten_scale: f32,
+    differential_phase_gradient: f32,
     normal_side: f32,
     salt: u32,
 ) -> RingParticleSample {
     let seed = ring_display.seed.xy;
+    let inner_radius = outer_radius * inner_fraction;
     let cell = vec2<i32>(floor(point / cell_spacing));
     var closest_distance = 1000000.0;
-    var selected_cell = cell;
+    var selected_cell = vec2<i32>(0);
     var selected_center = vec2<f32>(0.0);
 
-    for (var y = -1; y <= 1; y += 1) {
-        for (var x = -1; x <= 1; x += 1) {
+    // Independent jittered Cartesian cells avoid the repeated radial bands
+    // created by polar rows. Variable site counts keep the field irregular
+    // while its material coordinates advect with local orbital phase.
+    for (var y = -2; y <= 2; y += 1) {
+        for (var x = -2; x <= 2; x += 1) {
             let candidate_cell = cell + vec2<i32>(x, y);
-            let jitter = vec2<f32>(
-                0.12 + ring_hash(candidate_cell, salt ^ 0x31a7d915u, seed) * 0.76,
-                0.12 + ring_hash(candidate_cell, salt ^ 0x713bcac5u, seed) * 0.76,
-            );
-            let center = (vec2<f32>(candidate_cell) + jitter) * cell_spacing;
-            let candidate_delta = point - center;
-            let candidate_distance = dot(candidate_delta, candidate_delta);
-            if candidate_distance < closest_distance {
-                closest_distance = candidate_distance;
-                selected_cell = candidate_cell;
-                selected_center = center;
+            let count_roll = ring_hash(candidate_cell, salt ^ 0x2c1b3c6du, seed);
+            var site_count = 0;
+            if count_roll >= 0.125 {
+                site_count = 1;
+            }
+            if count_roll >= 0.375 {
+                site_count = 2;
+            }
+            for (var site_index = 0; site_index < site_count; site_index += 1) {
+                let site_salt = u32(site_index) * 0x9e3779b9u;
+                let jitter = vec2<f32>(
+                    0.04 + ring_hash(
+                        candidate_cell,
+                        salt ^ site_salt ^ 0x31a7d915u,
+                        seed,
+                    ) * 0.92,
+                    0.04 + ring_hash(
+                        candidate_cell,
+                        salt ^ site_salt ^ 0x713bcac5u,
+                        seed,
+                    ) * 0.92,
+                );
+                let center = (vec2<f32>(candidate_cell) + jitter) * cell_spacing;
+                let candidate_delta = point - center;
+                let candidate_distance = dot(candidate_delta, candidate_delta);
+                if candidate_distance < closest_distance {
+                    closest_distance = candidate_distance;
+                    selected_cell = candidate_cell * 2 + vec2<i32>(site_index, 0);
+                    selected_center = center;
+                }
             }
         }
     }
 
     if closest_distance >= 100000.0 {
-        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
+        return RingParticleSample(0.0, 0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
     }
 
     let candidate_radius = length(selected_center) / max(outer_radius, 0.0001);
     if candidate_radius < inner_fraction || candidate_radius > 1.0 {
-        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
+        return RingParticleSample(0.0, 0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
     }
     let candidate_radial_fraction = clamp(
         (candidate_radius - inner_fraction) / max(1.0 - inner_fraction, 0.0001),
@@ -136,19 +161,35 @@ fn ring_particle_field(
         ring_display.gaps,
     );
     let occupancy = max(gap_density * gap_density, ring_display.closeup_particle.y);
+    let resolved_coverage = 1.0 - exp(-0.855 * occupancy);
+    let transition_seed = ring_hash(selected_cell, salt ^ 0x589965ccu, seed);
+    let alpha_scale = mix(ring_display.closeup_particle.z, 1.0, gap_density);
     if ring_hash(selected_cell, salt ^ 0xa0761d65u, seed) > occupancy {
-        return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
+        return RingParticleSample(
+            0.0,
+            resolved_coverage,
+            1.0,
+            ring_display.basis_n.xyz * normal_side,
+            alpha_scale,
+            transition_seed,
+        );
     }
 
     let radii = cell_spacing * vec2<f32>(
         0.43 + ring_hash(selected_cell, salt ^ 0xe7037ed1u, seed) * 0.15,
         0.30 + ring_hash(selected_cell, salt ^ 0x8ebc6af1u, seed) * 0.12,
     );
-    let transition_seed = ring_hash(selected_cell, salt ^ 0x589965ccu, seed);
     let orientation = transition_seed * 6.28318530718;
     let raw_delta = point - selected_center;
-    let screen_shape_delta = raw_delta + foreshorten_axis
-        * dot(raw_delta, foreshorten_axis) * (foreshorten_scale - 1.0);
+    let radial_axis = normalize(selected_center);
+    let tangent_axis = vec2<f32>(-radial_axis.y, radial_axis.x);
+    let radial_delta = dot(raw_delta, radial_axis);
+    let tangential_delta = dot(raw_delta, tangent_axis)
+        + radial_delta * candidate_radius / max(1.0 - inner_fraction, 0.0001)
+            * differential_phase_gradient;
+    let shear_corrected_delta = radial_axis * radial_delta + tangent_axis * tangential_delta;
+    let screen_shape_delta = shear_corrected_delta + foreshorten_axis
+        * dot(shear_corrected_delta, foreshorten_axis) * (foreshorten_scale - 1.0);
     let delta = rotate_ring_point(screen_shape_delta, -orientation);
     let selected_offset = delta / radii;
     let angle = atan2(selected_offset.y, selected_offset.x);
@@ -173,12 +214,37 @@ fn ring_particle_field(
             + ring_display.basis_n.xyz * virtual_normal_rotated.z * normal_side,
     );
     let tint = 0.70 + ring_hash(selected_cell, salt ^ 0xc13fa9a9u, seed) * 0.46;
-    let alpha_scale = mix(ring_display.closeup_particle.z, 1.0, gap_density);
-    return RingParticleSample(coverage, tint, virtual_normal, alpha_scale, transition_seed);
+    return RingParticleSample(
+        coverage,
+        resolved_coverage,
+        tint,
+        virtual_normal,
+        alpha_scale,
+        transition_seed,
+    );
 }
 
-fn phase_sample(sample_index: u32) -> f32 {
-    let packed = ring_display.phase_samples[sample_index / 4u];
+fn filter_ring_particle_sample(
+    sample: RingParticleSample,
+    point: vec2<f32>,
+    cell_spacing: f32,
+    plane_normal: vec3<f32>,
+) -> RingParticleSample {
+    let cell_footprint = length(vec2<f32>(fwidth(point.x), fwidth(point.y)))
+        / max(cell_spacing, 0.0001);
+    let detail_visibility = 1.0 - smoothstep(0.35, 0.9, cell_footprint);
+    return RingParticleSample(
+        mix(sample.resolved_coverage, sample.coverage, detail_visibility),
+        sample.resolved_coverage,
+        mix(1.0, sample.tint, detail_visibility),
+        normalize(mix(plane_normal, sample.normal, detail_visibility)),
+        mix(1.0, sample.alpha_scale, detail_visibility),
+        mix(0.5, sample.transition_seed, detail_visibility),
+    );
+}
+
+fn phase_offset_sample(sample_index: u32) -> f32 {
+    let packed = ring_display.phase_offsets[sample_index / 4u];
     let lane = sample_index % 4u;
     return select(
         select(packed.x, packed.y, lane == 1u),
@@ -187,14 +253,13 @@ fn phase_sample(sample_index: u32) -> f32 {
     );
 }
 
-fn phase_at(radial_fraction: f32) -> f32 {
-    let table_position = clamp(radial_fraction, 0.0, 1.0) * 31.0;
+fn phase_offset_at(radial_fraction: f32) -> f32 {
+    let table_position = clamp(radial_fraction, 0.0, 1.0) * 1023.0;
     let first_index = u32(floor(table_position));
-    let second_index = min(first_index + 1u, 31u);
-    let first_phase = phase_sample(first_index);
-    let second_phase = phase_sample(second_index);
-    let phase_delta = atan2(sin(second_phase - first_phase), cos(second_phase - first_phase));
-    return first_phase + phase_delta * fract(table_position);
+    let second_index = min(first_index + 1u, 1023u);
+    let first_offset = phase_offset_sample(first_index);
+    let second_offset = phase_offset_sample(second_index);
+    return mix(first_offset, second_offset, fract(table_position));
 }
 
 @vertex
@@ -275,22 +340,23 @@ fn fragment(
     let resolved_radial_density = clamp(band_density * gap_density, 0.0, 1.0);
     let radial_particle_fill = smoothstep(0.18, 0.42, resolved_radial_density);
 
-    let sampled_phase = phase_at(radial_fraction);
-    let epoch_phase = ring_display.motion.z;
-    let sampled_phase_delta = atan2(
-        sin(sampled_phase - epoch_phase),
-        cos(sampled_phase - epoch_phase),
+    let phase_offset = phase_offset_at(radial_fraction);
+    let differential_motion_weight = clamp(
+        min(ring_display.motion.x, ring_display.motion.y),
+        0.0,
+        1.0,
     );
-    let grain_phase_weight = clamp(min(ring_display.motion.x, ring_display.motion.y), 0.0, 1.0);
-    // The CPU fades motion before adjacent phase samples become ambiguous.
-    // Fall back to the seeded epoch phase so the grain grid cannot fold into
-    // moving hatch artifacts when the radial phase table is under-resolved.
-    let phase = epoch_phase + sampled_phase_delta * grain_phase_weight;
+    let gradient_lower = max(radial_fraction - 0.001, 0.0);
+    let gradient_upper = min(radial_fraction + 0.001, 1.0);
+    let differential_phase_gradient = (
+        phase_offset_at(gradient_upper) - phase_offset_at(gradient_lower)
+    ) / max(gradient_upper - gradient_lower, 0.0001) * differential_motion_weight;
+    // Keep rigid orbital rotation at the geometric-mean radius while filtering
+    // differential shear as its radial phase becomes unresolved.
+    let phase = ring_display.motion.z + phase_offset * differential_motion_weight;
     let radial_width_fraction = max(1.0 - ring_display.profile.x, 0.0001);
     let static_angular_distance_in_widths =
         static_angle * mesh_radius / radial_width_fraction;
-    let moving_angular_distance_in_widths =
-        (static_angle - phase) * mesh_radius / radial_width_fraction;
     let clump_coordinate = vec2<f32>(
         radial_fraction * 5.5,
         static_angular_distance_in_widths * 0.28,
@@ -317,8 +383,8 @@ fn fragment(
         1.18,
     );
 
-    // Radial ringlets and gaps are fixed in the profile. Moving clumps change
-    // shading and particle placement, never the radial optical-depth mask.
+    // Radial ringlets and gaps stay fixed in the profile while close particles
+    // move through them. The smooth annulus shading remains static in this step.
     let optical_depth = max(0.0, ring_display.profile.y * band_density * gap_density);
     let plane_side = select(-1.0, 1.0, is_front);
     let plane_normal = normalize(ring_display.basis_n.xyz) * plane_side;
@@ -341,22 +407,22 @@ fn fragment(
     );
     let continuous_color = ring_display.color.rgb * radial_tint;
 
-    let grain_scale = max(ring_display.detail.x, 0.0001);
     let ring_radius_fraction = mix(ring_display.profile.x, 1.0, radial_fraction);
     let ring_local_position = normalize(ring_position) * ring_radius_fraction;
     let host_radius_display = max(ring_display.closeup_camera.w, 0.0001);
     let outer_radius_display = host_radius_display * ring_display.lighting.profile.y;
+    let grain_scale = max(ring_display.detail.x, 0.0001);
+    let parent_spacing = outer_radius_display * radial_width_fraction * grain_scale;
+    let material_angle = static_angle - phase;
+    let advected_particle_position = vec2<f32>(cos(material_angle), sin(material_angle))
+        * ring_radius_fraction * outer_radius_display;
     let surface_offset_display = vec3<f32>(
         ring_local_position * outer_radius_display - ring_display.closeup_camera.xy,
         -ring_display.closeup_camera.z,
     );
-    let particle_size_display = max(
-        outer_radius_display * radial_width_fraction * grain_scale
-            * ring_display.closeup_particle.x,
-        0.0001,
-    );
+    let particle_size_display = parent_spacing * ring_display.closeup_particle.x;
     let distance_in_host_radii = length(surface_offset_display) / host_radius_display;
-    let local_proximity = 1.0 - smoothstep(0.65, 1.8, distance_in_host_radii);
+    let local_proximity = 1.0 - smoothstep(0.433, 1.2, distance_in_host_radii);
     let surface_depth = dot(surface_offset_display, ring_display.closeup_view.xyz);
     let projected_particle_size_px = particle_size_display * ring_display.closeup_view.w
         / max(surface_depth, 0.0001);
@@ -373,42 +439,54 @@ fn fragment(
     let child_split = smoothstep(5.0, 8.0, parent_diameter_px);
     let rotation = ring_hash(vec2<i32>(71, 19), 0x6a09e667u, ring_display.seed.xy)
         * 6.28318530718;
-    let parent_spacing = outer_radius_display * 0.0078125;
     let child_spacing = parent_spacing * 0.202;
     let view_plane_direction = ring_display.closeup_view.xy;
     let view_plane_axis = view_plane_direction / max(length(view_plane_direction), 0.0001);
-    let foreshorten_scale = min(1.0 / max(abs(ring_display.closeup_view.z), 0.2), 2.5);
+    let foreshorten_scale = min(1.0 / max(abs(ring_display.closeup_view.z), 0.2), 1.35);
+    let particle_point = rotate_ring_point(advected_particle_position, rotation);
     var particle_coverage = 0.0;
     var particle_alpha_scale = 0.0;
     var particle_tint = 1.0;
     var particle_normal = plane_normal;
     var particle_transition_seed = 0.5;
     if impostor_handoff > 0.001 {
-        let parent_particles = ring_particle_field(
-            rotate_ring_point(ring_local_position * outer_radius_display, rotation),
-            outer_radius_display,
-            ring_display.profile.x,
-            parent_spacing,
-            radial_footprint,
-            rotation,
-            view_plane_axis,
-            foreshorten_scale,
-            plane_side,
-            0x51ed270bu,
-        );
-        var child_particles = parent_particles;
-        if child_split > 0.001 {
-            child_particles = ring_particle_field(
-                rotate_ring_point(ring_local_position * outer_radius_display, rotation),
+        let parent_particles = filter_ring_particle_sample(
+            ring_particle_field(
+                particle_point,
                 outer_radius_display,
                 ring_display.profile.x,
-                child_spacing,
+                parent_spacing,
                 radial_footprint,
                 rotation,
                 view_plane_axis,
                 foreshorten_scale,
+                differential_phase_gradient,
                 plane_side,
-                0x90fe27a1u,
+                0x51ed270bu,
+            ),
+            particle_point,
+            parent_spacing,
+            plane_normal,
+        );
+        var child_particles = parent_particles;
+        if child_split > 0.001 {
+            child_particles = filter_ring_particle_sample(
+                ring_particle_field(
+                    particle_point,
+                    outer_radius_display,
+                    ring_display.profile.x,
+                    child_spacing,
+                    radial_footprint,
+                    rotation,
+                    view_plane_axis,
+                    foreshorten_scale,
+                    differential_phase_gradient,
+                    plane_side,
+                    0x90fe27a1u,
+                ),
+                particle_point,
+                child_spacing,
+                plane_normal,
             );
         }
         particle_coverage = mix(parent_particles.coverage, child_particles.coverage, child_split);

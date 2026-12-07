@@ -1,6 +1,7 @@
 use super::{
     action_application::{apply_game_action, apply_physical_edit, is_physical_edit_action},
     appearance::CloudWindSpeedMultiplier,
+    ring_motion::RingMotionClock,
     state::{
         PendingReplacement, PendingSystemReplacement, PresentationState, PrimaryWindowSingle,
         RegenerationDiagnostics, SceneCameraSingle,
@@ -26,6 +27,7 @@ pub(super) struct GameActionExecution<'w, 's> {
     navigation: ResMut<'w, NavigationState>,
     display_scale: ResMut<'w, DisplayScale>,
     clock: ResMut<'w, SandboxClock>,
+    ring_motion_clock: ResMut<'w, RingMotionClock>,
     cloud_wind_speed_multiplier: ResMut<'w, CloudWindSpeedMultiplier>,
     ambient_light: ResMut<'w, GlobalAmbientLight>,
     actions: ResMut<'w, ActionQueue>,
@@ -59,6 +61,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut navigation,
         mut display_scale,
         mut clock,
+        mut ring_motion_clock,
         mut cloud_wind_speed_multiplier,
         mut ambient_light,
         mut actions,
@@ -119,6 +122,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 &mut navigation,
                 &mut display_scale,
                 &mut clock,
+                &mut ring_motion_clock,
                 &mut cloud_wind_speed_multiplier,
                 &mut ambient_light,
                 camera,

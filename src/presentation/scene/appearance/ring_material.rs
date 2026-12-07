@@ -5,7 +5,7 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 
 const RING_SHADER_PATH: &str = "shaders/ring_material.wesl";
-pub(in crate::presentation::scene) const RING_PHASE_SAMPLE_COUNT: usize = 32;
+pub(in crate::presentation::scene) const RING_PHASE_SAMPLE_COUNT: usize = 1024;
 const RING_PHASE_PACK_COUNT: usize = RING_PHASE_SAMPLE_COUNT / 4;
 pub(in crate::presentation::scene) const RING_GRAIN_SPACING_SCALE: f32 = 0.42;
 pub(in crate::presentation::scene) const RING_PARTICLE_DIAMETER_SCALE: f32 = 0.90;
@@ -40,17 +40,17 @@ pub(in crate::presentation::scene) struct RingLightingUniform {
     pub(in crate::presentation::scene) star_weights: Vec4,
 }
 
-#[derive(ShaderType, Reflect, Debug, Clone, Default)]
+#[derive(ShaderType, Reflect, Debug, Clone)]
 pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) position_transform: Vec4,
     /// Inner radius fraction, normal optical depth, roughness, clump strength.
     pub(in crate::presentation::scene) profile: Vec4,
-    /// Grain scale, facet slope, intermediate LOD, close LOD.
+    /// Grain scale, facet slope, intermediate LOD weight, close LOD weight.
     pub(in crate::presentation::scene) detail: Vec4,
     pub(in crate::presentation::scene) lod: Vec4,
     /// Linear RGB profile color.
     pub(in crate::presentation::scene) color: Vec4,
-    /// Phase-table quality, screen-space visibility, epoch phase, lighting gain.
+    /// Phase-table quality, screen-space differential-motion weight, reference phase, lighting gain.
     pub(in crate::presentation::scene) motion: Vec4,
     /// Low/high seed words and padding.
     pub(in crate::presentation::scene) seed: UVec4,
@@ -64,8 +64,31 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     /// Close-particle radius scale, minimum gap-center occupancy, and minimum particle visibility in gaps.
     pub(in crate::presentation::scene) closeup_particle: Vec4,
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
-    pub(in crate::presentation::scene) phase_samples: [Vec4; RING_PHASE_PACK_COUNT],
+    pub(in crate::presentation::scene) phase_offsets: [Vec4; RING_PHASE_PACK_COUNT],
     pub(in crate::presentation::scene) lighting: RingLightingUniform,
+}
+
+impl Default for RingDisplayUniform {
+    fn default() -> Self {
+        Self {
+            position_transform: Vec4::ZERO,
+            profile: Vec4::ZERO,
+            detail: Vec4::ZERO,
+            lod: Vec4::ZERO,
+            color: Vec4::ZERO,
+            motion: Vec4::ZERO,
+            seed: UVec4::ZERO,
+            basis_u: Vec4::ZERO,
+            basis_v: Vec4::ZERO,
+            basis_n: Vec4::ZERO,
+            closeup_camera: Vec4::ZERO,
+            closeup_view: Vec4::ZERO,
+            closeup_particle: Vec4::ZERO,
+            gaps: [Vec4::ZERO; 4],
+            phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
+            lighting: RingLightingUniform::default(),
+        }
+    }
 }
 
 impl RingDisplayUniform {
@@ -117,7 +140,7 @@ impl RingDisplayUniform {
                 0.0,
             ),
             gaps,
-            phase_samples: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
+            phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),
         }
     }

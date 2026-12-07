@@ -11,13 +11,16 @@ use super::super::{
     actions::{ACTION_SCHEMA_VERSION, ActionQueue},
     navigation::NavigationState,
     scene::{
-        CloudWindSpeedMultiplier, PresentationState, RegenerationDiagnostics, SystemCamera,
-        evaluate_jet_phases, evaluate_storm_motion,
+        CloudWindSpeedMultiplier, PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
+        RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
+        SystemCamera, evaluate_jet_phases, evaluate_storm_motion, ring_effective_time_rate,
+        ring_presentation_time_multiplier,
     },
 };
 use super::{navigation_mode_name, rejected};
 use crate::universe::{
-    BodyKind, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock,
+    BodyKind, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, RingGenerationOutcome,
+    SandboxClock,
 };
 
 #[derive(Deserialize)]
@@ -58,6 +61,12 @@ pub(super) fn inspect_scene(
     let navigation = world.resource::<NavigationState>();
     let display_scale = world.resource::<DisplayScale>();
     let clock = world.resource::<SandboxClock>();
+    let ring_motion_clock = world.resource::<RingMotionClock>();
+    let effective_ring_time_rate = if clock.is_paused() {
+        0.0
+    } else {
+        ring_effective_time_rate(clock.time_scale())
+    };
     let cloud_wind_speed_multiplier = world.resource::<CloudWindSpeedMultiplier>();
     let queue = world.resource::<ActionQueue>();
     let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
@@ -206,9 +215,19 @@ pub(super) fn inspect_scene(
                 .find(|ring| ring.body_id == body.body_id)
                 .map(|ring| {
                     let telemetry = ring.telemetry;
+                    let reference_mean_motion_rad_s = match record.ring_generation.as_ref() {
+                        Some(RingGenerationOutcome::Generated { profile, .. }) => {
+                            Some(profile.reference_mean_motion_rad_s)
+                        }
+                        _ => None,
+                    };
                     json!({
                         "display_inner_radius": telemetry.display_inner_radius,
                         "display_outer_radius": telemetry.display_outer_radius,
+                        "physical_reference_mean_motion_rad_s": reference_mean_motion_rad_s,
+                        "physical_reference_orbital_period_seconds": reference_mean_motion_rad_s.map(|rate| std::f64::consts::TAU / rate),
+                        "presentation_time_rate_sim_seconds_per_real_second": effective_ring_time_rate,
+                        "visual_reference_phase_rate_rad_s": reference_mean_motion_rad_s.map(|rate| rate * effective_ring_time_rate),
                         "lod_weights": {
                             "distant": telemetry.lod_weights[0],
                             "intermediate": telemetry.lod_weights[1],
@@ -229,6 +248,10 @@ pub(super) fn inspect_scene(
                         "shadow_source_count": telemetry.shadow_source_count,
                         "ringshine_gain": telemetry.ringshine_gain,
                         "motion_detail_visibility": telemetry.motion_detail_visibility,
+                        "differential_phase_span_rad": telemetry.differential_phase_span_rad,
+                        "phase_table_quality": telemetry.phase_table_quality,
+                        "screen_motion_visibility": telemetry.screen_motion_visibility,
+                        "differential_motion_weight": telemetry.differential_motion_weight,
                         "phase_at_inner_rad": telemetry.phase_inner_rad,
                         "phase_at_middle_rad": telemetry.phase_middle_rad,
                         "phase_at_outer_rad": telemetry.phase_outer_rad
@@ -309,7 +332,15 @@ pub(super) fn inspect_scene(
         "clock": {
             "elapsed_seconds": clock.elapsed_seconds(),
             "time_scale": clock.time_scale(),
-            "paused": clock.is_paused()
+            "paused": clock.is_paused(),
+            "ring_presentation": {
+                "elapsed_seconds": ring_motion_clock.elapsed_seconds(),
+                "effective_rate_sim_seconds_per_real_second": if clock.is_paused() { 0.0 } else { ring_effective_time_rate(clock.time_scale()) },
+                "nominal_effective_rate_sim_seconds_per_real_second": ring_effective_time_rate(clock.time_scale()),
+                "presentation_multiplier": ring_presentation_time_multiplier(clock.time_scale()),
+                "rate_cap_sim_seconds_per_real_second": RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
+                "blend_end_time_scale_sim_seconds_per_real_second": RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND * RING_TIME_RATE_BLEND_END_MULTIPLIER
+            }
         },
         "presentation": {
             "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier()

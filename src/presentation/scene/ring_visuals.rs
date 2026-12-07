@@ -7,15 +7,14 @@ use super::{
     geometry::smoothstep01,
     navigation::vertical_fov,
     ring_lighting::ring_lighting_uniform,
+    ring_motion::RingMotionClock,
     state::{
         PresentationState, PrimaryWindowSingle, RingPresentationTelemetry, RingProxy,
         SceneCameraSingle,
     },
 };
 use crate::presentation::{DisplayScale, navigation::NavigationState};
-use crate::universe::{
-    BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
-};
+use crate::universe::{BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
@@ -23,9 +22,11 @@ const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
 const PARTICLE_SPLIT_START_PX: f32 = 5.0;
 const PARTICLE_SPLIT_FULL_PX: f32 = 8.0;
+const CLOSE_DETAIL_PROXIMITY_START_HOST_RADII: f32 = 0.433;
+const CLOSE_DETAIL_PROXIMITY_END_HOST_RADII: f32 = 1.2;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_ring_proxies(
-    clock: Res<SandboxClock>,
+    ring_motion_clock: Res<RingMotionClock>,
     navigation: Res<NavigationState>,
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
@@ -36,18 +37,16 @@ pub(super) fn update_ring_proxies(
     mut ring_proxies: Query<(&RingProxy, &mut Transform)>,
 ) {
     let (camera, _, projection) = *camera;
-    let viewport_height = camera
+    let viewport = camera
         .physical_viewport_size()
-        .map_or_else(
-            || UVec2::new(window.physical_width(), window.physical_height()),
-            |size| size,
-        )
-        .y as f32;
+        .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
+    let viewport_height = viewport.y as f32;
+    let viewport_diagonal_px = Vec2::new(viewport.x as f32, viewport_height).length();
     let camera_transform = navigation.pose.transform();
     let camera_position = camera_transform.translation;
     let view_direction = camera_transform.forward().as_vec3();
     let focal_pixels = viewport_focal_pixels(viewport_height, vertical_fov(projection));
-    let elapsed_seconds = clock.elapsed_seconds();
+    let elapsed_seconds = ring_motion_clock.elapsed_seconds();
 
     for ring_index in 0..presentation.rings.len() {
         let body_index = presentation.rings[ring_index].body_index;
@@ -131,10 +130,10 @@ pub(super) fn update_ring_proxies(
             view_direction,
             focal_pixels,
         );
-        let projected_grain_size_px = projected_width_px
-            * profile.grain_scale_radial_fraction
+        let grain_scale = profile.grain_scale_radial_fraction
             * RING_GRAIN_SPACING_SCALE
             * RING_PARTICLE_DIAMETER_SCALE;
+        let projected_grain_size_px = projected_width_px * grain_scale;
         let intermediate_lod = smoothstep01(
             (projected_width_px - INTERMEDIATE_START_PX)
                 / (INTERMEDIATE_FULL_PX - INTERMEDIATE_START_PX),
@@ -144,9 +143,7 @@ pub(super) fn update_ring_proxies(
             inner_radius,
             outer_radius,
             display_radius,
-            profile.grain_scale_radial_fraction
-                * RING_GRAIN_SPACING_SCALE
-                * RING_PARTICLE_DIAMETER_SCALE,
+            grain_scale,
             focal_pixels,
         );
         let close_lod = close_metrics.weight;
@@ -160,11 +157,15 @@ pub(super) fn update_ring_proxies(
         let parent_particle_weight = close_metrics.resolution_weight * (1.0 - child_split);
         let child_particle_weight = close_metrics.resolution_weight * child_split;
 
-        let (phase_samples, phase_gradient, phase_quality, phase_summary) =
-            evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
-        let approximate_phase_change_per_pixel = phase_gradient / projected_width_px.max(1.0);
-        let screen_motion_visibility = phase_quality
-            * (1.0 - smoothstep01((approximate_phase_change_per_pixel - 0.75) / (2.4 - 0.75)));
+        let phase_field = evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
+        let visible_radial_pixel_span = projected_width_px.min(viewport_diagonal_px.max(1.0));
+        let approximate_phase_change_per_pixel =
+            phase_field.differential_phase_span_rad / visible_radial_pixel_span.max(1.0);
+        let screen_motion_visibility =
+            1.0 - smoothstep01((approximate_phase_change_per_pixel - 0.75) / (2.4 - 0.75));
+        let differential_motion_weight = phase_field
+            .phase_table_quality
+            .min(screen_motion_visibility);
 
         let lighting_uniform = ring_lighting_uniform(
             profile,
@@ -188,13 +189,13 @@ pub(super) fn update_ring_proxies(
             intermediate_lod * close_lod,
             projected_width_px,
         );
-        // Keep the static annulus independent from motion quality. The shader
-        // uses these diagnostics only to fade unsafe grain-phase interpolation
-        // back to the profile's seeded epoch phase.
+        // Keep the annulus and close-particle field independent from the
+        // resolved differential-motion weight. The close field retains rigid
+        // reference-radius rotation when unresolved shear is filtered out.
         uniform.motion = Vec4::new(
-            phase_quality,
+            phase_field.phase_table_quality,
             screen_motion_visibility,
-            profile.phase_at_epoch_rad as f32,
+            phase_field.reference_phase_rad,
             body_link.lighting_gain,
         );
         uniform.basis_u = basis_u.extend(0.0);
@@ -202,7 +203,7 @@ pub(super) fn update_ring_proxies(
         uniform.basis_n = basis_n.extend(0.0);
         uniform.closeup_camera = camera_ring_local.extend(display_radius);
         uniform.closeup_view = view_ring_local.extend(focal_pixels);
-        uniform.phase_samples = phase_samples;
+        uniform.phase_offsets = phase_field.phase_offsets;
 
         let view_plane_cosine = basis_n.dot(view_direction).abs();
         let star_plane_incidence = (0..MAX_STARS as usize)
@@ -249,10 +250,14 @@ pub(super) fn update_ring_proxies(
             stellar_plane_incidence: star_plane_incidence,
             shadow_source_count: lighting_uniform.star_weights.w as u8,
             ringshine_gain: lighting_uniform.profile.w,
-            motion_detail_visibility: screen_motion_visibility,
-            phase_inner_rad: phase_summary[0],
-            phase_middle_rad: phase_summary[1],
-            phase_outer_rad: phase_summary[2],
+            motion_detail_visibility: differential_motion_weight,
+            differential_phase_span_rad: phase_field.differential_phase_span_rad,
+            phase_table_quality: phase_field.phase_table_quality,
+            screen_motion_visibility,
+            differential_motion_weight,
+            phase_inner_rad: phase_field.phase_summary_rad[0],
+            phase_middle_rad: phase_field.phase_summary_rad[1],
+            phase_outer_rad: phase_field.phase_summary_rad[2],
         };
     }
 }
@@ -307,8 +312,12 @@ fn close_detail_metrics(
     // same thresholds, so zero annulus alpha means the procedural particle
     // field has reached full local weight.
     let screen_resolution = smoothstep01((particle_size_px - 1.5) / (3.5 - 1.5));
-    let proximity =
-        1.0 - smoothstep01((nearest_distance_display / host_display_radius - 0.65) / (1.8 - 0.65));
+    let proximity = 1.0
+        - smoothstep01(
+            (nearest_distance_display / host_display_radius
+                - CLOSE_DETAIL_PROXIMITY_START_HOST_RADII)
+                / (CLOSE_DETAIL_PROXIMITY_END_HOST_RADII - CLOSE_DETAIL_PROXIMITY_START_HOST_RADII),
+        );
 
     CloseDetailMetrics {
         weight: screen_resolution * proximity,

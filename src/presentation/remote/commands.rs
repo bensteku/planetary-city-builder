@@ -36,7 +36,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene, generation provenance, physical values, overrides, spin, orbit, and ring generation outcomes/profiles"
+                "result": "read-only scene, generation provenance, physical values, overrides, spin, orbit, ring profiles, and ring presentation clock"
             },
             "game.capture": {
                 "params": {
@@ -67,11 +67,21 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "luminosity_w": "watts",
             "orbital_distances_m": "meters",
             "angles_rad": "radians",
+            "clock.elapsed_seconds": "sandbox simulation seconds",
+            "clock.time_scale": "simulated seconds per real second",
+            "clock.ring_presentation.elapsed_seconds": "ring presentation-clock seconds derived from sandbox-time changes",
+            "clock.ring_presentation.effective_rate_sim_seconds_per_real_second": "currently advancing ring presentation seconds per real second; zero when paused",
+            "clock.ring_presentation.nominal_effective_rate_sim_seconds_per_real_second": "ring presentation rate after the smooth speed cap, before pause is applied",
+            "clock.ring_presentation.rate_cap_sim_seconds_per_real_second and blend_end_time_scale_sim_seconds_per_real_second": "simulated seconds per real second",
+            "clock.ring_presentation.presentation_multiplier": "dimensionless fraction of sandbox time used for ring material advection",
             "spin.angular_speed_rad_s": "signed radians per second",
             "spin.phase_at_epoch_rad": "radians at simulation time zero",
             "spin.pole_system": "unit vector in the system reference frame",
             "ring.inner_radius_m and ring.outer_radius_m": "meters from the host center",
             "ring_presentation.display_inner_radius and display_outer_radius": "current display-space radii from the host center",
+            "ring_presentation.physical_reference_mean_motion_rad_s and physical_reference_orbital_period_seconds": "physical Keplerian angular rate and period at the geometric-mean ring radius",
+            "ring_presentation.presentation_time_rate_sim_seconds_per_real_second": "effective ring presentation-clock rate after pause and speed mapping",
+            "ring_presentation.visual_reference_phase_rate_rad_s": "physical reference mean motion multiplied by the effective ring presentation-clock rate",
             "ring_presentation.projected_width_px and projected_grain_size_px": "estimated screen-space radial and grain sizes in physical pixels",
             "ring_presentation.parent_particle_size_px and child_particle_size_px": "estimated projected diameter for each procedural particle detail tier in physical pixels",
             "ring_presentation.parent_particle_weight and child_particle_weight": "dimensionless parent/child detail blend weights",
@@ -137,16 +147,24 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
                 "gap_particle_visibility_floor": 0.30,
                 "gap_density_response_power": 2.0,
                 "gap_edge_filter_max_fraction_of_width": 0.125,
-                "description": "The flat annulus mesh shades a seeded, ring-local jittered cell field directly in its fragment shader. Parent cells are spaced at 0.0078125 outer radii; the child field uses 0.202 of that spacing and blends in over a 5-8 px parent-particle diameter. Authored gap optical depth controls stochastic site occupancy, with a 2.5% floor and a 30% particle-visibility floor in gaps. Matching 0.65-1.8 host-radius and 1.5-3.5 px fades drive the local handoff. A cubic residual fades the annulus sooner, while stable cell-seeded activation staggers particle visibility across the boundary. Slightly stronger virtual normals and cap-facing shading add a small depth cue without extra sampling. The layer allocates no per-particle mesh, vertices, entities, or draw calls. Seeded positions and rotations are static in ring-local coordinates."
+                "description": "The flat annulus shades a seeded jittered Cartesian particle field directly in its fragment shader. Cells have a deterministic count of zero, one, or two sites (mean 1.5), with widened independent jitter; a bounded 5x5 cell neighborhood finds the nearest site. The generated grain scale and 0.42 spacing factor set parent spacing; the child field uses 0.202 of that spacing and blends in over a 5-8 px parent-particle diameter. Authored gap optical depth controls stochastic site occupancy, with a 2.5% floor and a 30% particle-visibility floor in gaps. The local handoff uses a 0.433-1.2 host-radius proximity fade and unchanged 1.5-3.5 px projected-size thresholds. A cubic residual fades the annulus sooner, while stable cell-seeded activation staggers particle visibility across the boundary. The material coordinates advect with local Keplerian differential rotation. Screen-space filtering blends unresolved shear toward rigid reference-radius rotation and averages subpixel cell coverage; grain silhouettes compensate for local shear, with grazing stretch capped at 1.35. The layer allocates no per-particle mesh, vertices, entities, or draw calls."
             },
             "close_patch_distance_display": "camera-to-nearest-annulus distance in display units",
-            "close_layer_scope": "selection-independent. The existing flat annulus mesh shades a seeded particle field in its fragment shader; no per-particle mesh or draw batch is created. The cubic residual of the matching local camera-distance (0.65-1.8 host radii) and projected-size (1.5-3.5 px) fades removes annulus opacity sooner. Each particle's visibility eases in over a wider interval keyed by its stable cell seed, so the field does not end at one shared contour. The annulus reaches zero opacity where the particle field fully replaces it and fades back as particle coverage fades; the same ring remains smooth outside that local contribution.",
+            "close_layer_scope": "selection-independent. The flat annulus shades seeded particles in its fragment shader, with no particle mesh or draw batch. The local 0.433-1.2 host-radius and 1.5-3.5 px fades drive the near-camera handoff. Jittered Cartesian cells contain zero, one, or two deterministic sites, with a 5x5 neighborhood query and wider cell-local jitter. Their spacing follows the generated grain scale; the child field uses 0.202 of parent spacing. The material field advects on local Keplerian orbits. Unresolved differential shear is filtered toward rigid reference-radius rotation, subpixel coverage is averaged, and grain silhouettes compensate for local shear. The annulus fades only where the local particle field replaces it, then returns as that field fades; the rest of the same ring remains smooth.",
             "view_plane_cosine": "absolute camera/ring-plane cosine for interpreting edge-on captures",
             "stellar_plane_incidence": "irradiance-weighted light/ring-plane cosine; controls the ringshine incident-light approximation",
             "shadow_source_count": "active generated stellar sources evaluated by the analytic ring-shadow approximation",
             "ringshine_gain": "presentation-scaled ringshine gain; final per-pixel light also depends on visible ring sectors, optical depth, shadows, surface latitude, and terminator angle",
-            "motion_detail_visibility": "current screen-space visibility after differential-shear filtering",
-            "phase_at_inner_rad, phase_at_middle_rad, phase_at_outer_rad": "wrapped shader phases evaluated from sandbox time and host mass"
+            "ring_presentation.differential_phase_span_rad": "unwrapped Keplerian phase difference across the ring width before screen-space filtering",
+            "ring_presentation.phase_table_quality": "weight that suppresses differential motion when radial phase samples approach aliasing",
+            "ring_presentation.screen_motion_visibility": "screen-space weight for resolving differential shear in the close particle field",
+            "ring_presentation.differential_motion_weight and motion_detail_visibility": "combined weight applied to differential particle advection; zero retains rigid reference-radius rotation",
+            "phase_at_inner_rad, phase_at_middle_rad, phase_at_outer_rad": "wrapped physical phases evaluated at representative radii using ring presentation time"
+        },
+        "ring_presentation_clock_schema": {
+            "elapsed_seconds": "deterministic ring time advanced from sandbox-time deltas; pause freezes it and time changes adjust its rate without a phase jump",
+            "presentation_multiplier": "one at real-time simulation; smoothly declines through the configured blend range toward the effective-rate cap as simulation accelerates",
+            "rate_cap_sim_seconds_per_real_second": "initially 648; effective ring-time rate is capped at this value after the 10x blend endpoint"
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",

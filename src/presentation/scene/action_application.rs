@@ -5,6 +5,7 @@ use super::{
         FocusFrame, body_candidates, focus_target_for_body, navigation_anchor_position,
         retarget_focused_body_for_scale_mode, vertical_fov,
     },
+    ring_motion::RingMotionClock,
     state::PresentationState,
 };
 use crate::presentation::{
@@ -54,6 +55,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
     navigation: &mut NavigationState,
     display_scale: &mut DisplayScale,
     clock: &mut SandboxClock,
+    ring_motion_clock: &mut RingMotionClock,
     cloud_wind_speed_multiplier: &mut CloudWindSpeedMultiplier,
     ambient_light: &mut GlobalAmbientLight,
     camera: &Camera,
@@ -206,9 +208,12 @@ pub(in crate::presentation::scene) fn apply_game_action(
         }
         GameAction::PauseTime => clock.set_paused(true),
         GameAction::ResumeTime => clock.set_paused(false),
-        GameAction::SetSimulationTime { elapsed_seconds } => clock
-            .set_elapsed_seconds(elapsed_seconds)
-            .map_err(|error| error.to_string())?,
+        GameAction::SetSimulationTime { elapsed_seconds } => {
+            clock
+                .set_elapsed_seconds(elapsed_seconds)
+                .map_err(|error| error.to_string())?;
+            ring_motion_clock.seek_to_sandbox_time(elapsed_seconds, clock.time_scale());
+        }
         GameAction::SetAmbientLight {
             color_srgb,
             brightness,

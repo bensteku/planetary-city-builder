@@ -126,6 +126,14 @@ pub(in crate::presentation) struct RingPresentationTelemetry {
     pub(in crate::presentation) shadow_source_count: u8,
     pub(in crate::presentation) ringshine_gain: f32,
     pub(in crate::presentation) motion_detail_visibility: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) differential_phase_span_rad: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) phase_table_quality: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) screen_motion_visibility: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) differential_motion_weight: f32,
     pub(in crate::presentation) phase_inner_rad: f32,
     pub(in crate::presentation) phase_middle_rad: f32,
     pub(in crate::presentation) phase_outer_rad: f32,

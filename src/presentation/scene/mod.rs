@@ -31,7 +31,14 @@ use bevy::prelude::*;
 use state::PendingSystemReplacement;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
+#[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
+pub(super) use ring_motion::RingMotionClock;
+#[cfg(feature = "dev-control")]
+pub(super) use ring_motion::{
+    RING_TIME_RATE_BLEND_END_MULTIPLIER, RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
+    ring_effective_time_rate, ring_presentation_time_multiplier,
+};
 #[cfg(feature = "dev-control")]
 pub(super) use state::SystemCamera;
 pub(super) use state::{PresentationState, RegenerationDiagnostics};
@@ -50,6 +57,7 @@ impl Plugin for SystemScenePlugin {
             ..default()
         })
         .init_resource::<SandboxClock>()
+        .init_resource::<RingMotionClock>()
         .init_resource::<CloudWindSpeedMultiplier>()
         .init_resource::<DisplayScale>()
         .init_resource::<NavigationState>()
@@ -64,6 +72,7 @@ impl Plugin for SystemScenePlugin {
             Update,
             (
                 input::advance_sandbox_clock,
+                ring_motion::synchronize_ring_motion_clock,
                 input::process_navigation_input,
                 action_execution::process_game_actions,
                 regeneration::apply_pending_regeneration,
