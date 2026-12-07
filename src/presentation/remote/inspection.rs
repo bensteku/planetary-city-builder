@@ -9,18 +9,19 @@ use serde_json::{Value, json};
 use super::super::{
     DisplayScale,
     actions::{ACTION_SCHEMA_VERSION, ActionQueue},
-    navigation::NavigationState,
+    navigation::{MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY, NavigationState},
     scene::{
-        CloudWindSpeedMultiplier, PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
-        RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
-        SystemCamera, evaluate_jet_phases, evaluate_storm_motion, ring_effective_time_rate,
-        ring_presentation_time_multiplier,
+        CloudWindSpeedMultiplier, MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_GENERATOR_VERSION,
+        MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache, PresentationState,
+        RING_TIME_RATE_BLEND_END_MULTIPLIER, RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
+        RegenerationDiagnostics, RingMotionClock, SystemCamera, evaluate_jet_phases,
+        evaluate_storm_motion, ring_effective_time_rate, ring_presentation_time_multiplier,
     },
 };
 use super::{navigation_mode_name, rejected};
 use crate::universe::{
-    BodyKind, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, RingGenerationOutcome,
-    SandboxClock,
+    BodyKind, BodyPath, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord,
+    RING_CROSSING_MINOR_MOON_INDEX, RingGenerationOutcome, SandboxClock,
 };
 
 #[derive(Deserialize)]
@@ -71,6 +72,7 @@ pub(super) fn inspect_scene(
     let queue = world.resource::<ActionQueue>();
     let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
     let presentation = world.resource::<PresentationState>();
+    let minor_shape_cache = world.resource::<MinorBodyShapeMeshCache>();
     let metadata = world.resource::<GeneratedSystemMetadata>();
     let regeneration = world.resource::<RegenerationDiagnostics>();
     let bodies: Vec<_> = presentation
@@ -79,7 +81,10 @@ pub(super) fn inspect_scene(
         .enumerate()
         .filter_map(|(index, body)| {
             let record = world.get::<BodyRecord>(body.domain_entity)?;
-            let parent_shadow_enabled = matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+            let parent_shadow_enabled = matches!(
+                body.kind,
+                BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+            )
                 && body
                     .parent_index
                     .and_then(|parent_index| presentation.bodies.get(parent_index))
@@ -258,6 +263,23 @@ pub(super) fn inspect_scene(
                         "phase_at_outer_rad": telemetry.phase_outer_rad
                     })
                 });
+            let is_ring_crossing_specimen = matches!(
+                record.id.path,
+                BodyPath::MinorMoon {
+                    minor_index: RING_CROSSING_MINOR_MOON_INDEX,
+                    ..
+                }
+            );
+            let minor_body_shape_presentation = record.minor_body_shape.map(|descriptor| {
+                json!({
+                    "generator_version": descriptor.generator_version,
+                    "lod_level_count": MINOR_BODY_LOD_LEVEL_COUNT,
+                    "mesh_cached": minor_shape_cache.contains(descriptor),
+                    "closeup_active": presentation.minor_body_local_view.is_some_and(|view| view.body_id == body.body_id)
+                })
+            });
+            let bulk_density_kg_m3 = record.mass_kg
+                / ((4.0 / 3.0) * std::f64::consts::PI * record.radius_m.powi(3));
             Some(json!({
                 "id": body.body_id,
                 "parent_id": record.parent,
@@ -282,6 +304,10 @@ pub(super) fn inspect_scene(
                 "spin_is_override": record.spin_is_override,
                 "orbit": record.orbit,
                 "orbit_is_override": record.orbit_is_override,
+                "minor_body_shape": record.minor_body_shape,
+                "minor_body_shape_presentation": minor_body_shape_presentation,
+                "bulk_density_kg_m3": bulk_density_kg_m3,
+                "is_ring_crossing_specimen": is_ring_crossing_specimen,
                 "ring_generation": record.ring_generation,
                 "ring_presentation": ring_presentation,
             }))
@@ -306,6 +332,24 @@ pub(super) fn inspect_scene(
         })
         .collect();
 
+    let minor_local_view = presentation.minor_body_local_view;
+    let minor_context_body_ids: Vec<_> = minor_local_view.map_or_else(Vec::new, |view| {
+        let host_index = presentation
+            .bodies
+            .iter()
+            .position(|body| body.body_id == view.host_id);
+        presentation
+            .bodies
+            .iter()
+            .filter(|body| {
+                body.kind == BodyKind::Star
+                    || body.body_id == view.body_id
+                    || body.body_id == view.host_id
+                    || body.parent_index == host_index
+            })
+            .map(|body| body.body_id)
+            .collect()
+    });
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
         "navigation": {
@@ -329,6 +373,27 @@ pub(super) fn inspect_scene(
             "mode": display_scale.mode(),
             "physical_blend": display_scale.blend(),
             "adaptive_context_spacing_scale": display_scale.adaptive_context_spacing_scale()
+        },
+        "minor_body_closeup": {
+            "active": minor_local_view.is_some(),
+            "selected_body_id": minor_local_view.map(|view| view.body_id),
+            "host_body_id": minor_local_view.map(|view| view.host_id),
+            "origin_physical_m": minor_local_view.map(|view| view.origin_physical_m.to_array()),
+            "meters_per_display_unit": crate::presentation::DisplayScale::METERS_PER_DISPLAY_UNIT,
+            "automatic_return_distance_display": MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY,
+            "context_body_ids": minor_context_body_ids,
+            "mesh_cache_entries": minor_shape_cache.entry_count(),
+            "mesh_cache_capacity": minor_shape_cache.capacity(),
+            "mesh_lod_level_count": MINOR_BODY_LOD_LEVEL_COUNT
+        },
+        "minor_body_shape_generation": {
+            "generator_version": MINOR_BODY_SHAPE_GENERATOR_VERSION,
+            "lod_level_count": MINOR_BODY_LOD_LEVEL_COUNT,
+            "axis_scale_base": MINOR_BODY_SHAPE_TUNING.axis_scale_base,
+            "axis_scale_variance": MINOR_BODY_SHAPE_TUNING.axis_scale_variance,
+            "noise_frequencies": MINOR_BODY_SHAPE_TUNING.noise_frequencies,
+            "noise_amplitudes": MINOR_BODY_SHAPE_TUNING.noise_amplitudes,
+            "radial_bounds": MINOR_BODY_SHAPE_TUNING.radial_bounds
         },
         "clock": {
             "elapsed_seconds": clock.elapsed_seconds(),

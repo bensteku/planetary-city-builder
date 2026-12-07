@@ -12,11 +12,26 @@ use bevy::prelude::*;
 pub(in crate::presentation::scene) fn body_candidates(
     presentation: &PresentationState,
 ) -> impl Iterator<Item = PickCandidate> + Clone + '_ {
+    let local_view = presentation.minor_body_local_view;
+    let host_index = local_view.and_then(|view| {
+        presentation
+            .bodies
+            .iter()
+            .position(|body| body.body_id == view.host_id)
+    });
     presentation
         .bodies
         .iter()
         .zip(presentation.display_positions.iter())
         .zip(presentation.display_radii.iter())
+        .filter(move |((body, _), _)| {
+            local_view.is_none_or(|view| {
+                body.kind == BodyKind::Star
+                    || body.body_id == view.body_id
+                    || body.body_id == view.host_id
+                    || body.parent_index == host_index
+            })
+        })
         .map(|((body, center), radius)| PickCandidate {
             body_id: body.body_id,
             center: *center,
@@ -47,15 +62,36 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     let camera_transform = navigation.pose.transform();
     **transform = camera_transform;
     if let Projection::Perspective(perspective) = &mut **projection {
-        perspective.near = (navigation.pose.distance * 0.001).clamp(1.0e-5, 0.1);
+        let is_minor_local_view = presentation.minor_body_local_view.is_some();
+        let near_floor = if is_minor_local_view { 1.0e-12 } else { 1.0e-5 };
+        perspective.near = (navigation.pose.distance * 0.001).clamp(near_floor, 0.1);
         let camera_position = camera_transform.translation;
+        let local_host_index = presentation.minor_body_local_view.and_then(|view| {
+            presentation
+                .bodies
+                .iter()
+                .position(|body| body.body_id == view.host_id)
+        });
         let farthest_body = presentation
-            .display_positions
+            .bodies
             .iter()
-            .zip(presentation.display_radii.iter())
-            .map(|(position, radius)| camera_position.distance(*position) + radius)
-            .fold(512.0_f32, f32::max);
-        perspective.far = (farthest_body + 32.0).clamp(512.0, 10_000.0);
+            .zip(&presentation.display_positions)
+            .zip(&presentation.display_radii)
+            .filter(|((body, _), _)| {
+                presentation.minor_body_local_view.is_none_or(|view| {
+                    body.kind == crate::universe::BodyKind::Star
+                        || body.body_id == view.body_id
+                        || body.body_id == view.host_id
+                        || body.parent_index == local_host_index
+                })
+            })
+            .map(|((_, position), radius)| camera_position.distance(*position) + radius)
+            .fold(0.0_f32, f32::max);
+        perspective.far = if is_minor_local_view {
+            (farthest_body + 0.01).clamp(1.0e-5, 1_000_000.0)
+        } else {
+            (farthest_body + 32.0).clamp(512.0, 10_000.0)
+        };
     }
 
     let (indicator_transform, indicator_visibility) = &mut *selection_indicator;
@@ -91,7 +127,13 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     indicator_transform.translation = selected_position;
     indicator_transform.rotation = camera_transform.rotation;
     let camera_position = camera_transform.translation;
-    let depth = camera_position.distance(selected_position).max(0.05);
+    let depth = camera_position.distance(selected_position).max(
+        if presentation.minor_body_local_view.is_some() {
+            1.0e-12
+        } else {
+            0.05
+        },
+    );
     let logical_viewport_height = camera.logical_viewport_size().map_or(720.0, |size| size.y);
     let minimum_radius =
         8.0 * 2.0 * depth * (std::f32::consts::FRAC_PI_4 * 0.5).tan() / logical_viewport_height;
@@ -196,6 +238,17 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
     let minimum_distance = focal_body_radius / (max_view_fraction * tangent_half_fov);
 
     let (anchor_body_id, distance, yaw_rad, pitch_rad) = match body.kind {
+        BodyKind::MinorMoon => {
+            let distance = (2.0 * focal_body_radius / (max_view_fraction * tangent_half_fov))
+                .max(minimum_distance)
+                .clamp(1.0e-12, 2_000.0);
+            (
+                body_id,
+                distance,
+                current_pose.yaw_rad,
+                current_pose.pitch_rad,
+            )
+        }
         BodyKind::RockyMoon | BodyKind::IcyMoon => {
             let parent_body_id = body.parent?;
             let parent_index = presentation

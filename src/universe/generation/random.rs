@@ -45,6 +45,16 @@ pub(super) enum GenerationStage {
     RingStructure = 41,
     RingPhase = 42,
     MoonOrbitPlane = 43,
+    MinorMoonCount = 44,
+    MinorMoonPhysical = 45,
+    MinorMoonOrbitMode = 46,
+    MinorMoonOrbitShape = 47,
+    MinorMoonOrbitAxis = 48,
+    MinorMoonOrbitOrientation = 49,
+    MinorMoonOrbitPhase = 50,
+    MinorMoonOrbitPlane = 51,
+    MinorMoonSpin = 52,
+    MinorMoonShape = 53,
 }
 
 pub(super) fn sample_profiled_count(
@@ -98,6 +108,10 @@ pub(super) fn rng_for(seed: u64, path: BodyPath, stage: GenerationStage) -> ChaC
             planet_index,
             moon_index,
         } => (2_u64 << 32) | (u64::from(planet_index) << 16) | u64::from(moon_index),
+        BodyPath::MinorMoon {
+            planet_index,
+            minor_index,
+        } => (5_u64 << 32) | (u64::from(planet_index) << 16) | u64::from(minor_index),
     };
     rng_for_key(seed, path_key, stage)
 }

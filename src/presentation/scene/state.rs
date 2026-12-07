@@ -84,6 +84,17 @@ pub(in crate::presentation::scene) type MutableSelectionIndicator<'w, 's> = Sing
     (&'static mut Transform, &'static mut Visibility),
     (With<SelectionIndicator>, Without<SystemCamera>),
 >;
+pub(in crate::presentation::scene) type MutableBodyRenderProxies<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut RenderProxy,
+        &'static mut Transform,
+        &'static mut Mesh3d,
+        &'static mut Visibility,
+    ),
+    (Without<Gizmo>, Without<StarLight>),
+>;
 
 #[derive(Clone)]
 pub(in crate::presentation) struct PresentationBody {
@@ -171,4 +182,12 @@ pub(in crate::presentation) struct PresentationState {
     pub(in crate::presentation::scene) frame_orbit_bounds: Vec<f32>,
     pub(in crate::presentation::scene) orbit_bounds: Vec<f32>,
     pub(in crate::presentation::scene) system_pan_radius: f32,
+    pub(in crate::presentation) minor_body_local_view: Option<MinorBodyLocalView>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::presentation) struct MinorBodyLocalView {
+    pub(in crate::presentation) body_id: BodyId,
+    pub(in crate::presentation) host_id: BodyId,
+    pub(in crate::presentation) origin_physical_m: DVec3,
 }

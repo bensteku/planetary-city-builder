@@ -55,6 +55,9 @@ pub(crate) enum GameAction {
     FocusBody {
         body_id: BodyId,
     },
+    RegenerateMinorBodyAppearance {
+        body_id: BodyId,
+    },
     ReturnToOverview,
     ClearSelection,
     CycleScaleMode,
@@ -129,6 +132,7 @@ impl GameAction {
                 "zoom steps must be finite and at most {MAX_ZOOM_STEPS} in magnitude"
             )),
             Self::FocusBody { .. }
+            | Self::RegenerateMinorBodyAppearance { .. }
             | Self::ReturnToOverview
             | Self::ClearSelection
             | Self::CycleScaleMode

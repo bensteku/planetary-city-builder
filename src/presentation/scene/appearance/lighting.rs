@@ -211,7 +211,7 @@ pub(in crate::presentation::scene) fn body_material_for_kind(
         material.perceptual_roughness = match kind {
             BodyKind::GasGiant => 0.72,
             BodyKind::IcyMoon => 0.84,
-            BodyKind::RockyPlanet | BodyKind::RockyMoon => 0.92,
+            BodyKind::RockyPlanet | BodyKind::RockyMoon | BodyKind::MinorMoon => 0.92,
             BodyKind::Star => unreachable!(),
         };
     }

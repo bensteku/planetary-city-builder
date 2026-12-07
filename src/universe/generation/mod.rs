@@ -5,6 +5,7 @@ use super::model::{
     SystemId,
 };
 
+mod minor_moons;
 mod moons;
 mod orbit_layout;
 mod orbit_limits;
@@ -24,6 +25,8 @@ pub enum GenerationError {
     InvalidDerivedValue(&'static str),
     MissingForcedRingHost,
     ForcedRingUnavailable { host: super::model::BodyId },
+    MissingForcedRingCrossingHost,
+    ForcedRingCrossingUnavailable { host: super::model::BodyId },
 }
 
 impl fmt::Display for GenerationError {
@@ -52,6 +55,14 @@ impl fmt::Display for GenerationError {
                     "forced gas giant {host} has no stable ring region"
                 )
             }
+            Self::MissingForcedRingCrossingHost => write!(
+                formatter,
+                "forced ring-crossing minor moon requires a gas giant with generated rings"
+            ),
+            Self::ForcedRingCrossingUnavailable { host } => write!(
+                formatter,
+                "forced ring-crossing minor moon has no valid orbit around {host}"
+            ),
         }
     }
 }
@@ -99,6 +110,7 @@ pub fn generate_system(
         Vec::with_capacity(stars.len() + planets.len() + usize::from(moon_plan.total_count));
     bodies.append(&mut stars);
     moons::append_planets_and_moons(seed, id, planets, moon_plan, &settings, &mut bodies)?;
+    minor_moons::append_minor_moons(seed, id, star_mass_kg, &settings, &mut bodies)?;
 
     validation::validate_generated_bodies(&bodies, &frames)?;
 
@@ -110,6 +122,7 @@ pub fn generate_system(
             profile_weights: settings.profile_weights,
             overrides: config.overrides,
             gas_giant_appearance: settings.gas_giant_appearance,
+            minor_moons: settings.minor_moons,
         },
         resolved_config: settings,
         frames,

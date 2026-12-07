@@ -36,7 +36,7 @@ pub(super) fn update_ring_proxies(
     body_records: Query<&BodyRecord>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
-    mut ring_proxies: Query<(&RingProxy, &mut Transform)>,
+    mut ring_proxies: Query<(&RingProxy, &mut Transform, &mut Visibility)>,
 ) {
     let (camera, _, projection) = *camera;
     let viewport = camera
@@ -110,8 +110,15 @@ pub(super) fn update_ring_proxies(
 
         let physical_per_display_unit =
             (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32 / display_radius;
-        let physical_center =
-            (physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT).as_vec3();
+        let is_local_host_ring = presentation
+            .minor_body_local_view
+            .is_none_or(|view| body_id == view.host_id);
+        let local_origin_m = presentation
+            .minor_body_local_view
+            .map_or(DVec3::ZERO, |view| view.origin_physical_m);
+        let physical_center = ((physical_position_m - local_origin_m)
+            / DisplayScale::METERS_PER_DISPLAY_UNIT)
+            .as_vec3();
         let physical_offset = physical_center - display_position * physical_per_display_unit;
         let position_transform = Vec4::new(
             physical_per_display_unit,
@@ -218,8 +225,13 @@ pub(super) fn update_ring_proxies(
         if let Some(mut material) = solar_materials.get_mut(&body_link.material) {
             material.extension.params.ring_lighting = lighting_uniform;
         }
-        if let Ok((proxy, mut transform)) = ring_proxies.get_mut(proxy_entity) {
+        if let Ok((proxy, mut transform, mut visibility)) = ring_proxies.get_mut(proxy_entity) {
             debug_assert_eq!(proxy.body_id, body_id);
+            *visibility = if is_local_host_ring {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
             transform.translation = display_position;
             transform.rotation = rotation;
             transform.scale = Vec3::splat(outer_radius);

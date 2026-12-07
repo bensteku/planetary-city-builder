@@ -254,6 +254,7 @@ mod tests {
                 spin_is_override: false,
                 orbit: None,
                 orbit_is_override: false,
+                minor_body_shape: None,
                 ring_generation: None,
             },
             BodyRecord {
@@ -279,6 +280,7 @@ mod tests {
                     mean_motion_override_rad_s: None,
                 }),
                 orbit_is_override: false,
+                minor_body_shape: None,
                 ring_generation: None,
             },
             BodyRecord {
@@ -304,6 +306,7 @@ mod tests {
                     mean_motion_override_rad_s: None,
                 }),
                 orbit_is_override: false,
+                minor_body_shape: None,
                 ring_generation: None,
             },
         ];

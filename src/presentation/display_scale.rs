@@ -208,7 +208,7 @@ impl DisplayScale {
                         * (distance_m / PLANET_ORBIT_REFERENCE_DISTANCE_M).ln_1p()
                 }
             }
-            BodyKind::RockyMoon | BodyKind::IcyMoon => {
+            BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon => {
                 f64::from(parent_display_radius)
                     + f64::from(body_display_radius)
                     + MOON_ORBIT_CLEARANCE
@@ -319,7 +319,7 @@ impl DisplayScale {
             BodyKind::Star => 0.95 + 0.08 * (physical_radius_m / SOLAR_RADIUS_M).ln_1p(),
             BodyKind::RockyPlanet => 0.36 + 0.14 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
             BodyKind::GasGiant => 0.55 + 0.15 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
-            BodyKind::RockyMoon | BodyKind::IcyMoon => {
+            BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon => {
                 0.12 + 0.03 * (physical_radius_m / EARTH_RADIUS_M).ln_1p()
             }
         };
@@ -334,7 +334,10 @@ impl DisplayScale {
     ) -> f32 {
         let mut presentation = self.map_body_radius(physical_radius_m, kind);
         if self.mode == ScaleMode::Adaptive
-            && matches!(kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+            && matches!(
+                kind,
+                BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+            )
         {
             presentation *= Self::ADAPTIVE_MOON_RADIUS_FACTOR;
         }

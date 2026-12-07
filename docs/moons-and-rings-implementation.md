@@ -26,7 +26,9 @@ This plane choice follows the regular satellite systems we can compare: Saturn's
 
 ## 2. Current implementation baseline
 
-The generator currently samples a system-wide moon count from a uniform range, calculates stable moon-orbit annuli for eligible planets, then distributes the requested count among them. It has caps of four moons per planet and sixteen per system. Generated moon radii currently come from broad profile ranges, approximately 0.08–0.5 Earth radii. Regular moon orbit planes are aligned to the host spin/equatorial plane with seeded Gaussian tangent-plane variation (σ = 2.5° per axis; 5° at two standard deviations).
+The major-moon generator still samples a system-wide moon count from a uniform range, calculates stable moon-orbit annuli for eligible planets, then distributes the requested count among them. It has caps of four moons per planet and sixteen per system. Generated major-moon radii currently come from broad profile ranges, approximately 0.08–0.5 Earth radii. Their orbit planes are aligned to the host spin/equatorial plane with seeded Gaussian tangent-plane variation (σ = 2.5° per axis; 5° at two standard deviations).
+
+Minor bodies now have an independent, seeded generation pass and stable `minor-moon` IDs. The provisional default samples 0–2 per rocky planet or gas giant, independent of host mass. A generated density and radius determine each body's physical mass for Kepler motion, but there is no population mass budget. Ordinary minor orbits are bounded by the fluid Roche estimate and 0.3 of the host Hill radius and may overlap the ring annulus; they do not inherit major moons' ring-exclusion rule. The default startup scenario forces one reserved ring-crossing specimen on the innermost gas giant with generated rings.
 
 Relevant implementation areas include:
 
@@ -104,13 +106,21 @@ Changing the generator's sampling rules changes seeded results. Update the gener
 
 The body should have stable identity, parent, physical size/mass/composition, analytical orbit, and a compact shape description. Minor-body rules should be host-agnostic so they can later apply to rocky planets as well as gas giants. They must not imply that all generated small bodies are landable worlds.
 
+**IMPLEMENTED PROVISIONAL GENERATION BASELINE.** Minor-body count is an independent uniform integer draw per eligible rocky planet or gas giant, currently 0–2 by default; count is not derived from host or satellite mass. Radius is sampled logarithmically from 3–30 km and density from 800–3,500 kg/m³; mass is derived from those values for the analytic orbit model. Ninety-five percent of ordinary bodies use eccentricity 0–0.04, while a separately seeded 5% use 0.25–0.70. Both populations sample orbital poles around the host spin equator, which defines the potential ring plane, using independent zero-mean Gaussian tangent-plane offsets with σ = 2.5° per component. This yields a Rayleigh-distributed tilt magnitude and keeps the common population concentrated near the ring plane while allowing a small hot-eccentricity tail.
+
+Ordinary minor-body semimajor axes are seeded and log-spaced with jitter inside a stable interval. The pericenter stays beyond the fluid Roche estimate (or a surface-plus-body-size clearance if that is larger), and the apocenter stays inside 0.3 of the host Hill radius. The generator does not apply the major-moon ring-exclusion rule to this population, so minor bodies may occupy or cross the dense ring annulus. A reserved ID index is kept out of the ordinary count slots for one optional, repeatable ring-crossing specimen. The default startup enables it on the innermost gas giant with generated rings; its inclined orbit has both ring-plane nodes inside the annulus. This fixture intentionally occupies the dense ring region and may lie within the fluid Roche estimate, but remains outside the host surface and within the stable Hill bound. It exists for later wake work, not as a universal minor-body rule.
+
 ### 4.2 Compact shape data and rendering
 
 **DECIDED.** Store enough seed/versioned data to reconstruct the same shape when the moon is revisited. Do not persist a large unique mesh for every generated minor moon as the authoritative representation.
 
-**PROVISIONAL.** The compact record should include at least a shape seed and shape-generator version; additional low-dimensional parameters may be stored if they help keep reconstruction stable across algorithm changes. Generate a mesh deterministically on demand, cache it while useful, and allow it to be rebuilt after cache eviction. Use appropriate mesh LODs for the close-up. Treat the record's nominal radius as a volume-equivalent physical radius, with shape deformation bounded so it does not create self-intersections or pathological mass/volume estimates.
+**PROVISIONAL.** The initial compact descriptor stores a deterministic shape seed and shape-generator version. Once shape families are defined, add a family identifier and any independently sampled low-dimensional parameters needed to reconstruct the silhouette; alternatively, retain versioned generators or migrations for old descriptors. Generate a mesh deterministically on demand, cache it while useful, and allow it to be rebuilt after cache eviction. Use appropriate mesh LODs for the close-up. Treat the record's nominal radius as a volume-equivalent physical radius, with shape deformation bounded so it does not create self-intersections or pathological mass/volume estimates.
 
 The generation seed determines the shape, independent of visit order. Rotation may be assigned randomly on each close-up visit as an initial presentation choice; it must not alter the body's analytical orbit. If visual scenarios need reproducible captures, expose or seed the chosen visit orientation instead of using an uninspectable process-random value.
+
+**PROVISIONAL — authoritative record and persistence boundary.** Keep physical body state and shape reconstruction data in the authoritative generated-system records; keep meshes, materials, Bevy entities, and close-up caches transient. A minor-body record needs a stable ID and parent ID, body class/composition, mass, volume-equivalent radius, analytical orbit and spin, plus a compact shape descriptor. The initial descriptor stores a shape-generator version and deterministic seed. Add a family identifier and sampled low-dimensional parameters if the eventual shape generator cannot reconstruct the same silhouette from those fields. Preserve old generator versions or provide migrations; never make a generated mesh the saved source of truth.
+
+For durable generated systems, use a versioned snapshot around the canonical system data: schema version, system ID, generation seed/version, canonical and resolved settings, orbital frames, and body records including overrides and compact minor-body descriptors. The code now provides a JSON schema-v1 codec around `GeneratedSystem`; decoding validates its records and orbital relationships. Loading a snapshot restores those records rather than regenerating the system from its seed; presentation meshes and caches are rebuilt on demand. This is a save-ready data boundary, not a general save-game service: filesystem management, camera state, Bevy entity IDs, GPU resources, and unrelated future gameplay state stay outside it. The codec is not yet connected to an application save/load flow. Minor-body count law remains provisional and may change; generated bodies themselves are represented in the snapshot's body list.
 
 ### 4.3 Close-up navigation
 
@@ -125,13 +135,13 @@ The generation seed determines the shape, independent of visit order. Rotation m
 - The supported way to leave the close-up is to zoom back out to the ordinary system minimum/overview. Do not require detailed rendering or motion for this body at all intermediate microscopic scales elsewhere in the system.
 - Orbital position remains tied to the host through the analytical orbit and simulation time. A body can be followed while it moves without an N-body solve.
 
-Use a body-relative/local camera frame for kilometer-scale precision, but retain the host-system context rather than rendering the selected body in isolation. Transform the host, visible sibling satellites and distant star sources into that frame from their physical positions at the current simulation time. Use camera-relative coordinates and culling to bound work. Blend the overview's minor-body exaggeration into the metric close-up without a visible scale pop; preserve the selected body's identity and return path.
+Use a body-relative/local camera frame for kilometer-scale precision, but retain the host-system context rather than rendering the selected body in isolation. Transform the host, visible sibling satellites and distant star sources into that frame from their physical positions at the current simulation time. Subtract the selected body's `DVec3` physical position before converting relative positions to `f32`; keep the authoritative absolute positions unchanged. Cull unrelated bodies and orbit paths. Keep overview exaggeration out of the focused physical frame, preserve the selected body's identity, and restore the prior scale mode when returning to the system view.
 
 The close-up therefore has two distinct presentation rules: overview scale may exaggerate a minor body while retaining a qualitative hierarchy; close-up scale is physically coherent across the selected body, its host, visible satellites and stellar sources.
 
 ### 4.4 Population controls
 
-**OPEN.** Choose the minor-body radius range, count distribution per host, frequency of different shape families, composition/density profiles, and amount of overview-size exaggeration. Phobos, Deimos and Pan suggest a useful initial scale of kilometer-to-tens-of-kilometers bodies, but do not determine the complete distribution. These controls should be independent of the major-moon budget and should keep the rendered/selected population bounded.
+**PROVISIONAL BASELINE.** The current settings expose count range per planet, radius and density ranges, cold and high eccentricity ranges plus high-e probability, equatorial-plane tilt spread, and spin period. Defaults and physical bounds are recorded in `MinorMoonGenerationSettings` and surfaced by `game.describe`/`game.inspect`. The 0–2 uniform count law is an iteration baseline, not a settled population model; a discrete Gaussian-like count distribution remains a future tuning option. Shape-family frequencies and overview-size exaggeration remain open for the later rendering step. Keep population controls independent of the major-moon mass budget and keep generation bounded.
 
 ## 5. Inspection and shared controls
 
@@ -141,12 +151,13 @@ Expose generated feature data through the existing typed action/query contract a
 - Satellite class (major or minor), parent ID, physical mass/radius and analytical orbit.
 - Host spin/equatorial orientation used for regular moon orbits.
 - Minor-body shape seed/profile and generator version; current close-up orientation when relevant.
+- Minor-body generation settings, each body's analytical orbit parameters (including eccentricity), and whether it occupies the reserved ring-crossing fixture ID.
 
 Generation controls should enter through the shared configuration and regeneration action. Any later player-facing manipulation or inspection action must use the same validated typed contract as ordinary controls. Preserve stable domain IDs; do not expose generic ECS mutation.
 
 ## 6. Proposed implementation order and review gates
 
-These are proposed work boundaries for a later owner-authorized implementation task, not authorization to start them.
+These are proposed work boundaries for a later owner-authorized implementation task, not authorization to start them. By owner direction, begin the minor-body track before the independent major-moon budget redesign in Step A; the existing major-moon count behavior remains unchanged meanwhile.
 
 ### Step A — Major-moon budgets and equatorial orbits
 
@@ -161,13 +172,14 @@ These are proposed work boundaries for a later owner-authorized implementation t
 
 ### Step B — Minor-body records and close-up
 
-- Add a host-agnostic minor-body record/class with bounded physical properties and compact shape seed/version.
-- Implement deterministic ovaloid/freeform shape generation and cached close-up mesh LODs.
-- Add focus/zoom behavior for whole-body close-ups, with a clear zoom-out return to system view.
-- Preserve a physical local view of the host, visible sibling satellites and distant star sources; use camera-relative transforms/culling and a correctly projected star proxy if full star rendering is impractical.
-- Extend inspection and exercise minor bodies around more than one supported host type when available.
+- **Implemented:** The `MinorMoon` body class and stable `minor-moon` IDs, a compact serializable shape descriptor (version and seed), deterministic per-planet generation settings and orbit stages, and a reserved repeatable ring-crossing specimen in the default startup scenario. A validated schema-v1 JSON snapshot records canonical generated-system data and excludes presentation entities/resources.
+- **Implemented:** Seeded irregular icosphere meshes generated from each shape descriptor, four cached LOD levels with a fixed 128-shape cache cap, and a close-up LOD ceiling of 5,120 triangles per body. The mesh levels are generated when a minor-body presentation is populated and reused for that descriptor.
+- **Implemented:** Focusing a minor body enters physical display scale, then rebases rendering around its absolute physical `DVec3` position before conversion to `f32`. The host, its direct satellites, and system stars retain physically derived relative positions and sizes; unrelated bodies and orbit paths are culled. The previous visual scale mode is restored on return, including zooming back to the system view.
+- **Implemented:** `game.inspect` reports the descriptor, physical values, orbit, mesh-cache state and active local-frame origin/context IDs. `game.describe` documents the presentation contract and cache limits.
+- **Implemented:** Pressing `J` while a minor body is fully focused regenerates its seeded mesh and rocky surface palette live, leaving its physical and orbital state intact. The equivalent `regenerate_minor_body_appearance` typed action is available through the development HTTP interface; inspection exposes the new descriptor and appearance seed.
+- **Remaining:** Connect snapshot encoding/decoding to a file-backed save/load flow; rebuild presentation assets after load. Tune the procedural shape spectrum and visually review the close-up renderer.
 
-**Review gate:** Same seed/version reconstructs the same silhouette; overview exaggeration keeps minor bodies legible while clearly smaller than major moons and hosts; a close-up frames a Pan-sized body at about 40 km field of view and restores physical scale for the host, nearby satellites and star source; zooming out returns to the ordinary system view without requiring unimplemented intermediate-scale detail.
+**Review gate:** Same seed/version reconstructs the same silhouette; overview exaggeration keeps minor bodies legible while clearly smaller than major moons and hosts; a close-up frames a Pan-sized body at about 40 km field of view and restores physical scale for the host, nearby satellites and star source; zooming out returns to the ordinary system view without requiring unimplemented intermediate-scale detail. Visual framing, camera transitions and shape tuning still require an owner review.
 
 ## 7. Verification and performance evidence
 

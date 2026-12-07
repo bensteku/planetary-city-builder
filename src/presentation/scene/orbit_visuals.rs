@@ -41,16 +41,30 @@ pub(super) fn update_orbit_visuals(
     )
     .then_some(navigation.selected_body)
     .flatten();
+    let local_host_index = presentation.minor_body_local_view.and_then(|view| {
+        presentation
+            .bodies
+            .iter()
+            .position(|body| body.body_id == view.host_id)
+    });
 
     for index in 0..presentation.bodies.len() {
         let body_link = &presentation.bodies[index];
+        if presentation.minor_body_local_view.is_some()
+            && body_link.parent_index != local_host_index
+        {
+            continue;
+        }
         let Ok(body) = body_records.get(body_link.domain_entity) else {
             continue;
         };
         let Some(orbit) = body.orbit else {
             continue;
         };
-        let is_moon = matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon);
+        let is_moon = matches!(
+            body.kind,
+            BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+        );
         let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
             && is_moon
             && (focused_body_id == Some(body_link.body_id)
@@ -139,9 +153,7 @@ pub(super) fn update_orbit_visuals(
         else {
             continue;
         };
-        transform.translation = (presentation.physical_positions_m[body_index]
-            / DisplayScale::METERS_PER_DISPLAY_UNIT)
-            .as_vec3();
+        transform.translation = presentation.display_positions[body_index];
         if let Some(record) = presentation
             .bodies
             .get(body_index)

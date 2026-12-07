@@ -103,6 +103,7 @@ impl GenerationConfig {
         let resolved = ResolvedGenerationConfig {
             profile_weights: normalized_profile_weights,
             gas_giant_appearance: self.gas_giant_appearance,
+            minor_moons: self.minor_moons,
             star_count: overrides
                 .star_count
                 .unwrap_or_else(|| blend_count(|profile| profile.star_count)),
@@ -194,8 +195,19 @@ impl GenerationConfig {
         }
         validate_count("planet", resolved.planet_count, MAX_PLANETS)?;
         validate_count("moon", resolved.moon_count, MAX_MOONS_PER_SYSTEM)?;
+        let minor_moon_count_limit = MAX_MINOR_MOONS_PER_PLANET
+            - u8::from(resolved.minor_moons.force_ring_crossing_specimen);
+        validate_count(
+            "minor moon per planet",
+            resolved.minor_moons.count_per_planet,
+            minor_moon_count_limit,
+        )?;
 
-        if resolved.moon_count.min > 0 && resolved.planet_count.min == 0 {
+        if (resolved.moon_count.min > 0
+            || resolved.minor_moons.count_per_planet.min > 0
+            || resolved.minor_moons.force_ring_crossing_specimen)
+            && resolved.planet_count.min == 0
+        {
             return Err(GenerationConfigError::PlanetsRequiredForMoons);
         }
 
@@ -227,6 +239,44 @@ impl GenerationConfig {
         validate_probability("icy moon", resolved.icy_moon_probability)?;
         validate_probability("moon tidal lock", resolved.moon_tidal_lock_probability)?;
         validate_probability("ring system", resolved.ring_system_probability)?;
+        validate_probability(
+            "minor moon high eccentricity",
+            resolved.minor_moons.high_eccentricity_probability,
+        )?;
+        validate_eccentricity_range("minor moon cold", resolved.minor_moons.cold_eccentricity)?;
+        validate_eccentricity_range("minor moon high", resolved.minor_moons.high_eccentricity)?;
+        if resolved.minor_moons.high_eccentricity.min <= resolved.minor_moons.cold_eccentricity.max
+        {
+            return Err(GenerationConfigError::MinorMoonHotEccentricityOverlapsColdRange);
+        }
+        if !resolved
+            .minor_moons
+            .orbital_plane_tilt_std_dev_rad
+            .is_finite()
+            || !(0.0..=30.0_f64.to_radians())
+                .contains(&resolved.minor_moons.orbital_plane_tilt_std_dev_rad)
+        {
+            return Err(GenerationConfigError::InvalidMinorMoonPlaneTilt {
+                name: "orbital_plane_tilt_std_dev_rad",
+            });
+        }
+        if !resolved
+            .minor_moons
+            .ring_crossing_inclination_rad
+            .is_finite()
+            || !(0.5_f64.to_radians()..=30.0_f64.to_radians())
+                .contains(&resolved.minor_moons.ring_crossing_inclination_rad)
+        {
+            return Err(GenerationConfigError::InvalidMinorMoonPlaneTilt {
+                name: "ring_crossing_inclination_rad",
+            });
+        }
+        validate_range_bounds(
+            "minor moon high eccentricity",
+            resolved.minor_moons.high_eccentricity,
+            0.1,
+            0.9,
+        )?;
 
         validate_range_bounds(
             "star mass",
@@ -249,16 +299,30 @@ impl GenerationConfig {
             ("rocky planet radius", resolved.rocky_planet_radius_m),
             ("gas giant radius", resolved.gas_giant_radius_m),
             ("moon radius", resolved.moon_radius_m),
+            ("minor moon radius", resolved.minor_moons.radius_m),
         ] {
             validate_range_bounds(name, range, MIN_BODY_RADIUS_M, MAX_BODY_RADIUS_M)?;
         }
+        validate_range_bounds(
+            "minor moon radius",
+            resolved.minor_moons.radius_m,
+            MIN_MINOR_MOON_RADIUS_M,
+            MAX_MINOR_MOON_RADIUS_M,
+        )?;
         for (name, range) in [
             ("rocky planet density", resolved.rocky_planet_density_kg_m3),
             ("gas giant density", resolved.gas_giant_density_kg_m3),
             ("moon density", resolved.moon_density_kg_m3),
+            ("minor moon density", resolved.minor_moons.density_kg_m3),
         ] {
             validate_range_bounds(name, range, f64::MIN_POSITIVE, MAX_GENERATED_DENSITY_KG_M3)?;
         }
+        validate_range_bounds(
+            "minor moon density",
+            resolved.minor_moons.density_kg_m3,
+            MIN_MINOR_MOON_DENSITY_KG_M3,
+            MAX_MINOR_MOON_DENSITY_KG_M3,
+        )?;
         for (name, range) in [
             ("binary separation", resolved.binary_separation_m),
             (
@@ -282,6 +346,7 @@ impl GenerationConfig {
             ),
             ("gas giant spin period", resolved.gas_giant_spin_period_s),
             ("moon spin period", resolved.moon_spin_period_s),
+            ("minor moon spin period", resolved.minor_moons.spin_period_s),
         ] {
             validate_range_bounds(name, range, minimum_spin_period_s, f64::MAX)?;
         }

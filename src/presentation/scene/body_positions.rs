@@ -34,9 +34,12 @@ pub(super) fn update_body_positions(
             .iter()
             .find(|body| body.body_id == body_id)?;
         let body = body_records.get(body_link.domain_entity).ok()?;
-        matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
-            .then_some(body.parent)
-            .flatten()
+        matches!(
+            body.kind,
+            BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+        )
+        .then_some(body.parent)
+        .flatten()
     });
 
     for index in 0..presentation.bodies.len() {
@@ -94,7 +97,10 @@ pub(super) fn update_body_positions(
             display_scale.map_body_radius_blended(body.radius_m, body.kind, 0.0);
         presentation.bodies[index].presentation_radius = presentation_radius;
 
-        let is_moon = matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon);
+        let is_moon = matches!(
+            body.kind,
+            BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+        );
         let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
             && is_moon
             && (focused_body_id == Some(body_link.body_id)

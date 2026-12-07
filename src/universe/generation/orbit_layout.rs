@@ -102,6 +102,41 @@ pub(super) fn sample_moon_orbit_plane(
     host_spin_pole_system: [f64; 3],
     rng: &mut ChaCha8Rng,
 ) -> Option<(f64, f64)> {
+    sample_orbit_plane_near_host_equator(
+        host_spin_pole_system,
+        rng,
+        MOON_ORBIT_PLANE_TILT_STD_DEV_RAD,
+        0.0,
+    )
+}
+
+pub(super) fn sample_minor_moon_orbit_plane(
+    host_spin_pole_system: [f64; 3],
+    rng: &mut ChaCha8Rng,
+    tilt_std_dev_rad: f64,
+    minimum_tilt_rad: f64,
+) -> Option<(f64, f64)> {
+    sample_orbit_plane_near_host_equator(
+        host_spin_pole_system,
+        rng,
+        tilt_std_dev_rad,
+        minimum_tilt_rad,
+    )
+}
+
+fn sample_orbit_plane_near_host_equator(
+    host_spin_pole_system: [f64; 3],
+    rng: &mut ChaCha8Rng,
+    tilt_std_dev_rad: f64,
+    minimum_tilt_rad: f64,
+) -> Option<(f64, f64)> {
+    if !tilt_std_dev_rad.is_finite()
+        || tilt_std_dev_rad < 0.0
+        || !minimum_tilt_rad.is_finite()
+        || minimum_tilt_rad < 0.0
+    {
+        return None;
+    }
     let host_pole = DVec3::from_array(host_spin_pole_system).try_normalize()?;
     let reference = if host_pole.z.abs() < 0.9 {
         DVec3::Z
@@ -114,11 +149,16 @@ pub(super) fn sample_moon_orbit_plane(
     let gaussian_radius = (-2.0 * rng.random::<f64>().max(f64::MIN_POSITIVE).ln()).sqrt();
     let gaussian_angle = rng.random_range(0.0..std::f64::consts::TAU);
     let (sin_angle, cos_angle) = gaussian_angle.sin_cos();
-    let offset_u = MOON_ORBIT_PLANE_TILT_STD_DEV_RAD * gaussian_radius * cos_angle;
-    let offset_v = MOON_ORBIT_PLANE_TILT_STD_DEV_RAD * gaussian_radius * sin_angle;
+    let offset_u = tilt_std_dev_rad * gaussian_radius * cos_angle;
+    let offset_v = tilt_std_dev_rad * gaussian_radius * sin_angle;
     let tilt_vector = tangent_u * offset_u + tangent_v * offset_v;
-    let tilt_rad = tilt_vector.length();
-    let tilt_direction = tilt_vector.try_normalize()?;
+    let sampled_tilt_rad = tilt_vector.length();
+    let tilt_rad = sampled_tilt_rad.max(minimum_tilt_rad);
+    let tilt_direction = if sampled_tilt_rad > f64::EPSILON {
+        tilt_vector / sampled_tilt_rad
+    } else {
+        tangent_u
+    };
     let orbit_pole =
         (host_pole * tilt_rad.cos() + tilt_direction * tilt_rad.sin()).try_normalize()?;
 

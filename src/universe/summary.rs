@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
 use super::model::{
-    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyRecord, EARTH_MASS_KG, EARTH_RADIUS_M,
-    GeneratedSystem, OrbitalFrameId, OrbitalFrameRecord, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG,
-    SOLAR_RADIUS_M,
+    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, EARTH_MASS_KG, EARTH_RADIUS_M,
+    GeneratedSystem, OrbitalFrameId, OrbitalFrameRecord, RING_CROSSING_MINOR_MOON_INDEX,
+    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M,
 };
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
@@ -28,21 +28,27 @@ pub fn format_system_summary(system: &GeneratedSystem) -> String {
         .iter()
         .filter(|body| matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant))
         .count();
-    let moons = system
+    let major_moons = system
         .bodies
         .iter()
         .filter(|body| matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
         .count();
+    let minor_moons = system
+        .bodies
+        .iter()
+        .filter(|body| body.kind == BodyKind::MinorMoon)
+        .count();
 
     let mut output = format!(
-        "System {} | seed {} | generator v{}\nBodies: {} ({} stars, {} planets, {} moons) | orbital frames: {}\n",
+        "System {} | seed {} | generator v{}\nBodies: {} ({} stars, {} planets, {} major moons, {} minor moons) | orbital frames: {}\n",
         system.id.0,
         system.seed,
         system.generator_version,
         system.bodies.len(),
         stars,
         planets,
-        moons,
+        major_moons,
+        minor_moons,
         system.frames.len()
     );
 
@@ -88,7 +94,7 @@ pub fn format_system_summary(system: &GeneratedSystem) -> String {
             BodyKind::RockyPlanet | BodyKind::GasGiant => {
                 format_orbiting_body(body, &bodies_by_id, &frames_by_id, true)
             }
-            BodyKind::RockyMoon | BodyKind::IcyMoon => {
+            BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon => {
                 format_orbiting_body(body, &bodies_by_id, &frames_by_id, false)
             }
         };
@@ -153,6 +159,15 @@ fn format_orbiting_body(
     }
     if body.radius_is_override {
         line.push_str("  radius_source=authored");
+    }
+    if matches!(
+        body.id.path,
+        BodyPath::MinorMoon {
+            minor_index: RING_CROSSING_MINOR_MOON_INDEX,
+            ..
+        }
+    ) {
+        line.push_str("  ring_crossing_specimen=true");
     }
 
     if let Some(orbit) = body.orbit {

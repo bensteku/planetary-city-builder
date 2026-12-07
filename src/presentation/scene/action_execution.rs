@@ -1,6 +1,8 @@
 use super::{
     action_application::{apply_game_action, apply_physical_edit, is_physical_edit_action},
-    appearance::CloudWindSpeedMultiplier,
+    appearance::{CloudWindSpeedMultiplier, SolarMappedMaterial},
+    geometry::MinorBodyShapeMeshCache,
+    minor_body_regeneration::regenerate_focused_minor_body_appearance,
     ring_motion::RingMotionClock,
     state::{
         PendingReplacement, PendingSystemReplacement, PresentationState, PrimaryWindowSingle,
@@ -31,8 +33,11 @@ pub(super) struct GameActionExecution<'w, 's> {
     cloud_wind_speed_multiplier: ResMut<'w, CloudWindSpeedMultiplier>,
     ambient_light: ResMut<'w, GlobalAmbientLight>,
     actions: ResMut<'w, ActionQueue>,
-    presentation: Res<'w, PresentationState>,
+    presentation: ResMut<'w, PresentationState>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
+    minor_body_mesh_cache: ResMut<'w, MinorBodyShapeMeshCache>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<SolarMappedMaterial>>,
     pending_replacement: ResMut<'w, PendingSystemReplacement>,
     diagnostics: ResMut<'w, RegenerationDiagnostics>,
     body_records: ParamSet<
@@ -65,8 +70,11 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut cloud_wind_speed_multiplier,
         mut ambient_light,
         mut actions,
-        presentation,
+        mut presentation,
         system_metadata,
+        mut minor_body_mesh_cache,
+        mut meshes,
+        mut materials,
         mut pending_replacement,
         mut diagnostics,
         mut body_records,
@@ -106,6 +114,18 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                     Err(error) => Err(format!("system generation failed: {error}")),
                 }
             }
+        } else if let GameAction::RegenerateMinorBodyAppearance { body_id } = command.action {
+            let mut body_records = body_records.p1();
+            regenerate_focused_minor_body_appearance(
+                body_id,
+                &navigation,
+                &mut presentation,
+                &mut body_records,
+                &system_metadata,
+                &mut minor_body_mesh_cache,
+                &mut meshes,
+                &mut materials,
+            )
         } else if is_physical_edit_action(command.action) {
             let mut body_records = body_records.p1();
             let mut frame_records = frame_records.p1();

@@ -62,7 +62,14 @@ pub(in crate::presentation::scene) fn surface_appearance(
     } else {
         SURFACE_APPEARANCE_VERSION
     };
-    let seed = surface_seed(system_seed, body.id, version);
+    let base_seed = surface_seed(system_seed, body.id, version);
+    let seed = if body.kind == BodyKind::MinorMoon {
+        body.minor_body_shape
+            .map(|shape| mix_seed(base_seed ^ shape.seed))
+            .unwrap_or(base_seed)
+    } else {
+        base_seed
+    };
     let generation_seed = if body.kind == BodyKind::GasGiant {
         surface_seed(system_seed, body.id, GAS_GIANT_BASE_APPEARANCE_VERSION)
     } else {

@@ -5,5 +5,6 @@ mod validation;
 
 pub use config::{
     CountRange, GasGiantAppearanceSettings, GenerationConfig, GenerationConfigError,
-    GenerationOverrides, GenerationProfileWeights, ResolvedGenerationConfig, ValueRange,
+    GenerationOverrides, GenerationProfileWeights, MinorMoonGenerationSettings,
+    ResolvedGenerationConfig, ValueRange,
 };

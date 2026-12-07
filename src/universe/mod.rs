@@ -2,6 +2,7 @@ mod ecs;
 mod generation;
 mod model;
 mod orbit;
+mod snapshot;
 mod summary;
 mod time;
 
@@ -12,17 +13,23 @@ pub use model::{
     DEFAULT_RING_SYSTEM_PROBABILITY, EARTH_MASS_KG, EARTH_RADIUS_M, GENERATION_VERSION,
     GRAVITATIONAL_CONSTANT, GasGiantAppearanceSettings, GeneratedSystem, GenerationConfig,
     GenerationConfigError, GenerationOverrides, GenerationProfileWeights,
-    MAX_AUTHORED_ORBITAL_RATE_RAD_S, MAX_BODY_MASS_KG, MAX_BODY_RADIUS_M, MAX_MOONS_PER_PLANET,
-    MAX_MOONS_PER_SYSTEM, MAX_ORBIT_SEMI_MAJOR_AXIS_M, MAX_PLANETS, MAX_SPIN_RATE_RAD_S, MAX_STARS,
-    MIN_AUTHORED_ORBITAL_RATE_RAD_S, MIN_BODY_RADIUS_M, MIN_ORBIT_SEMI_MAJOR_AXIS_M,
-    MIN_PLANET_SPACING_RATIO, MOON_SPACING_RATIO, OrbitElements, OrbitalFrameId,
-    OrbitalFrameRecord, RING_PROFILE_VERSION, ResolvedGenerationConfig, RingGap,
-    RingGenerationOutcome, RingMaterial, RingSystemProfile, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG,
-    SOLAR_RADIUS_M, SpinState, SystemId, ValueRange,
+    MAX_AUTHORED_ORBITAL_RATE_RAD_S, MAX_BODY_MASS_KG, MAX_BODY_RADIUS_M,
+    MAX_MINOR_MOON_DENSITY_KG_M3, MAX_MINOR_MOON_RADIUS_M, MAX_MINOR_MOONS_PER_PLANET,
+    MAX_MOONS_PER_PLANET, MAX_MOONS_PER_SYSTEM, MAX_ORBIT_SEMI_MAJOR_AXIS_M, MAX_PLANETS,
+    MAX_SPIN_RATE_RAD_S, MAX_STARS, MIN_AUTHORED_ORBITAL_RATE_RAD_S, MIN_BODY_RADIUS_M,
+    MIN_MINOR_MOON_DENSITY_KG_M3, MIN_MINOR_MOON_RADIUS_M, MIN_ORBIT_SEMI_MAJOR_AXIS_M,
+    MIN_PLANET_SPACING_RATIO, MINOR_BODY_SHAPE_GENERATOR_VERSION, MOON_SPACING_RATIO,
+    MinorBodyShapeDescriptor, MinorMoonGenerationSettings, OrbitElements, OrbitalFrameId,
+    OrbitalFrameRecord, RING_CROSSING_MINOR_MOON_INDEX, RING_PROFILE_VERSION,
+    ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
+    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SpinState, SystemId, ValueRange,
 };
 pub use orbit::{
     OrbitEvaluationError, OrbitalPosition, SystemBodyPosition, SystemFramePosition,
     SystemPositionError, evaluate_system_positions, evaluate_system_positions_with_frames,
+};
+pub use snapshot::{
+    GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION, GeneratedSystemSnapshot, GeneratedSystemSnapshotError,
 };
 pub use summary::format_system_summary;
 pub use time::{DEFAULT_SANDBOX_TIME_SCALE, SandboxClock, SandboxClockError};

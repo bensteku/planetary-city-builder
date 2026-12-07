@@ -65,6 +65,45 @@ impl Default for GasGiantAppearanceSettings {
     }
 }
 
+/// Independent, bounded population and orbit controls for minor moons.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MinorMoonGenerationSettings {
+    /// Uniform integer count sampled independently for each eligible planet.
+    pub count_per_planet: CountRange,
+    pub radius_m: ValueRange,
+    pub density_kg_m3: ValueRange,
+    /// Eccentricity range for the common, dynamically cool population.
+    pub cold_eccentricity: ValueRange,
+    /// Probability that a minor moon uses the separate high-eccentricity range.
+    pub high_eccentricity_probability: f64,
+    pub high_eccentricity: ValueRange,
+    /// Rayleigh spread of orbital-plane tilt around the host's equator, in radians.
+    pub orbital_plane_tilt_std_dev_rad: f64,
+    pub spin_period_s: ValueRange,
+    /// Adds one stable, seeded ring-crossing specimen to a host with generated rings.
+    pub force_ring_crossing_specimen: bool,
+    /// Minimum host-equator tilt for the forced ring-crossing specimen, in radians.
+    pub ring_crossing_inclination_rad: f64,
+}
+
+impl Default for MinorMoonGenerationSettings {
+    fn default() -> Self {
+        Self {
+            count_per_planet: CountRange::new(0, 2),
+            radius_m: ValueRange::new(3_000.0, 30_000.0),
+            density_kg_m3: ValueRange::new(800.0, 3_500.0),
+            cold_eccentricity: ValueRange::new(0.0, 0.04),
+            high_eccentricity_probability: 0.05,
+            high_eccentricity: ValueRange::new(0.25, 0.70),
+            orbital_plane_tilt_std_dev_rad: 2.5_f64.to_radians(),
+            spin_period_s: ValueRange::new(7_200.0, 86_400.0),
+            force_ring_crossing_specimen: false,
+            ring_crossing_inclination_rad: 5.0_f64.to_radians(),
+        }
+    }
+}
+
 impl Default for GenerationProfileWeights {
     fn default() -> Self {
         Self {
@@ -114,22 +153,13 @@ pub struct GenerationOverrides {
     pub force_innermost_gas_giant_ring: bool,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationConfig {
     pub profile_weights: GenerationProfileWeights,
     pub overrides: GenerationOverrides,
     pub gas_giant_appearance: GasGiantAppearanceSettings,
-}
-
-impl Default for GenerationConfig {
-    fn default() -> Self {
-        Self {
-            profile_weights: GenerationProfileWeights::default(),
-            overrides: GenerationOverrides::default(),
-            gas_giant_appearance: GasGiantAppearanceSettings::default(),
-        }
-    }
+    pub minor_moons: MinorMoonGenerationSettings,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -138,6 +168,9 @@ pub struct ResolvedGenerationConfig {
     pub profile_weights: GenerationProfileWeights,
     /// Deterministic render-generation controls, kept separate from physical RNG streams.
     pub gas_giant_appearance: GasGiantAppearanceSettings,
+    /// Defaults the minor-body population block when reading older snapshots.
+    #[serde(default)]
+    pub minor_moons: MinorMoonGenerationSettings,
     pub star_count: CountRange,
     pub planet_count: CountRange,
     pub moon_count: CountRange,
@@ -199,6 +232,10 @@ pub enum GenerationConfigError {
         name: &'static str,
     },
     InvalidInclinationRange,
+    InvalidMinorMoonPlaneTilt {
+        name: &'static str,
+    },
+    MinorMoonHotEccentricityOverlapsColdRange,
     PlanetsRequiredForMoons,
     StarsRequired,
     PlanetOrbitsCannotMeetSpacing,
@@ -236,6 +273,14 @@ impl fmt::Display for GenerationConfigError {
             Self::InvalidInclinationRange => write!(
                 formatter,
                 "planet inclination range must be finite, ordered, and within [0, pi] radians"
+            ),
+            Self::InvalidMinorMoonPlaneTilt { name } => write!(
+                formatter,
+                "minor-moon {name} must be finite and within its supported radian range"
+            ),
+            Self::MinorMoonHotEccentricityOverlapsColdRange => write!(
+                formatter,
+                "minor-moon high-eccentricity range must start above the cold range"
             ),
             Self::PlanetsRequiredForMoons => {
                 write!(

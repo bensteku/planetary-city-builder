@@ -1,100 +1,18 @@
-use bevy::prelude::{Resource, Transform, Vec2, Vec3};
+use bevy::prelude::{Resource, Vec2, Vec3};
 
+use crate::presentation::ScaleMode;
 use crate::universe::BodyId;
 
 use super::{
+    camera_pose::CameraPose,
     collision::{clip_camera_motion, move_camera_with_slide},
     picking::PickCandidate,
 };
 
-const ORBIT_PITCH_LIMIT_RAD: f32 = 1.45;
 const OVERVIEW_MIN_DISTANCE: f32 = 10.0;
-const MAX_CAMERA_DISTANCE: f32 = 2_000.0;
 const MAX_FOCUS_PAN_DISTANCE: f32 = 10.0;
 const FOCUS_TRANSITION_SECONDS: f32 = 0.75;
-const MOUSE_ROTATION_TURNS_PER_VIEWPORT: f32 = 1.0;
-const MOUSE_ZOOM_LOG_STEP: f32 = 0.18;
-// A full-height drag moves the target by half the vertical view span.
-const PAN_SPEED_FACTOR: f32 = 0.5;
-const DEFAULT_SYSTEM_ELEVATION_RAD: f32 = std::f32::consts::FRAC_PI_6;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CameraPose {
-    pub(crate) target: Vec3,
-    pub(crate) yaw_rad: f32,
-    pub(crate) pitch_rad: f32,
-    pub(crate) distance: f32,
-}
-
-impl CameraPose {
-    pub(crate) const fn overview_default() -> Self {
-        Self {
-            target: Vec3::ZERO,
-            yaw_rad: 0.0,
-            pitch_rad: DEFAULT_SYSTEM_ELEVATION_RAD,
-            distance: 180.0,
-        }
-    }
-
-    pub(crate) fn transform(self) -> Transform {
-        let horizontal_distance = self.distance * self.pitch_rad.cos();
-        let camera_offset = Vec3::new(
-            horizontal_distance * self.yaw_rad.sin(),
-            -horizontal_distance * self.yaw_rad.cos(),
-            self.distance * self.pitch_rad.sin(),
-        );
-        Transform::from_translation(self.target + camera_offset).looking_at(self.target, Vec3::Z)
-    }
-
-    fn interpolate(self, other: Self, amount: f32) -> Self {
-        let amount = amount.clamp(0.0, 1.0);
-        Self {
-            target: self.target.lerp(other.target, amount),
-            yaw_rad: lerp_angle(self.yaw_rad, other.yaw_rad, amount),
-            pitch_rad: self.pitch_rad + (other.pitch_rad - self.pitch_rad) * amount,
-            distance: (self.distance.ln() + (other.distance.ln() - self.distance.ln()) * amount)
-                .exp(),
-        }
-    }
-
-    fn orbit(&mut self, delta_pixels: Vec2, viewport_size: Vec2) {
-        if viewport_size.x <= 0.0 || viewport_size.y <= 0.0 {
-            return;
-        }
-        let turn = MOUSE_ROTATION_TURNS_PER_VIEWPORT * std::f32::consts::TAU;
-        self.yaw_rad = (self.yaw_rad - delta_pixels.x / viewport_size.x * turn)
-            .rem_euclid(std::f32::consts::TAU);
-        self.pitch_rad = (self.pitch_rad + delta_pixels.y / viewport_size.y * std::f32::consts::PI)
-            .clamp(-ORBIT_PITCH_LIMIT_RAD, ORBIT_PITCH_LIMIT_RAD);
-    }
-
-    fn pan(&mut self, delta_pixels: Vec2, viewport_height: f32) -> Vec3 {
-        if viewport_height <= 0.0 {
-            return Vec3::ZERO;
-        }
-        let world_units_per_pixel =
-            PAN_SPEED_FACTOR * 2.0 * self.distance * (std::f32::consts::FRAC_PI_4 * 0.5).tan()
-                / viewport_height;
-        let (right, up) = self.screen_axes();
-        let translation = -right * delta_pixels.x * world_units_per_pixel
-            + up * delta_pixels.y * world_units_per_pixel;
-        self.target += translation;
-        translation
-    }
-
-    fn zoom(&mut self, scroll_steps: f32, minimum_distance: f32) {
-        self.distance = (self.distance * (-scroll_steps * MOUSE_ZOOM_LOG_STEP).exp())
-            .clamp(minimum_distance.max(1.0e-5), MAX_CAMERA_DISTANCE);
-    }
-
-    pub(crate) fn screen_axes(self) -> (Vec3, Vec3) {
-        let (sin_yaw, cos_yaw) = self.yaw_rad.sin_cos();
-        let (sin_pitch, cos_pitch) = self.pitch_rad.sin_cos();
-        let right = Vec3::new(cos_yaw, sin_yaw, 0.0);
-        let up = Vec3::new(-sin_pitch * sin_yaw, sin_pitch * cos_yaw, cos_pitch);
-        (right, up)
-    }
-}
+pub(crate) const MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY: f32 = 64.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FocusTarget {
@@ -137,6 +55,8 @@ pub(crate) struct NavigationState {
     overview_pose: Option<CameraPose>,
     overview_target_fraction: Vec3,
     transition: Option<CameraTransition>,
+    minor_closeup_restore_scale: Option<ScaleMode>,
+    minor_local_origin_display: Option<Vec3>,
     pub(crate) left_dragged: bool,
     pub(crate) left_drag_accumulated: Vec2,
     pub(crate) left_drag_distance: f32,
@@ -152,6 +72,8 @@ impl Default for NavigationState {
             overview_pose: None,
             overview_target_fraction: Vec3::ZERO,
             transition: None,
+            minor_closeup_restore_scale: None,
+            minor_local_origin_display: None,
             left_dragged: false,
             left_drag_accumulated: Vec2::ZERO,
             left_drag_distance: 0.0,
@@ -167,6 +89,9 @@ impl NavigationState {
         ) && self.focus.is_some_and(|current| current == target)
         {
             return;
+        }
+        if self.minor_local_origin_display.is_some() {
+            self.leave_minor_local_frame();
         }
         if self.overview_pose.is_none() {
             self.overview_pose = Some(self.pose);
@@ -185,6 +110,7 @@ impl NavigationState {
         if self.mode == NavigationMode::Overview {
             return;
         }
+        self.leave_minor_local_frame();
         let overview = self
             .overview_pose
             .unwrap_or_else(CameraPose::overview_default);
@@ -229,6 +155,54 @@ impl NavigationState {
             self.focus.map(|target| target.body_id)
         } else {
             None
+        }
+    }
+
+    pub(crate) fn begin_minor_body_focus(&mut self, target: FocusTarget, restore_scale: ScaleMode) {
+        self.minor_closeup_restore_scale
+            .get_or_insert(restore_scale);
+        self.start_focus(target);
+    }
+
+    pub(crate) fn enter_minor_local_frame(&mut self, origin_display: Vec3) {
+        if self.minor_local_origin_display.is_none() {
+            self.pose.target -= origin_display;
+            self.minor_local_origin_display = Some(origin_display);
+        }
+    }
+
+    pub(crate) fn minor_local_origin_display(&self) -> Option<Vec3> {
+        self.minor_local_origin_display
+    }
+
+    pub(crate) fn update_minor_local_origin_display(&mut self, origin_display: Vec3) {
+        if self.minor_local_origin_display.is_some() {
+            self.minor_local_origin_display = Some(origin_display);
+        }
+    }
+
+    pub(crate) fn minor_closeup_restore_scale(&self) -> Option<ScaleMode> {
+        self.minor_closeup_restore_scale
+    }
+
+    pub(crate) fn set_minor_closeup_restore_scale(&mut self, scale: ScaleMode) {
+        if self.minor_closeup_restore_scale.is_some() {
+            self.minor_closeup_restore_scale = Some(scale);
+        }
+    }
+
+    pub(crate) fn take_minor_closeup_restore_scale(&mut self) -> Option<ScaleMode> {
+        self.minor_closeup_restore_scale.take()
+    }
+
+    pub(crate) fn end_minor_body_closeup(&mut self) -> Option<ScaleMode> {
+        self.leave_minor_local_frame();
+        self.minor_closeup_restore_scale.take()
+    }
+
+    fn leave_minor_local_frame(&mut self) {
+        if let Some(origin_display) = self.minor_local_origin_display.take() {
+            self.pose.target += origin_display;
         }
     }
 
@@ -378,6 +352,12 @@ impl NavigationState {
             self.pose.distance =
                 old_distance + (self.pose.distance - old_distance) * allowed_fraction;
         }
+        if self.minor_closeup_restore_scale.is_some()
+            && self.mode == NavigationMode::Focused
+            && self.pose.distance >= MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY
+        {
+            self.return_to_overview();
+        }
     }
 
     pub(crate) fn update_overview_target_for_system(&mut self, system_radius: f32) {
@@ -436,12 +416,6 @@ impl NavigationState {
             NavigationMode::Overview | NavigationMode::Focused => {}
         }
     }
-}
-
-fn lerp_angle(from: f32, to: f32, amount: f32) -> f32 {
-    let delta =
-        (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-    (from + delta * amount).rem_euclid(std::f32::consts::TAU)
 }
 
 fn smoothstep(amount: f32) -> f32 {

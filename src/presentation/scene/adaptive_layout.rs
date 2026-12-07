@@ -37,7 +37,10 @@ pub(super) fn adaptive_focus_context_spacing_target(
         return 1.0;
     };
 
-    let context_id = if matches!(focused_body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon) {
+    let context_id = if matches!(
+        focused_body.kind,
+        BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+    ) {
         let Some(parent_id) = focused_body.parent else {
             return 1.0;
         };
@@ -151,7 +154,10 @@ fn focus_context_extent(
     context_display_radius: f32,
 ) -> f32 {
     let mut extent = rendered_body_extent(context_body, context_display_radius);
-    if !matches!(focused_body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon) {
+    if !matches!(
+        focused_body.kind,
+        BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+    ) {
         return extent;
     }
     let Some(orbit) = focused_body.orbit else {

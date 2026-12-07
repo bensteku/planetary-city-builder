@@ -4,12 +4,15 @@ use super::{
         GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial, StormMotionUniforms,
         evaluate_jet_phases, evaluate_storm_motion,
     },
-    geometry::{smoothstep01, sphere_lod_for_projected_diameter},
+    geometry::{
+        MINOR_BODY_LOD_LEVEL_COUNT, MinorBodyShapeMeshCache, smoothstep01,
+        sphere_lod_for_projected_diameter,
+    },
     navigation::vertical_fov,
     parent_shadow::parent_shadow_uniform,
     state::{
-        PresentationState, PrimaryWindowSingle, RenderProxy, SceneCameraSingle, SharedSphereMeshes,
-        StarLight,
+        MinorBodyLocalView, MutableBodyRenderProxies, PresentationState, PrimaryWindowSingle,
+        SceneCameraSingle, SharedSphereMeshes,
     },
 };
 use crate::presentation::{DisplayScale, navigation::NavigationState};
@@ -25,13 +28,11 @@ pub(super) fn update_body_proxies(
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
     sphere_meshes: Res<SharedSphereMeshes>,
+    minor_body_mesh_cache: Res<MinorBodyShapeMeshCache>,
     presentation: Res<PresentationState>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     body_records: Query<&BodyRecord>,
-    mut render_proxies: Query<
-        (&mut RenderProxy, &mut Transform, &mut Mesh3d),
-        (Without<Gizmo>, Without<StarLight>),
-    >,
+    mut render_proxies: MutableBodyRenderProxies,
 ) {
     let (camera, _, projection) = *camera;
     let viewport_height = camera
@@ -51,6 +52,12 @@ pub(super) fn update_body_proxies(
     } else {
         (clock.time_scale() * time.delta_secs_f64()).max(0.0)
     };
+    let local_host_index = presentation.minor_body_local_view.and_then(|view| {
+        presentation
+            .bodies
+            .iter()
+            .position(|body| body.body_id == view.host_id)
+    });
 
     for index in 0..presentation.bodies.len() {
         let body_link = presentation.bodies[index].clone();
@@ -60,8 +67,12 @@ pub(super) fn update_body_proxies(
         let display_position = presentation.display_positions[index];
         let physical_position_m = presentation.physical_positions_m[index];
         let display_radius = presentation.display_radii[index];
-        let physical_center =
-            (physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT).as_vec3();
+        let local_origin_m = presentation
+            .minor_body_local_view
+            .map_or(bevy::math::DVec3::ZERO, |view| view.origin_physical_m);
+        let physical_center = ((physical_position_m - local_origin_m)
+            / DisplayScale::METERS_PER_DISPLAY_UNIT)
+            .as_vec3();
         let physical_radius = (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32;
         let physical_per_display_unit = physical_radius / display_radius;
         let physical_offset = physical_center - display_position * physical_per_display_unit;
@@ -88,7 +99,26 @@ pub(super) fn update_body_proxies(
         } else {
             0.0
         };
-        let (mesh_lod_index, mesh_morph) = sphere_lod_for_projected_diameter(projected_diameter_px);
+        let (requested_lod_index, requested_morph) =
+            sphere_lod_for_projected_diameter(projected_diameter_px);
+        let custom_shape_meshes = body
+            .minor_body_shape
+            .and_then(|descriptor| minor_body_mesh_cache.get(descriptor));
+        let (mesh_lod_index, mesh_morph, mesh_handle) = if let Some(levels) = custom_shape_meshes {
+            let mesh_lod_index = requested_lod_index.min(MINOR_BODY_LOD_LEVEL_COUNT - 1);
+            let mesh_morph = if mesh_lod_index == MINOR_BODY_LOD_LEVEL_COUNT - 1 {
+                1.0
+            } else {
+                requested_morph
+            };
+            (mesh_lod_index, mesh_morph, levels[mesh_lod_index].clone())
+        } else {
+            (
+                requested_lod_index,
+                requested_morph,
+                sphere_meshes.levels[requested_lod_index].clone(),
+            )
+        };
         let close_detail = if body_link.kind == BodyKind::GasGiant {
             smoothstep01((projected_diameter_px - 180.0) / (520.0 - 180.0))
         } else {
@@ -176,12 +206,20 @@ pub(super) fn update_body_proxies(
             params.lod = lod;
         }
 
-        if let Ok((mut proxy, mut transform, mut mesh)) =
+        if let Ok((mut proxy, mut transform, mut mesh, mut visibility)) =
             render_proxies.get_mut(body_link.proxy_entity)
         {
             debug_assert_eq!(proxy.body_id, body_link.body_id);
-            if proxy.mesh_lod_index != mesh_lod_index {
-                mesh.0 = sphere_meshes.levels[mesh_lod_index].clone();
+            *visibility = if presentation
+                .minor_body_local_view
+                .is_none_or(|view| is_local_context_body(&body_link, view, local_host_index))
+            {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+            if proxy.mesh_lod_index != mesh_lod_index || mesh.0 != mesh_handle {
+                mesh.0 = mesh_handle;
                 proxy.mesh_lod_index = mesh_lod_index;
             }
             transform.translation = display_position;
@@ -194,4 +232,15 @@ pub(super) fn update_body_proxies(
             );
         }
     }
+}
+
+fn is_local_context_body(
+    body: &super::state::PresentationBody,
+    view: MinorBodyLocalView,
+    host_index: Option<usize>,
+) -> bool {
+    body.kind == BodyKind::Star
+        || body.body_id == view.body_id
+        || body.body_id == view.host_id
+        || body.parent_index == host_index
 }

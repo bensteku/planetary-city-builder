@@ -94,6 +94,20 @@ pub(super) fn validate_generated_bodies(
             }
             (_, None) => {}
         }
+        match (body.kind, body.minor_body_shape) {
+            (BodyKind::MinorMoon, Some(descriptor)) if descriptor.is_valid() => {}
+            (BodyKind::MinorMoon, _) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "minor-body shape descriptor",
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "minor-body shape on non-minor body",
+                ));
+            }
+            (_, None) => {}
+        }
         if body.kind == BodyKind::Star {
             ensure_positive_finite("stellar luminosity", body.luminosity_w.unwrap_or(f64::NAN))?;
         } else if body.luminosity_w.is_some() {

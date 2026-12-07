@@ -70,6 +70,16 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         actions.push_local(GameAction::CycleCloudWindSpeedMultiplier);
     }
 
+    if keyboard.just_pressed(KeyCode::KeyJ)
+        && navigation.mode == NavigationMode::Focused
+        && let Some(body_id) = navigation.selected_body
+        && presentation.bodies.iter().any(|body| {
+            body.body_id == body_id && body.kind == crate::universe::BodyKind::MinorMoon
+        })
+    {
+        actions.push_local(GameAction::RegenerateMinorBodyAppearance { body_id });
+    }
+
     if keyboard.just_pressed(KeyCode::Space) {
         actions.push_local(if clock.is_paused() {
             GameAction::ResumeTime

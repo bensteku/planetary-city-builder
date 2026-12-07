@@ -87,6 +87,7 @@ pub(super) fn generate_stars(
             spin_is_override: false,
             orbit: None,
             orbit_is_override: false,
+            minor_body_shape: None,
             ring_generation: None,
         });
     }

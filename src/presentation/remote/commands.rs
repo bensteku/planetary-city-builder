@@ -3,6 +3,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest};
+use super::super::scene::MINOR_BODY_SHAPE_TUNING;
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
@@ -36,7 +37,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene, generation provenance, physical values, overrides, spin, orbit, ring profiles, and ring presentation clock"
+                "result": "read-only scene, generation provenance, physical values, overrides, spin, orbit, minor-body shape and mesh-cache state, physical close-up frame and context IDs, ring profiles, and ring presentation clock"
             },
             "game.capture": {
                 "params": {
@@ -48,7 +49,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         },
         "actions": [
             "orbit_camera", "pan_camera", "zoom_camera", "focus_body",
-            "return_to_overview", "clear_selection", "cycle_scale_mode",
+            "regenerate_minor_body_appearance", "return_to_overview", "clear_selection", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
@@ -59,6 +60,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "S": "cycle visual scale mode",
             "T": "cycle simulation speed: stopped, real time, 2x real time, 1/32 default, 1/16 default, 1/8 default, 1/4 default, half default, default",
             "W": "cycle gas giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000",
+            "J": "regenerate the focused minor body's seeded shape and surface appearance",
             "Space": "pause or resume without changing the selected speed"
         },
         "physical_units": {
@@ -93,6 +95,35 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "ring.material_density_kg_m3": "kilograms per cubic meter",
             "ring.normal_optical_depth": "dimensionless normal optical depth",
             "ring.reference_mean_motion_rad_s": "radians per second, derived from host mass and ring radius"
+        },
+        "minor_moon_schema": {
+            "body_kind": "minor-moon",
+            "body_field": "bodies[].minor_body_shape",
+            "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded irregular icosphere mesh",
+            "shape_presentation": "bodies[].minor_body_shape_presentation reports mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
+            "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",
+            "shape_tuning": {
+                "axis_scale_base": MINOR_BODY_SHAPE_TUNING.axis_scale_base,
+                "axis_scale_variance": MINOR_BODY_SHAPE_TUNING.axis_scale_variance,
+                "noise_frequencies": MINOR_BODY_SHAPE_TUNING.noise_frequencies,
+                "noise_amplitudes": MINOR_BODY_SHAPE_TUNING.noise_amplitudes,
+                "radial_bounds": MINOR_BODY_SHAPE_TUNING.radial_bounds
+            },
+            "closeup_frame": "game.inspect.minor_body_closeup; focus switches to physical scale, rebases display coordinates around the selected body using DVec3 subtraction before f32 conversion, and keeps the host, direct satellite siblings, and system stars as context; automatic return threshold is reported in display units",
+            "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",
+            "is_ring_crossing_specimen": "true for the reserved minor-moon ID slot used by the optional ring wake fixture"
+        },
+        "minor_moon_generation_settings": {
+            "count_per_planet": "minor_moons.count_per_planet; independent uniform integer range per eligible rocky planet or gas giant; default 0..=2",
+            "radius_m": "minor_moons.radius_m; logarithmically sampled physical radius, default 3,000..30,000 m",
+            "density_kg_m3": "minor_moons.density_kg_m3; sampled bulk density used to derive each body's Kepler mass, default 800..3,500 kg/m^3; population counts do not use a mass budget",
+            "cold_eccentricity": "minor_moons.cold_eccentricity; common low-e range, default 0..=0.04",
+            "high_eccentricity_probability": "minor_moons.high_eccentricity_probability; independent per-body chance, default 0.05",
+            "high_eccentricity": "minor_moons.high_eccentricity; separate hot-orbit range, default 0.25..=0.70",
+            "orbital_plane_tilt_std_dev_rad": "Rayleigh spread around the host spin equator, which defines its ring plane; default 2.5 degrees",
+            "spin_period_s": "minor_moons.spin_period_s; logarithmically sampled spin-period range, default 7,200..86,400 s",
+            "force_ring_crossing_specimen": "when true, adds one reserved-ID minor moon to the innermost gas giant with generated rings; generation errors if no such ring host exists",
+            "ring_crossing_inclination_rad": "minimum tilt from the host equator for that fixture; default 5 degrees"
         },
         "body_presentation_schema": {
             "bodies[].parent_shadow_enabled": "whether finite-star occultation by a rocky-planet or gas-giant parent is applied to this moon"
@@ -172,7 +203,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with profile_weights, optional physical overrides, ring_system_probability (0..=1; default 0.35 per gas giant), force_innermost_gas_giant_ring (boolean), and gas_giant_appearance controls"
+            "config": "GenerationConfig with profile_weights, optional physical overrides, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
         },
         "set_frame_pair_orbit": {
             "frame_id": "orbital frame whose two direct members form a barycentric pair",

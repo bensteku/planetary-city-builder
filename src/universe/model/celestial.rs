@@ -4,13 +4,15 @@ use super::rings::RingGenerationOutcome;
 use bevy::prelude::Component;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum BodyKind {
     Star,
     RockyPlanet,
     GasGiant,
     RockyMoon,
     IcyMoon,
+    MinorMoon,
 }
 
 impl BodyKind {
@@ -21,7 +23,23 @@ impl BodyKind {
             Self::GasGiant => "gas-giant",
             Self::RockyMoon => "rocky-moon",
             Self::IcyMoon => "icy-moon",
+            Self::MinorMoon => "minor-moon",
         }
+    }
+}
+
+/// Durable input to deterministic minor-body mesh and surface-appearance generation.
+/// Generated meshes and surface caches are presentation products, not authoritative data.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MinorBodyShapeDescriptor {
+    pub generator_version: u32,
+    pub seed: u64,
+}
+
+impl MinorBodyShapeDescriptor {
+    pub const fn is_valid(self) -> bool {
+        self.generator_version > 0
     }
 }
 
@@ -127,7 +145,8 @@ impl SpinState {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct OrbitalFrameRecord {
     pub id: OrbitalFrameId,
     pub parent_frame: Option<OrbitalFrameId>,
@@ -140,7 +159,8 @@ pub struct OrbitalFrameRecord {
     pub orbit_is_override: bool,
 }
 
-#[derive(Component, Clone, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct BodyRecord {
     pub id: BodyId,
     pub parent: Option<BodyId>,
@@ -158,6 +178,9 @@ pub struct BodyRecord {
     pub spin_is_override: bool,
     pub orbit: Option<OrbitElements>,
     pub orbit_is_override: bool,
+    /// Present only for minor moons; the generated mesh is rebuilt from this descriptor.
+    #[serde(default)]
+    pub minor_body_shape: Option<MinorBodyShapeDescriptor>,
     /// Generation result for gas giants; absent for stars, rocky planets and moons.
     pub ring_generation: Option<RingGenerationOutcome>,
 }

@@ -9,7 +9,10 @@ pub(super) fn parent_shadow_uniform(
     presentation: &PresentationState,
     body_records: &Query<&BodyRecord>,
 ) -> ParentShadowUniform {
-    if !matches!(kind, BodyKind::RockyMoon | BodyKind::IcyMoon) {
+    if !matches!(
+        kind,
+        BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+    ) {
         return ParentShadowUniform::default();
     }
     let Some(parent_index) = parent_index else {

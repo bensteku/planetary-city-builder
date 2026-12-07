@@ -13,6 +13,7 @@ pub enum BodyPath {
     StarCompanion { index: u8 },
     Planet { index: u8 },
     Moon { planet_index: u8, moon_index: u8 },
+    MinorMoon { planet_index: u8, minor_index: u16 },
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -52,6 +53,16 @@ impl BodyId {
             },
         }
     }
+
+    pub const fn minor_moon(system: SystemId, planet_index: u8, minor_index: u16) -> Self {
+        Self {
+            system,
+            path: BodyPath::MinorMoon {
+                planet_index,
+                minor_index,
+            },
+        }
+    }
 }
 
 impl fmt::Display for BodyId {
@@ -72,6 +83,14 @@ impl fmt::Display for BodyId {
                 "system-{}/planet-{planet_index}/moon-{moon_index}",
                 self.system.0
             ),
+            BodyPath::MinorMoon {
+                planet_index,
+                minor_index,
+            } => write!(
+                formatter,
+                "system-{}/planet-{planet_index}/minor-moon-{minor_index}",
+                self.system.0
+            ),
         }
     }
 }
@@ -81,7 +100,7 @@ pub struct ParseBodyIdError;
 
 impl fmt::Display for ParseBodyIdError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("invalid body id; expected system-N/star, system-N/planet-N, or system-N/planet-N/moon-N")
+        formatter.write_str("invalid body id; expected system-N/star, system-N/planet-N, or a moon path under a planet")
     }
 }
 
@@ -116,7 +135,7 @@ impl FromStr for BodyId {
         {
             match parts.next() {
                 None => Self::planet(system, planet_index),
-                Some(moon) => {
+                Some(moon) if moon.starts_with("moon-") => {
                     let moon_index = moon
                         .strip_prefix("moon-")
                         .and_then(|number| number.parse::<u8>().ok())
@@ -125,6 +144,16 @@ impl FromStr for BodyId {
                         return Err(ParseBodyIdError);
                     }
                     Self::moon(system, planet_index, moon_index)
+                }
+                Some(minor_moon) => {
+                    let minor_index = minor_moon
+                        .strip_prefix("minor-moon-")
+                        .and_then(|number| number.parse::<u16>().ok())
+                        .ok_or(ParseBodyIdError)?;
+                    if parts.next().is_some() {
+                        return Err(ParseBodyIdError);
+                    }
+                    Self::minor_moon(system, planet_index, minor_index)
                 }
             }
         } else {

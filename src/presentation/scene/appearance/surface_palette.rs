@@ -134,9 +134,17 @@ pub(super) fn generate_surface_palette(
                     noise: 0.33,
                 },
             };
-            (palette.profile, 1.0, palette)
+            (
+                palette.profile,
+                if body.kind == BodyKind::MinorMoon {
+                    4.0
+                } else {
+                    1.0
+                },
+                palette,
+            )
         }
-        BodyKind::RockyMoon => {
+        BodyKind::RockyMoon | BodyKind::MinorMoon => {
             let palette = match random.next_u64() % 3 {
                 0 => AppearancePalette {
                     profile: "lunar-regolith",

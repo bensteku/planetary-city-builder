@@ -4,7 +4,9 @@ use super::{
         SolarMappedMaterial, SolarMappedUniform, body_material_for_kind, solar_luminous_power_lm,
         surface_appearance,
     },
-    geometry::{SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes},
+    geometry::{
+        MinorBodyShapeMeshCache, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
+    },
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
         RingPresentationTelemetry, RingProxy, SelectionIndicator, SharedSphereMeshes, StarLight,
@@ -31,6 +33,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     metadata: Res<GeneratedSystemMetadata>,
     display_scale: Res<DisplayScale>,
     mut presentation: ResMut<PresentationState>,
+    mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
 ) {
     let sphere_meshes = create_sphere_lod_meshes(&mut meshes);
     let ring_mesh = create_ring_mesh(&mut meshes);
@@ -48,6 +51,8 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         &mut commands,
         &sphere_meshes,
         &ring_mesh,
+        &mut meshes,
+        &mut minor_body_mesh_cache,
         bodies,
         frames,
         metadata.seed,
@@ -94,6 +99,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
     commands: &mut Commands,
     sphere_meshes: &SharedSphereMeshes,
     ring_mesh: &Handle<Mesh>,
+    meshes: &mut Assets<Mesh>,
+    minor_body_mesh_cache: &mut MinorBodyShapeMeshCache,
     mut bodies: Vec<(Entity, BodyRecord)>,
     mut frames: Vec<(Entity, OrbitalFrameRecord)>,
     system_seed: u64,
@@ -160,6 +167,14 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 params: SolarMappedUniform::from_appearance(appearance),
             },
         });
+        let minor_mesh_levels = (record.kind == BodyKind::MinorMoon)
+            .then_some(record.minor_body_shape)
+            .flatten()
+            .and_then(|descriptor| minor_body_mesh_cache.get_or_create(descriptor, meshes));
+        let initial_mesh = minor_mesh_levels.as_ref().map_or_else(
+            || sphere_meshes.levels[0].clone(),
+            |levels| levels[0].clone(),
+        );
         let proxy_entity = commands
             .spawn((
                 Name::new(format!("visual proxy for {}", record.id)),
@@ -167,7 +182,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
                     body_id: record.id,
                     mesh_lod_index: 0,
                 },
-                Mesh3d(sphere_meshes.levels[0].clone()),
+                Mesh3d(initial_mesh),
                 MeshMaterial3d(material.clone()),
                 Transform::from_scale(Vec3::splat(presentation_radius)),
             ))

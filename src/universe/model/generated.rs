@@ -1,6 +1,9 @@
+use serde::{Deserialize, Serialize};
+
 use super::{BodyRecord, GenerationConfig, OrbitalFrameRecord, ResolvedGenerationConfig, SystemId};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct GeneratedSystem {
     pub id: SystemId,
     pub seed: u64,

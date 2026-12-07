@@ -782,29 +782,40 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     // Relief and mesh LOD morphing may move the render proxy, but must not rotate,
     // stretch, or reflect a generated storm field as those positions change.
     let body_local_direction = normalize(vertex.position);
+    let surface_kind = solar_mapped_lighting.surface.x;
+    // Minor-body meshes store bounded radial shape variation in vertex length.
+    // Other sphere meshes remain unit length and follow the existing shader relief.
+    let keep_mesh_radius = surface_kind > 3.5;
     // Color stores parent endpoint A; UV0 and UV1 store endpoint B. These
     // procedural spheres do not use texture coordinates, so emit zero UVs.
-    let parent_a = normalize(vertex.color.xyz * 2.0 - vec3<f32>(1.0));
-    let parent_b = normalize(vec3<f32>(
+    let parent_a_raw = vertex.color.xyz * 2.0 - vec3<f32>(1.0);
+    let parent_b_raw = vec3<f32>(
         vertex.uv * 2.0 - vec2<f32>(1.0),
         vertex.uv_b.x * 2.0 - 1.0
-    ));
+    );
+    let parent_a = normalize(parent_a_raw);
+    let parent_b = normalize(parent_b_raw);
+    let parent_a_radius = select(1.0, length(parent_a_raw), keep_mesh_radius);
+    let parent_b_radius = select(1.0, length(parent_b_raw), keep_mesh_radius);
     let morph = solar_mapped_lighting.lod.x;
-    let surface_kind = solar_mapped_lighting.surface.x;
-    if dot(parent_a - parent_b, parent_a - parent_b) < 0.00000001 {
+    let fine_radius = select(1.0, length(vertex.position), keep_mesh_radius);
+    if dot(parent_a_raw - parent_b_raw, parent_a_raw - parent_b_raw) < 0.00000001 {
         // Reused parent vertices already lie on the fine mesh; evaluate the
         // displaced point once instead of doing redundant edge and fine work.
-        let point = displaced_surface_point(parent_a, surface_kind);
+        var point = displaced_surface_point(parent_a, surface_kind);
+        point.position = point.position * parent_a_radius;
         vertex.position = point.position;
         vertex.normal = point.normal;
     } else if morph < 0.9999 {
         // Morph against the already displaced parent edge. This makes each
         // finer icosphere exactly coincide with its parent mesh at morph=0,
         // including shader relief, removing the visible one-step LOD pop.
-        let parent_a_surface = displaced_surface_point(parent_a, surface_kind);
+        var parent_a_surface = displaced_surface_point(parent_a, surface_kind);
+        parent_a_surface.position = parent_a_surface.position * parent_a_radius;
         var parent_b_surface = parent_a_surface;
         if distance(parent_a, parent_b) > 0.000001 {
             parent_b_surface = displaced_surface_point(parent_b, surface_kind);
+            parent_b_surface.position = parent_b_surface.position * parent_b_radius;
         }
         let parent_position = (parent_a_surface.position + parent_b_surface.position) * 0.5;
         let parent_normal = normalize(parent_a_surface.normal + parent_b_surface.normal);
@@ -813,12 +824,14 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
             vertex.position = parent_position;
             vertex.normal = parent_normal;
         } else {
-            let fine_point = displaced_surface_point(normalize(vertex.position), surface_kind);
+            var fine_point = displaced_surface_point(body_local_direction, surface_kind);
+            fine_point.position = fine_point.position * fine_radius;
             vertex.position = mix(parent_position, fine_point.position, morph);
             vertex.normal = normalize(mix(parent_normal, fine_point.normal, morph));
         }
     } else {
-        let point = displaced_surface_point(normalize(vertex.position), surface_kind);
+        var point = displaced_surface_point(body_local_direction, surface_kind);
+        point.position = point.position * fine_radius;
         vertex.position = point.position;
         vertex.normal = point.normal;
     }

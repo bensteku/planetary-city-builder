@@ -1,6 +1,6 @@
 use super::{
     appearance::{RingDisplayMaterial, SolarMappedMaterial},
-    geometry::SharedRingMesh,
+    geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
     setup::populate_presentation,
     state::{
         PendingSystemReplacement, PresentationState, RegenerationDiagnostics, SharedSphereMeshes,
@@ -12,6 +12,7 @@ use crate::universe::GeneratedSystemMetadata;
 use bevy::prelude::*;
 use std::time::Instant;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply_pending_regeneration(
     mut commands: Commands,
     mut pending: ResMut<PendingSystemReplacement>,
@@ -22,6 +23,8 @@ pub(super) fn apply_pending_regeneration(
     mut diagnostics: ResMut<RegenerationDiagnostics>,
     sphere_meshes: Res<SharedSphereMeshes>,
     ring_mesh: Res<SharedRingMesh>,
+    mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     star_lights: Query<Entity, With<StarLight>>,
@@ -52,6 +55,8 @@ pub(super) fn apply_pending_regeneration(
         commands.entity(entity).despawn();
     }
 
+    minor_body_mesh_cache.clear(&mut meshes);
+
     let system = replacement.system;
     *metadata = GeneratedSystemMetadata {
         id: system.id,
@@ -78,6 +83,8 @@ pub(super) fn apply_pending_regeneration(
         &mut commands,
         &sphere_meshes,
         &ring_mesh.0,
+        &mut meshes,
+        &mut minor_body_mesh_cache,
         bodies,
         frames,
         metadata.seed,

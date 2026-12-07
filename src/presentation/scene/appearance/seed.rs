@@ -13,6 +13,10 @@ pub(in crate::presentation::scene::appearance) fn surface_seed(
             planet_index,
             moon_index,
         } => 0x40 | (u64::from(planet_index) << 8) | u64::from(moon_index),
+        BodyPath::MinorMoon {
+            planet_index,
+            minor_index,
+        } => 0x50 | (u64::from(planet_index) << 16) | u64::from(minor_index),
     };
     mix_seed(
         system_seed

@@ -8,6 +8,7 @@ mod frame_edit;
 mod frame_positions;
 mod geometry;
 mod input;
+mod minor_body_regeneration;
 mod navigation;
 mod orbit_visuals;
 mod parent_shadow;
@@ -33,6 +34,9 @@ use state::PendingSystemReplacement;
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
+#[cfg(feature = "dev-control")]
+pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
+pub(super) use geometry::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeMeshCache};
 pub(super) use ring_motion::RingMotionClock;
 #[cfg(feature = "dev-control")]
 pub(super) use ring_motion::{
@@ -63,6 +67,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<NavigationState>()
         .init_resource::<ActionQueue>()
         .init_resource::<PresentationState>()
+        .init_resource::<MinorBodyShapeMeshCache>()
         .init_resource::<PendingSystemReplacement>()
         .init_resource::<RegenerationDiagnostics>()
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
