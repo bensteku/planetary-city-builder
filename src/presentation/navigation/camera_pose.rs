@@ -1,7 +1,7 @@
 use bevy::prelude::{Transform, Vec2, Vec3};
 
 const ORBIT_PITCH_LIMIT_RAD: f32 = 1.45;
-const MAX_CAMERA_DISTANCE: f32 = 2_000.0;
+pub(super) const MAX_CAMERA_DISTANCE: f32 = 2_000.0;
 const MOUSE_ZOOM_LOG_STEP: f32 = 0.18;
 // A full-height drag moves the target by half the vertical view span.
 const PAN_SPEED_FACTOR: f32 = 0.5;

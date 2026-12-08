@@ -9,6 +9,9 @@ use super::{
     picking::PickCandidate,
 };
 
+#[cfg(test)]
+use super::camera_pose::MAX_CAMERA_DISTANCE;
+
 const OVERVIEW_MIN_DISTANCE: f32 = 10.0;
 const MAX_FOCUS_PAN_DISTANCE: f32 = 10.0;
 const FOCUS_TRANSITION_SECONDS: f32 = 0.75;

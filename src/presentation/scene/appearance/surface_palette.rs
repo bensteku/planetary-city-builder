@@ -134,15 +134,7 @@ pub(super) fn generate_surface_palette(
                     noise: 0.33,
                 },
             };
-            (
-                palette.profile,
-                if body.kind == BodyKind::MinorMoon {
-                    4.0
-                } else {
-                    1.0
-                },
-                palette,
-            )
+            (palette.profile, 1.0, palette)
         }
         BodyKind::RockyMoon | BodyKind::MinorMoon => {
             let palette = match random.next_u64() % 3 {
@@ -171,7 +163,12 @@ pub(super) fn generate_surface_palette(
                     noise: 0.30,
                 },
             };
-            (palette.profile, 1.0, palette)
+            let shader_kind = if body.kind == BodyKind::MinorMoon {
+                4.0
+            } else {
+                1.0
+            };
+            (palette.profile, shader_kind, palette)
         }
         BodyKind::IcyMoon => {
             let palette = match random.next_u64() % 3 {

@@ -37,6 +37,11 @@ pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
 pub(super) use geometry::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeMeshCache};
+#[cfg(feature = "dev-control")]
+pub(super) use geometry::{
+    minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
+    minor_body_shape_morphology,
+};
 pub(super) use ring_motion::RingMotionClock;
 #[cfg(feature = "dev-control")]
 pub(super) use ring_motion::{

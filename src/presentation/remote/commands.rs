@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest};
-use super::super::scene::MINOR_BODY_SHAPE_TUNING;
+use super::super::scene::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING};
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
@@ -99,15 +99,24 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         "minor_moon_schema": {
             "body_kind": "minor-moon",
             "body_field": "bodies[].minor_body_shape",
-            "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded irregular icosphere mesh",
-            "shape_presentation": "bodies[].minor_body_shape_presentation reports mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
+            "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded mesh with triaxial, bilobate, impact-sculpted, faceted, or equatorial-ridge morphology",
+            "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
             "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",
             "shape_tuning": {
-                "axis_scale_base": MINOR_BODY_SHAPE_TUNING.axis_scale_base,
-                "axis_scale_variance": MINOR_BODY_SHAPE_TUNING.axis_scale_variance,
+                "supported_versions": [1, MINOR_BODY_SHAPE_GENERATOR_VERSION],
+                "morphology_families": ["triaxial", "bilobate", "impact-sculpted", "faceted", "equatorial-ridge"],
+                "family_weights": MINOR_BODY_SHAPE_TUNING.family_weights,
+                "axis_scale_range": MINOR_BODY_SHAPE_TUNING.axis_scale_range,
                 "noise_frequencies": MINOR_BODY_SHAPE_TUNING.noise_frequencies,
                 "noise_amplitudes": MINOR_BODY_SHAPE_TUNING.noise_amplitudes,
-                "radial_bounds": MINOR_BODY_SHAPE_TUNING.radial_bounds
+                "radial_bounds": MINOR_BODY_SHAPE_TUNING.radial_bounds,
+                "lobe_strength_range": MINOR_BODY_SHAPE_TUNING.lobe_strength_range,
+                "dent_depth_range": MINOR_BODY_SHAPE_TUNING.dent_depth_range,
+                "dent_angular_radius_rad_range": MINOR_BODY_SHAPE_TUNING.dent_angular_radius_rad_range,
+                "ridge_height_range": MINOR_BODY_SHAPE_TUNING.ridge_height_range,
+                "ridge_width_rad_range": MINOR_BODY_SHAPE_TUNING.ridge_width_rad_range,
+                "facet_plane_count": MINOR_BODY_SHAPE_TUNING.facet_plane_count,
+                "facet_plane_offset_range": MINOR_BODY_SHAPE_TUNING.facet_plane_offset_range
             },
             "closeup_frame": "game.inspect.minor_body_closeup; focus switches to physical scale, rebases display coordinates around the selected body using DVec3 subtraction before f32 conversion, and keeps the host, direct satellite siblings, and system stars as context; automatic return threshold is reported in display units",
             "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",

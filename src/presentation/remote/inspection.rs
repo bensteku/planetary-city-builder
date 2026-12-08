@@ -15,10 +15,12 @@ use super::super::{
         MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache, PresentationState,
         RING_TIME_RATE_BLEND_END_MULTIPLIER, RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
         RegenerationDiagnostics, RingMotionClock, SystemCamera, evaluate_jet_phases,
-        evaluate_storm_motion, ring_effective_time_rate, ring_presentation_time_multiplier,
+        evaluate_storm_motion, minor_body_shape_axis_scales,
+        minor_body_shape_feature_axis_body_local, minor_body_shape_morphology,
+        ring_effective_time_rate, ring_presentation_time_multiplier,
     },
 };
-use super::{navigation_mode_name, rejected};
+use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
     BodyKind, BodyPath, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord,
     RING_CROSSING_MINOR_MOON_INDEX, RingGenerationOutcome, SandboxClock,
@@ -273,6 +275,16 @@ pub(super) fn inspect_scene(
             let minor_body_shape_presentation = record.minor_body_shape.map(|descriptor| {
                 json!({
                     "generator_version": descriptor.generator_version,
+                    "morphology": minor_body_shape_morphology(descriptor),
+                    "axis_scales": minor_body_shape_axis_scales(descriptor),
+                    "feature_axis_body_local": minor_body_shape_feature_axis_body_local(descriptor),
+                    "shader_surface_kind": body.appearance.shader_kind,
+                    "render_mesh": minor_body_render_mesh_diagnostic(
+                        world,
+                        body.proxy_entity,
+                        descriptor,
+                        minor_shape_cache,
+                    ),
                     "lod_level_count": MINOR_BODY_LOD_LEVEL_COUNT,
                     "mesh_cached": minor_shape_cache.contains(descriptor),
                     "closeup_active": presentation.minor_body_local_view.is_some_and(|view| view.body_id == body.body_id)
@@ -388,12 +400,21 @@ pub(super) fn inspect_scene(
         },
         "minor_body_shape_generation": {
             "generator_version": MINOR_BODY_SHAPE_GENERATOR_VERSION,
+            "supported_versions": [1, MINOR_BODY_SHAPE_GENERATOR_VERSION],
+            "morphology_families": ["triaxial", "bilobate", "impact-sculpted", "faceted", "equatorial-ridge"],
+            "family_weights": MINOR_BODY_SHAPE_TUNING.family_weights,
             "lod_level_count": MINOR_BODY_LOD_LEVEL_COUNT,
-            "axis_scale_base": MINOR_BODY_SHAPE_TUNING.axis_scale_base,
-            "axis_scale_variance": MINOR_BODY_SHAPE_TUNING.axis_scale_variance,
+            "axis_scale_range": MINOR_BODY_SHAPE_TUNING.axis_scale_range,
             "noise_frequencies": MINOR_BODY_SHAPE_TUNING.noise_frequencies,
             "noise_amplitudes": MINOR_BODY_SHAPE_TUNING.noise_amplitudes,
-            "radial_bounds": MINOR_BODY_SHAPE_TUNING.radial_bounds
+            "radial_bounds": MINOR_BODY_SHAPE_TUNING.radial_bounds,
+            "lobe_strength_range": MINOR_BODY_SHAPE_TUNING.lobe_strength_range,
+            "dent_depth_range": MINOR_BODY_SHAPE_TUNING.dent_depth_range,
+            "dent_angular_radius_rad_range": MINOR_BODY_SHAPE_TUNING.dent_angular_radius_rad_range,
+            "ridge_height_range": MINOR_BODY_SHAPE_TUNING.ridge_height_range,
+            "ridge_width_rad_range": MINOR_BODY_SHAPE_TUNING.ridge_width_rad_range,
+            "facet_plane_count": MINOR_BODY_SHAPE_TUNING.facet_plane_count,
+            "facet_plane_offset_range": MINOR_BODY_SHAPE_TUNING.facet_plane_offset_range
         },
         "clock": {
             "elapsed_seconds": clock.elapsed_seconds(),

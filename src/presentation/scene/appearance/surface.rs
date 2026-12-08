@@ -32,7 +32,7 @@ pub(in crate::presentation) struct SurfaceAppearance {
     pub(in crate::presentation) band_traits: [[f32; 4]; MAX_GAS_GIANT_BANDS],
     pub(in crate::presentation) jet_speed_multipliers: [f32; MAX_GAS_GIANT_BANDS],
     pub(in crate::presentation) marbled_style: bool,
-    pub(in crate::presentation::scene) shader_kind: f32,
+    pub(in crate::presentation) shader_kind: f32,
     pub(in crate::presentation) band_strength: f32,
     pub(in crate::presentation) crater_strength: f32,
     pub(in crate::presentation) noise_strength: f32,

@@ -11,12 +11,14 @@ use self::{
     capture::capture_scene,
     commands::{command_status, describe, run_scenario, submit_action},
     inspection::inspect_scene,
+    mesh_diagnostics::minor_body_render_mesh_diagnostic,
 };
 use super::{actions::ACTION_SCHEMA_VERSION, navigation::NavigationMode};
 
 mod capture;
 mod commands;
 mod inspection;
+mod mesh_diagnostics;
 
 const GAME_METHODS: [&str; 6] = [
     "game.describe",

@@ -28,7 +28,7 @@ fn different_seed_changes_the_generated_model() {
 }
 
 #[test]
-fn configured_planet_inclination_is_generated_and_inherited_by_moons() {
+fn configured_planet_inclination_is_generated_for_planets() {
     let inclination_rad = 5.0_f64.to_radians();
     let config = GenerationConfig {
         overrides: GenerationOverrides {
@@ -39,7 +39,11 @@ fn configured_planet_inclination_is_generated_and_inherited_by_moons() {
     };
     let system = generate_system(SystemId(7), 42, &config).expect("configured inclination");
 
-    for body in system.bodies.iter().filter(|body| body.orbit.is_some()) {
+    for body in system
+        .bodies
+        .iter()
+        .filter(|body| matches!(body.id.path, BodyPath::Planet { .. }))
+    {
         let orbit = body.orbit.unwrap();
         assert_eq!(orbit.inclination_rad, inclination_rad);
     }
@@ -175,6 +179,7 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                     .iter()
                     .find(|parent| Some(parent.id) == body.parent)
                     .expect("moon parent exists");
+                let planet_orbit = parent.orbit.expect("moon host has a stellar orbit");
                 assert_eq!(
                     parent.id.path,
                     BodyPath::Planet {
@@ -185,11 +190,12 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                 assert!(body.radius_m >= settings.moon_radius_m.min);
                 assert!(settings.moon_density_kg_m3.contains(density_kg_m3));
                 assert!(settings.moon_eccentricity.contains(orbit.eccentricity));
-                let planet_orbit = parent.orbit.unwrap();
-                assert_eq!(orbit.inclination_rad, planet_orbit.inclination_rad);
-                assert_eq!(
-                    orbit.longitude_ascending_node_rad,
-                    planet_orbit.longitude_ascending_node_rad
+                let [orbit_x, orbit_y, orbit_z] = orbital_plane_normal(orbit);
+                let [spin_x, spin_y, spin_z] = parent.spin.pole_system;
+                let spin_alignment = orbit_x * spin_x + orbit_y * spin_y + orbit_z * spin_z;
+                assert!(
+                    spin_alignment > 0.99,
+                    "moon orbit is not near the host equator"
                 );
                 let hill_radius_m = planet_orbit.semi_major_axis_m
                     * (1.0 - planet_orbit.eccentricity)
@@ -198,6 +204,40 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                 assert!(orbit.semi_major_axis_m * (1.0 - orbit.eccentricity) >= inner_m);
                 assert!(
                     orbit.semi_major_axis_m * (1.0 + orbit.eccentricity) <= 0.3 * hill_radius_m
+                );
+            }
+            BodyPath::MinorMoon {
+                planet_index,
+                minor_index,
+            } => {
+                assert_eq!(
+                    body.id,
+                    BodyId::minor_moon(system.id, planet_index, minor_index)
+                );
+                assert_eq!(body.kind, BodyKind::MinorMoon);
+                let parent = system
+                    .bodies
+                    .iter()
+                    .find(|parent| Some(parent.id) == body.parent)
+                    .expect("minor moon host exists");
+                assert_eq!(
+                    parent.id.path,
+                    BodyPath::Planet {
+                        index: planet_index
+                    }
+                );
+                assert!(settings.minor_moons.radius_m.contains(body.radius_m));
+                assert!(settings.minor_moons.density_kg_m3.contains(density_kg_m3));
+                assert!(body.minor_body_shape.is_some_and(|shape| shape.is_valid()));
+                assert!(
+                    settings
+                        .minor_moons
+                        .cold_eccentricity
+                        .contains(orbit.eccentricity)
+                        || settings
+                            .minor_moons
+                            .high_eccentricity
+                            .contains(orbit.eccentricity)
                 );
             }
             BodyPath::Star => assert_eq!(body.kind, BodyKind::Star),
@@ -379,5 +419,16 @@ fn ecs_install_keeps_domain_ids_separate_from_runtime_entities() {
 #[test]
 fn summary_is_stable_and_matches_the_golden_fixture() {
     let actual = format_system_summary(&generated(42));
-    assert_eq!(actual, include_str!("fixtures/system_seed_42.txt"));
+    let expected = include_str!("fixtures/system_seed_42.txt").replace("\r\n", "\n");
+    assert_eq!(actual, expected);
+}
+
+fn orbital_plane_normal(orbit: planetary_city_builder::universe::OrbitElements) -> [f64; 3] {
+    let (sin_inclination, cos_inclination) = orbit.inclination_rad.sin_cos();
+    let (sin_node, cos_node) = orbit.longitude_ascending_node_rad.sin_cos();
+    [
+        sin_inclination * sin_node,
+        -sin_inclination * cos_node,
+        cos_inclination,
+    ]
 }
