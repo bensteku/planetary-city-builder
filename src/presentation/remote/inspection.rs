@@ -400,7 +400,7 @@ pub(super) fn inspect_scene(
         },
         "minor_body_shape_generation": {
             "generator_version": MINOR_BODY_SHAPE_GENERATOR_VERSION,
-            "supported_versions": [1, MINOR_BODY_SHAPE_GENERATOR_VERSION],
+            "supported_versions": [MINOR_BODY_SHAPE_GENERATOR_VERSION],
             "morphology_families": ["triaxial", "bilobate", "impact-sculpted", "faceted", "equatorial-ridge"],
             "family_weights": MINOR_BODY_SHAPE_TUNING.family_weights,
             "lod_level_count": MINOR_BODY_LOD_LEVEL_COUNT,

@@ -103,7 +103,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
             "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",
             "shape_tuning": {
-                "supported_versions": [1, MINOR_BODY_SHAPE_GENERATOR_VERSION],
+                "supported_versions": [MINOR_BODY_SHAPE_GENERATOR_VERSION],
                 "morphology_families": ["triaxial", "bilobate", "impact-sculpted", "faceted", "equatorial-ridge"],
                 "family_weights": MINOR_BODY_SHAPE_TUNING.family_weights,
                 "axis_scale_range": MINOR_BODY_SHAPE_TUNING.axis_scale_range,

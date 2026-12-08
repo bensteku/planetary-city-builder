@@ -12,8 +12,7 @@ use super::minor_body_shape_v2::{
     feature_axis_body_local as v2_feature_axis_body_local, morphology_name as v2_morphology_name,
 };
 use super::{
-    minor_body_mesh::MINOR_BODY_LOD_LEVEL_COUNT, minor_body_shape_v1,
-    minor_body_shape_v2::MinorBodyShapeProfile,
+    minor_body_mesh::MINOR_BODY_LOD_LEVEL_COUNT, minor_body_shape_v2::MinorBodyShapeProfile,
 };
 
 const FIRST_LOD_SUBDIVISION: u32 = 1;
@@ -26,43 +25,26 @@ pub(super) struct ShapeSample {
 }
 
 struct ShapeGenerator {
-    seed: u64,
-    v2_profile: Option<MinorBodyShapeProfile>,
+    profile: MinorBodyShapeProfile,
 }
 
 impl ShapeGenerator {
     fn new(descriptor: MinorBodyShapeDescriptor) -> Option<Self> {
-        match descriptor.generator_version {
-            1 => Some(Self {
-                seed: descriptor.seed,
-                v2_profile: None,
-            }),
-            MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(Self {
-                seed: descriptor.seed,
-                v2_profile: Some(MinorBodyShapeProfile::new(descriptor.seed)),
-            }),
-            _ => None,
+        if descriptor.generator_version != MINOR_BODY_SHAPE_GENERATOR_VERSION {
+            return None;
         }
+
+        Some(Self {
+            profile: MinorBodyShapeProfile::new(descriptor.seed),
+        })
     }
 
     fn sample(&self, direction: Vec3) -> ShapeSample {
-        if let Some(profile) = &self.v2_profile {
-            profile.sample(direction)
-        } else {
-            let point = self.point(direction);
-            ShapeSample {
-                point,
-                normal: point.normalize_or_zero(),
-            }
-        }
+        self.profile.sample(direction)
     }
 
     fn point(&self, direction: Vec3) -> Vec3 {
-        if let Some(profile) = &self.v2_profile {
-            profile.point(direction)
-        } else {
-            minor_body_shape_v1::point(direction, self.seed)
-        }
+        self.profile.point(direction)
     }
 }
 
@@ -167,7 +149,6 @@ pub(in crate::presentation) fn morphology_name(
     descriptor: MinorBodyShapeDescriptor,
 ) -> Option<&'static str> {
     match descriptor.generator_version {
-        1 => Some("rounded-v1"),
         MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(v2_morphology_name(descriptor.seed)),
         _ => None,
     }
@@ -293,21 +274,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_descriptors_keep_their_reconstruction_path() {
-        let descriptor = MinorBodyShapeDescriptor {
-            generator_version: 1,
-            seed: 808_103_831_862_489_500,
-        };
-        let sample = ShapeGenerator::new(descriptor)
-            .expect("version 1 remains supported")
-            .sample(Vec3::Z);
+    fn only_current_shape_generator_version_is_supported() {
+        let seed = 808_103_831_862_489_500;
+        let sample = ShapeGenerator::new(MinorBodyShapeDescriptor {
+            generator_version: MINOR_BODY_SHAPE_GENERATOR_VERSION,
+            seed,
+        })
+        .expect("current generator version is supported")
+        .sample(Vec3::Z);
 
         assert!(sample.point.is_finite());
         assert!(sample.normal.is_finite());
         assert!(
             ShapeGenerator::new(MinorBodyShapeDescriptor {
+                generator_version: 1,
+                seed,
+            })
+            .is_none()
+        );
+        assert!(
+            ShapeGenerator::new(MinorBodyShapeDescriptor {
                 generator_version: 99,
-                seed: descriptor.seed,
+                seed,
             })
             .is_none()
         );

@@ -1,7 +1,6 @@
 mod minor_body_mesh;
 mod minor_body_shape;
 mod minor_body_shape_noise;
-mod minor_body_shape_v1;
 mod minor_body_shape_v2;
 mod orbit;
 mod ring_mesh;

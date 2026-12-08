@@ -39,7 +39,7 @@ pub struct MinorBodyShapeDescriptor {
 
 impl MinorBodyShapeDescriptor {
     pub const fn is_valid(self) -> bool {
-        self.generator_version > 0
+        self.generator_version == MINOR_BODY_SHAPE_GENERATOR_VERSION
     }
 }
 
