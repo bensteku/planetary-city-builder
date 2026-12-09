@@ -25,7 +25,8 @@ pub(in crate::presentation::scene) fn create_ring_mesh(meshes: &mut Assets<Mesh>
             let position = [direction[0] * radius, direction[1] * radius, 0.0];
             positions.push(position);
             normals.push([0.0, 0.0, 1.0]);
-            uvs.push([position[0] * 0.5 + 0.5, position[1] * 0.5 + 0.5]);
+            // These carrier UVs are overwritten by the shader after radial remapping.
+            uvs.push([position[0], position[1]]);
         }
     }
 

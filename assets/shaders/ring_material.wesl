@@ -279,8 +279,8 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     var vertex = decompress_vertex(vertex_input, vertex_index);
 
     // The shared mesh is a flat annulus with a normalized inner radius of 0.5.
-    // Map that edge to this profile's generated inner radius without changing
-    // the material coordinates or creating geometric thickness.
+    // Map that edge to this profile's generated inner radius without creating
+    // geometric thickness. The fragment coordinate is exported after this map.
     let mesh_radius = length(vertex.position.xy);
     let radial_fraction = clamp((mesh_radius - 0.5) * 2.0, 0.0, 1.0);
     let mapped_radius = mix(ring_display.profile.x, 1.0, radial_fraction);
@@ -308,9 +308,8 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     out.world_normal = mesh_functions::mesh_normal_local_to_world(vertex.normal, vertex_index);
 }
 @if(VERTEX_UVS_A)
-    out.uv = vertex.uv * 2.0 - vec2<f32>(1.0);
-@if(VERTEX_UVS_B)
-    out.uv_b = vec2<f32>(0.0);
+    // Every ring fragment uses the actual post-remap ring-plane position.
+    out.uv = vertex.position.xy;
 @if(VERTEX_COLORS)
     out.color = vec4<f32>(1.0);
     return out;
@@ -323,8 +322,12 @@ fn fragment(
 ) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let ring_position = in.uv;
-    let mesh_radius = length(ring_position);
-    let radial_fraction = clamp((mesh_radius - 0.5) * 2.0, 0.0, 1.0);
+    let radial_fraction = clamp(
+        (length(ring_position) - ring_display.profile.x)
+            / max(1.0 - ring_display.profile.x, 0.0001),
+        0.0,
+        1.0,
+    );
     let radial_footprint = max(fwidth(radial_fraction), 0.00001);
     let inner_coverage = smoothstep(0.0, radial_footprint, radial_fraction);
     let outer_coverage = 1.0 - smoothstep(1.0 - radial_footprint, 1.0, radial_fraction);
@@ -363,7 +366,7 @@ fn fragment(
     let phase = ring_display.motion.z + phase_offset * differential_motion_weight;
     let radial_width_fraction = max(1.0 - ring_display.profile.x, 0.0001);
     let static_angular_distance_in_widths =
-        static_angle * mesh_radius / radial_width_fraction;
+        static_angle * length(ring_position) / radial_width_fraction;
     let clump_coordinate = vec2<f32>(
         radial_fraction * 5.5,
         static_angular_distance_in_widths * 0.28,
