@@ -11,14 +11,17 @@ import package::shaders::ring_profile::{
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
     prepass::io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
-    render::{mesh_functions, view_transformations::position_world_to_clip},
+    render::{
+        mesh_functions,
+        view_transformations::{direction_world_to_view, position_view_to_clip},
+    },
     deferred::functions::deferred_output,
 };
 @else
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
     mesh_functions,
-    view_transformations::position_world_to_clip,
+    view_transformations::{direction_world_to_view, position_view_to_clip},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
@@ -293,7 +296,20 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
         world_from_local,
         vec4<f32>(vertex.position, 1.0),
     );
-    out.position = position_world_to_clip(out.world_position.xyz);
+
+    // Keep the ring's small vertex offsets separate from its display-space
+    // center until after view rotation to avoid close-view world-space jitter.
+    let outer_radius_display = ring_display.closeup_camera.w
+        * ring_display.lighting.profile.y;
+    let camera_to_ring_center_world = -ring_display.basis_u.xyz * ring_display.closeup_camera.x
+        - ring_display.basis_v.xyz * ring_display.closeup_camera.y
+        - ring_display.basis_n.xyz * ring_display.closeup_camera.z;
+    let ring_vertex_offset_world = ring_display.basis_u.xyz
+        * (vertex.position.x * outer_radius_display)
+        + ring_display.basis_v.xyz * (vertex.position.y * outer_radius_display);
+    let camera_relative_world = camera_to_ring_center_world + ring_vertex_offset_world;
+    let camera_relative_view = direction_world_to_view(camera_relative_world);
+    out.position = position_view_to_clip(camera_relative_view);
 @if(PREPASS_PIPELINE) {
     @if(UNCLIPPED_DEPTH_ORTHO_EMULATION) {
         out.unclipped_depth = out.position.z;
