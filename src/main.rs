@@ -19,8 +19,8 @@ fn main() {
         }
     };
     let mut default_generation_config = GenerationConfig::default();
-    // This startup fixture showcases dense rings and a deterministic ring-crossing minor
-    // body, while the major-moon planner keeps major moons beyond dense ring bands.
+    // This startup fixture showcases dense rings with paired embedded and ring-crossing
+    // minor-body specimens, while major moons stay beyond dense ring bands.
     default_generation_config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
         0.1 * ASTRONOMICAL_UNIT_M,
         10.0 * ASTRONOMICAL_UNIT_M,
@@ -37,6 +37,9 @@ fn main() {
     default_generation_config
         .minor_moons
         .force_ring_crossing_specimen = true;
+    default_generation_config
+        .minor_moons
+        .force_ring_embedded_specimen = true;
     let generated_system = generate_system(SystemId(1), 1225, &default_generation_config)
         .expect("the default system configuration is valid");
 

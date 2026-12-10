@@ -83,6 +83,8 @@ pub struct MinorMoonGenerationSettings {
     pub spin_period_s: ValueRange,
     /// Adds one stable, seeded ring-crossing specimen to a host with generated rings.
     pub force_ring_crossing_specimen: bool,
+    /// Adds one stable, seeded coplanar specimen inside the generated ring annulus.
+    pub force_ring_embedded_specimen: bool,
     /// Minimum host-equator tilt for the forced ring-crossing specimen, in radians.
     pub ring_crossing_inclination_rad: f64,
 }
@@ -99,6 +101,7 @@ impl Default for MinorMoonGenerationSettings {
             orbital_plane_tilt_std_dev_rad: 2.5_f64.to_radians(),
             spin_period_s: ValueRange::new(7_200.0, 86_400.0),
             force_ring_crossing_specimen: false,
+            force_ring_embedded_specimen: false,
             ring_crossing_inclination_rad: 5.0_f64.to_radians(),
         }
     }

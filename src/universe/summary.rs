@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::model::{
     ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, EARTH_MASS_KG, EARTH_RADIUS_M,
     GeneratedSystem, OrbitalFrameId, OrbitalFrameRecord, RING_CROSSING_MINOR_MOON_INDEX,
-    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M,
+    RING_EMBEDDED_MINOR_MOON_INDEX, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M,
 };
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
@@ -168,6 +168,15 @@ fn format_orbiting_body(
         }
     ) {
         line.push_str("  ring_crossing_specimen=true");
+    }
+    if matches!(
+        body.id.path,
+        BodyPath::MinorMoon {
+            minor_index: RING_EMBEDDED_MINOR_MOON_INDEX,
+            ..
+        }
+    ) {
+        line.push_str("  ring_embedded_specimen=true");
     }
 
     if let Some(orbit) = body.orbit {

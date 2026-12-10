@@ -23,7 +23,8 @@ use super::super::{
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
     BodyKind, BodyPath, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord,
-    RING_CROSSING_MINOR_MOON_INDEX, RingGenerationOutcome, SandboxClock,
+    RING_CROSSING_MINOR_MOON_INDEX, RING_EMBEDDED_MINOR_MOON_INDEX, RingGenerationOutcome,
+    SandboxClock,
 };
 
 #[derive(Deserialize)]
@@ -272,6 +273,13 @@ pub(super) fn inspect_scene(
                     ..
                 }
             );
+            let is_ring_embedded_specimen = matches!(
+                record.id.path,
+                BodyPath::MinorMoon {
+                    minor_index: RING_EMBEDDED_MINOR_MOON_INDEX,
+                    ..
+                }
+            );
             let minor_body_shape_presentation = record.minor_body_shape.map(|descriptor| {
                 json!({
                     "generator_version": descriptor.generator_version,
@@ -320,6 +328,7 @@ pub(super) fn inspect_scene(
                 "minor_body_shape_presentation": minor_body_shape_presentation,
                 "bulk_density_kg_m3": bulk_density_kg_m3,
                 "is_ring_crossing_specimen": is_ring_crossing_specimen,
+                "is_ring_embedded_specimen": is_ring_embedded_specimen,
                 "ring_generation": record.ring_generation,
                 "ring_presentation": ring_presentation,
             }))

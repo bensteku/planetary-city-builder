@@ -25,8 +25,9 @@ pub enum GenerationError {
     InvalidDerivedValue(&'static str),
     MissingForcedRingHost,
     ForcedRingUnavailable { host: super::model::BodyId },
-    MissingForcedRingCrossingHost,
+    MissingForcedRingSpecimenHost,
     ForcedRingCrossingUnavailable { host: super::model::BodyId },
+    ForcedRingEmbeddedUnavailable { host: super::model::BodyId },
 }
 
 impl fmt::Display for GenerationError {
@@ -55,13 +56,17 @@ impl fmt::Display for GenerationError {
                     "forced gas giant {host} has no stable ring region"
                 )
             }
-            Self::MissingForcedRingCrossingHost => write!(
+            Self::MissingForcedRingSpecimenHost => write!(
                 formatter,
-                "forced ring-crossing minor moon requires a gas giant with generated rings"
+                "forced ring-interaction minor-moon fixture requires a gas giant with generated rings"
             ),
             Self::ForcedRingCrossingUnavailable { host } => write!(
                 formatter,
                 "forced ring-crossing minor moon has no valid orbit around {host}"
+            ),
+            Self::ForcedRingEmbeddedUnavailable { host } => write!(
+                formatter,
+                "forced ring-embedded minor moon has no valid orbit around {host}"
             ),
         }
     }

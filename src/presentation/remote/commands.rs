@@ -125,7 +125,8 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             },
             "closeup_frame": "game.inspect.minor_body_closeup; focus switches to physical scale, rebases display coordinates around the selected body using DVec3 subtraction before f32 conversion, and keeps the host, direct satellite siblings, and system stars as context; automatic return threshold is reported in display units",
             "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",
-            "is_ring_crossing_specimen": "true for the reserved minor-moon ID slot used by the optional ring wake fixture"
+            "is_ring_crossing_specimen": "true for the reserved inclined minor-moon ID slot that passes through the ring plane",
+            "is_ring_embedded_specimen": "true for the reserved circular minor-moon ID slot embedded in the ring plane"
         },
         "minor_moon_generation_settings": {
             "count_per_planet": "minor_moons.count_per_planet; independent uniform integer range per eligible rocky planet or gas giant; default 0..=2",
@@ -137,6 +138,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "orbital_plane_tilt_std_dev_rad": "Rayleigh spread around the host spin equator, which defines its ring plane; default 2.5 degrees",
             "spin_period_s": "minor_moons.spin_period_s; logarithmically sampled spin-period range, default 7,200..86,400 s",
             "force_ring_crossing_specimen": "when true, adds one reserved-ID minor moon to the innermost gas giant with generated rings; generation errors if no such ring host exists",
+            "force_ring_embedded_specimen": "when true, adds one reserved-ID circular minor moon inside the innermost gas giant's ring annulus, exactly aligned with the host spin pole; generation errors if no such ring host exists",
             "ring_crossing_inclination_rad": "minimum tilt from the host equator for that fixture; default 5 degrees"
         },
         "body_presentation_schema": {
