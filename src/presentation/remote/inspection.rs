@@ -246,6 +246,8 @@ pub(super) fn inspect_scene(
                         "close_detail_weight_at_nearest_ring_patch": telemetry.close_detail_weight,
                         "close_particle_size_px": telemetry.close_particle_size_px,
                         "close_patch_distance_display": telemetry.close_patch_distance_display,
+                        "particle_detail_tier_weights": telemetry.detail_tier_weights,
+                        "particle_detail_tier_size_px": telemetry.detail_tier_size_px,
                         "parent_particle_weight": telemetry.parent_particle_weight,
                         "child_particle_weight": telemetry.child_particle_weight,
                         "parent_particle_size_px": telemetry.parent_particle_size_px,

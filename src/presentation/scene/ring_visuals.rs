@@ -20,8 +20,11 @@ use bevy::prelude::*;
 
 const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
-const PARTICLE_SPLIT_START_PARENT_DIAMETERS: f32 = 200.0;
-const PARTICLE_SPLIT_FULL_PARENT_DIAMETERS: f32 = 120.0;
+// Mirror the shader thresholds, measured in each active coarser tier's diameters.
+const PARTICLE_DETAIL_SPLIT_START_DIAMETERS: [f32; 4] = [200.0, 100.0, 80.0, 60.0];
+const PARTICLE_DETAIL_SPLIT_FULL_DIAMETERS: [f32; 4] = [120.0, 60.0, 48.0, 36.0];
+const PARTICLE_DETAIL_TIER_SPACING_SCALES: [f32; 5] =
+    [1.0, 0.202, 0.040_804, 0.008_242_408, 0.001_664_966_4];
 const CLOSE_DETAIL_PROXIMITY_START_HOST_RADII: f32 = 0.45;
 const CLOSE_DETAIL_PROXIMITY_END_HOST_RADII: f32 = 2.25;
 const SHEAR_DETAIL_FULL_CELLS_PER_PIXEL: f32 = 0.9;
@@ -151,11 +154,12 @@ pub(super) fn update_ring_proxies(
             focal_pixels,
         );
         let close_lod = close_metrics.weight;
-        let child_split = close_metrics.child_split_weight;
-        // The nearest-patch telemetry mirrors the shader's distance-driven
-        // parent/child split; local fragment distance drives actual rendering.
-        let parent_particle_weight = close_metrics.weight * (1.0 - child_split);
-        let child_particle_weight = close_metrics.weight * child_split;
+        // Nearest-patch telemetry mirrors the shader's local, distance-driven
+        // tier selection; each fragment independently selects its active pair.
+        let detail_tier_weights = close_metrics.detail_tier_weights;
+        let detail_tier_size_px = close_metrics.detail_tier_size_px;
+        let parent_particle_weight = detail_tier_weights[0];
+        let child_particle_weight = detail_tier_weights[1];
 
         let phase_field = evaluate_ring_phases(profile, body.mass_kg, elapsed_seconds);
         let visible_radial_pixel_span = projected_width_px.min(viewport_diagonal_px.max(1.0));
@@ -250,10 +254,12 @@ pub(super) fn update_ring_proxies(
             close_detail_weight: close_lod,
             close_particle_size_px: close_metrics.particle_size_px,
             close_patch_distance_display: close_metrics.nearest_distance_display,
+            detail_tier_weights,
+            detail_tier_size_px,
             parent_particle_weight,
             child_particle_weight,
-            parent_particle_size_px: close_metrics.particle_size_px,
-            child_particle_size_px: close_metrics.particle_size_px * 0.36,
+            parent_particle_size_px: detail_tier_size_px[0],
+            child_particle_size_px: detail_tier_size_px[1],
             procedural_particle_layer_active: close_lod > 0.001,
             view_plane_cosine,
             stellar_plane_incidence: star_plane_incidence,
@@ -275,9 +281,10 @@ pub(super) fn update_ring_proxies(
 #[derive(Clone, Copy)]
 struct CloseDetailMetrics {
     weight: f32,
-    child_split_weight: f32,
     particle_size_px: f32,
     nearest_distance_display: f32,
+    detail_tier_weights: [f32; 5],
+    detail_tier_size_px: [f32; 5],
 }
 
 fn close_detail_metrics(
@@ -292,9 +299,10 @@ fn close_detail_metrics(
     if !grain_size_display.is_finite() || grain_size_display <= 0.0 {
         return CloseDetailMetrics {
             weight: 0.0,
-            child_split_weight: 0.0,
             particle_size_px: 0.0,
             nearest_distance_display: f32::INFINITY,
+            detail_tier_weights: [0.0; 5],
+            detail_tier_size_px: [0.0; 5],
         };
     }
 
@@ -312,8 +320,8 @@ fn close_detail_metrics(
         -camera_local.z,
     );
     let nearest_distance_display = offset_to_surface.length();
-    // Keep pixel diameter as diagnostic data only. It no longer gates the
-    // visible representation or its parent/child tier.
+    // Keep pixel diameter as diagnostic data only. It does not gate the
+    // visible representation or the local distance-driven detail tiers.
     let lod_depth = nearest_distance_display.max(host_display_radius * 0.08);
     let particle_size_px = grain_size_display * focal_pixels / lod_depth;
     let proximity_distance_host_radii = nearest_distance_display / host_display_radius;
@@ -323,18 +331,43 @@ fn close_detail_metrics(
                 / (CLOSE_DETAIL_PROXIMITY_END_HOST_RADII - CLOSE_DETAIL_PROXIMITY_START_HOST_RADII),
         );
     let distance_in_parent_diameters = nearest_distance_display / grain_size_display;
-    let child_split_weight = 1.0
-        - smoothstep01(
-            (distance_in_parent_diameters - PARTICLE_SPLIT_FULL_PARENT_DIAMETERS)
-                / (PARTICLE_SPLIT_START_PARENT_DIAMETERS - PARTICLE_SPLIT_FULL_PARENT_DIAMETERS),
-        );
+    let tier_lod_weights = particle_detail_tier_lod_weights(distance_in_parent_diameters);
+    let detail_tier_weights = tier_lod_weights.map(|tier_weight| tier_weight * proximity);
+    let detail_tier_size_px =
+        PARTICLE_DETAIL_TIER_SPACING_SCALES.map(|tier_scale| particle_size_px * tier_scale);
 
     CloseDetailMetrics {
         weight: proximity,
-        child_split_weight,
         particle_size_px,
         nearest_distance_display,
+        detail_tier_weights,
+        detail_tier_size_px,
     }
+}
+
+fn particle_detail_tier_lod_weights(distance_in_parent_diameters: f32) -> [f32; 5] {
+    let mut lower_tier = 0;
+    for candidate_tier in 1..PARTICLE_DETAIL_TIER_SPACING_SCALES.len() - 1 {
+        if distance_in_parent_diameters
+            < PARTICLE_DETAIL_SPLIT_START_DIAMETERS[candidate_tier]
+                * PARTICLE_DETAIL_TIER_SPACING_SCALES[candidate_tier]
+        {
+            lower_tier = candidate_tier;
+        }
+    }
+
+    let lower_tier_scale = PARTICLE_DETAIL_TIER_SPACING_SCALES[lower_tier];
+    let distance_in_tier_diameters = distance_in_parent_diameters / lower_tier_scale;
+    let split_weight = 1.0
+        - smoothstep01(
+            (distance_in_tier_diameters - PARTICLE_DETAIL_SPLIT_FULL_DIAMETERS[lower_tier])
+                / (PARTICLE_DETAIL_SPLIT_START_DIAMETERS[lower_tier]
+                    - PARTICLE_DETAIL_SPLIT_FULL_DIAMETERS[lower_tier]),
+        );
+    let mut weights = [0.0; 5];
+    weights[lower_tier] = 1.0 - split_weight;
+    weights[lower_tier + 1] = split_weight;
+    weights
 }
 
 fn generated_profile(body: &BodyRecord) -> Option<&RingSystemProfile> {

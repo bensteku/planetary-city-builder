@@ -31,8 +31,16 @@ const RING_MINIMUM_DIFFUSE_FILL: f32 = 0.08;
 const RING_HOST_SHADOW_FLOOR: f32 = 0.012;
 const RING_CLOSE_DETAIL_START_HOST_RADII: f32 = 0.45;
 const RING_CLOSE_DETAIL_END_HOST_RADII: f32 = 2.25;
-const RING_CHILD_SPLIT_FULL_DISTANCE_IN_DIAMETERS: f32 = 120.0;
-const RING_CHILD_SPLIT_START_DISTANCE_IN_DIAMETERS: f32 = 200.0;
+// Tier split thresholds are measured in the current coarser tier's particle diameters.
+const RING_PARTICLE_TIER_0_SPLIT_START_DIAMETERS: f32 = 200.0;
+const RING_PARTICLE_TIER_1_SPLIT_START_DIAMETERS: f32 = 100.0;
+const RING_PARTICLE_TIER_2_SPLIT_START_DIAMETERS: f32 = 80.0;
+const RING_PARTICLE_TIER_3_SPLIT_START_DIAMETERS: f32 = 60.0;
+const RING_PARTICLE_TIER_0_SPLIT_FULL_DIAMETERS: f32 = 120.0;
+const RING_PARTICLE_TIER_1_SPLIT_FULL_DIAMETERS: f32 = 60.0;
+const RING_PARTICLE_TIER_2_SPLIT_FULL_DIAMETERS: f32 = 48.0;
+const RING_PARTICLE_TIER_3_SPLIT_FULL_DIAMETERS: f32 = 36.0;
+const RING_PARTICLE_TIER_SPACING_SCALE: f32 = 0.202;
 struct RingLightingUniform {
     profile: vec4<f32>,
     color: vec4<f32>,
@@ -66,7 +74,7 @@ struct RingParticleSample {
     coverage: f32,
     tint: f32,
     normal: vec3<f32>,
-    alpha_scale: f32,
+    opacity_coverage: f32,
     transition_seed: f32,
 }
 
@@ -101,10 +109,14 @@ fn ring_particle_field(
 ) -> RingParticleSample {
     let seed = ring_display.seed.xy;
     let inner_radius = outer_radius * inner_fraction;
-    let cell = vec2<i32>(floor(point / cell_spacing));
+    // Keep site offsets local to this cell. Building a large global site
+    // center before subtracting the fragment loses fine-tier subcell bits.
+    let cell_position = point / cell_spacing;
+    let cell = vec2<i32>(floor(cell_position));
+    let local_point = fract(cell_position);
     var closest_distance = 1000000.0;
     var selected_cell = vec2<i32>(0);
-    var selected_center = vec2<f32>(0.0);
+    var selected_center_offset = vec2<f32>(0.0);
 
     // Independent jittered Cartesian cells avoid the repeated radial bands
     // created by polar rows. Variable site counts keep the field irregular
@@ -134,13 +146,13 @@ fn ring_particle_field(
                         seed,
                     ) * 0.92,
                 );
-                let center = (vec2<f32>(candidate_cell) + jitter) * cell_spacing;
-                let candidate_delta = point - center;
+                let center_offset = vec2<f32>(candidate_cell - cell) + jitter;
+                let candidate_delta = local_point - center_offset;
                 let candidate_distance = dot(candidate_delta, candidate_delta);
                 if candidate_distance < closest_distance {
                     closest_distance = candidate_distance;
                     selected_cell = candidate_cell * 2 + vec2<i32>(site_index, 0);
-                    selected_center = center;
+                    selected_center_offset = center_offset;
                 }
             }
         }
@@ -150,7 +162,13 @@ fn ring_particle_field(
         return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
     }
 
-    let candidate_radius = length(selected_center) / max(outer_radius, 0.0001);
+    let point_radius = length(point);
+    let radial_axis = normalize(point);
+    let tangent_axis = vec2<f32>(-radial_axis.y, radial_axis.x);
+    let selected_center_delta = (selected_center_offset - local_point) * cell_spacing;
+    let candidate_radius = (
+        point_radius + dot(selected_center_delta, radial_axis)
+    ) / max(outer_radius, 0.0001);
     if candidate_radius < inner_fraction || candidate_radius > 1.0 {
         return RingParticleSample(0.0, 1.0, ring_display.basis_n.xyz, 0.0, 0.5);
     }
@@ -172,7 +190,7 @@ fn ring_particle_field(
             0.0,
             1.0,
             ring_display.basis_n.xyz * normal_side,
-            alpha_scale,
+            0.0,
             transition_seed,
         );
     }
@@ -182,9 +200,7 @@ fn ring_particle_field(
         0.30 + ring_hash(selected_cell, salt ^ 0x8ebc6af1u, seed) * 0.12,
     );
     let orientation = transition_seed * 6.28318530718;
-    let raw_delta = point - selected_center;
-    let radial_axis = normalize(selected_center);
-    let tangent_axis = vec2<f32>(-radial_axis.y, radial_axis.x);
+    let raw_delta = -selected_center_delta;
     let radial_delta = dot(raw_delta, radial_axis);
     let tangential_delta = dot(raw_delta, tangent_axis)
         + radial_delta * candidate_radius / max(1.0 - inner_fraction, 0.0001)
@@ -252,9 +268,186 @@ fn ring_particle_field(
         coverage,
         tint,
         virtual_normal,
-        alpha_scale,
+        coverage * alpha_scale,
         transition_seed,
     );
+}
+
+fn ring_particle_tier_spacing_scale(detail_tier: u32) -> f32 {
+    if detail_tier == 0u {
+        return 1.0;
+    }
+    if detail_tier == 1u {
+        return RING_PARTICLE_TIER_SPACING_SCALE;
+    }
+    if detail_tier == 2u {
+        return RING_PARTICLE_TIER_SPACING_SCALE * RING_PARTICLE_TIER_SPACING_SCALE;
+    }
+    if detail_tier == 3u {
+        return RING_PARTICLE_TIER_SPACING_SCALE
+            * RING_PARTICLE_TIER_SPACING_SCALE
+            * RING_PARTICLE_TIER_SPACING_SCALE;
+    }
+    return RING_PARTICLE_TIER_SPACING_SCALE
+        * RING_PARTICLE_TIER_SPACING_SCALE
+        * RING_PARTICLE_TIER_SPACING_SCALE
+        * RING_PARTICLE_TIER_SPACING_SCALE;
+}
+
+fn ring_particle_tier_salt(detail_tier: u32) -> u32 {
+    if detail_tier == 0u {
+        return 0x51ed270bu;
+    }
+    if detail_tier == 1u {
+        return 0x90fe27a1u;
+    }
+    if detail_tier == 2u {
+        return 0x6d2b79f5u;
+    }
+    if detail_tier == 3u {
+        return 0x1b873593u;
+    }
+    return 0x85ebca6bu;
+}
+
+fn ring_particle_tier_split_start_diameters(detail_tier: u32) -> f32 {
+    if detail_tier == 0u {
+        return RING_PARTICLE_TIER_0_SPLIT_START_DIAMETERS;
+    }
+    if detail_tier == 1u {
+        return RING_PARTICLE_TIER_1_SPLIT_START_DIAMETERS;
+    }
+    if detail_tier == 2u {
+        return RING_PARTICLE_TIER_2_SPLIT_START_DIAMETERS;
+    }
+    return RING_PARTICLE_TIER_3_SPLIT_START_DIAMETERS;
+}
+
+fn ring_particle_tier_split_full_diameters(detail_tier: u32) -> f32 {
+    if detail_tier == 0u {
+        return RING_PARTICLE_TIER_0_SPLIT_FULL_DIAMETERS;
+    }
+    if detail_tier == 1u {
+        return RING_PARTICLE_TIER_1_SPLIT_FULL_DIAMETERS;
+    }
+    if detail_tier == 2u {
+        return RING_PARTICLE_TIER_2_SPLIT_FULL_DIAMETERS;
+    }
+    return RING_PARTICLE_TIER_3_SPLIT_FULL_DIAMETERS;
+}
+
+fn ring_particle_field_at_tier(
+    point: vec2<f32>,
+    point_dx: vec2<f32>,
+    point_dy: vec2<f32>,
+    outer_radius: f32,
+    inner_fraction: f32,
+    parent_spacing: f32,
+    radial_footprint: f32,
+    rotation: f32,
+    differential_phase_gradient: f32,
+    normal_side: f32,
+    detail_tier: u32,
+) -> RingParticleSample {
+    return ring_particle_field(
+        point,
+        point_dx,
+        point_dy,
+        outer_radius,
+        inner_fraction,
+        parent_spacing * ring_particle_tier_spacing_scale(detail_tier),
+        radial_footprint,
+        rotation,
+        differential_phase_gradient,
+        normal_side,
+        ring_particle_tier_salt(detail_tier),
+    );
+}
+
+fn mix_ring_particle_samples(
+    first: RingParticleSample,
+    second: RingParticleSample,
+    weight: f32,
+) -> RingParticleSample {
+    return RingParticleSample(
+        mix(first.coverage, second.coverage, weight),
+        mix(first.tint, second.tint, weight),
+        normalize(mix(first.normal, second.normal, weight)),
+        mix(first.opacity_coverage, second.opacity_coverage, weight),
+        mix(first.transition_seed, second.transition_seed, weight),
+    );
+}
+
+fn ring_particle_detail_field(
+    point: vec2<f32>,
+    point_dx: vec2<f32>,
+    point_dy: vec2<f32>,
+    outer_radius: f32,
+    inner_fraction: f32,
+    parent_spacing: f32,
+    radial_footprint: f32,
+    rotation: f32,
+    differential_phase_gradient: f32,
+    normal_side: f32,
+    distance_in_parent_diameters: f32,
+) -> RingParticleSample {
+    let child_scale = ring_particle_tier_spacing_scale(1u);
+    let fine_scale = ring_particle_tier_spacing_scale(2u);
+    let finer_scale = ring_particle_tier_spacing_scale(3u);
+    var lower_tier = 0u;
+    if distance_in_parent_diameters
+        < ring_particle_tier_split_start_diameters(1u) * child_scale
+    {
+        lower_tier = 1u;
+    }
+    if distance_in_parent_diameters
+        < ring_particle_tier_split_start_diameters(2u) * fine_scale
+    {
+        lower_tier = 2u;
+    }
+    if distance_in_parent_diameters
+        < ring_particle_tier_split_start_diameters(3u) * finer_scale
+    {
+        lower_tier = 3u;
+    }
+
+    let lower_scale = ring_particle_tier_spacing_scale(lower_tier);
+    let split_weight = 1.0 - smoothstep(
+        ring_particle_tier_split_full_diameters(lower_tier),
+        ring_particle_tier_split_start_diameters(lower_tier),
+        distance_in_parent_diameters / lower_scale,
+    );
+    let lower_particles = ring_particle_field_at_tier(
+        point,
+        point_dx,
+        point_dy,
+        outer_radius,
+        inner_fraction,
+        parent_spacing,
+        radial_footprint,
+        rotation,
+        differential_phase_gradient,
+        normal_side,
+        lower_tier,
+    );
+    if split_weight <= 0.001 {
+        return lower_particles;
+    }
+
+    let upper_particles = ring_particle_field_at_tier(
+        point,
+        point_dx,
+        point_dy,
+        outer_radius,
+        inner_fraction,
+        parent_spacing,
+        radial_footprint,
+        rotation,
+        differential_phase_gradient,
+        normal_side,
+        lower_tier + 1u,
+    );
+    return mix_ring_particle_samples(lower_particles, upper_particles, split_weight);
 }
 
 fn phase_offset_sample(sample_index: u32) -> f32 {
@@ -297,17 +490,18 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
         vec4<f32>(vertex.position, 1.0),
     );
 
-    // Keep the ring's small vertex offsets separate from its display-space
-    // center until after view rotation to avoid close-view world-space jitter.
+    // At moon scale the camera and a nearby vertex can be almost coincident.
+    // Subtract in the ring plane before rotating that small offset into view.
     let outer_radius_display = ring_display.closeup_camera.w
         * ring_display.lighting.profile.y;
-    let camera_to_ring_center_world = -ring_display.basis_u.xyz * ring_display.closeup_camera.x
-        - ring_display.basis_v.xyz * ring_display.closeup_camera.y
+    let plane_offset = fma(
+        vertex.position.xy,
+        vec2<f32>(outer_radius_display),
+        -ring_display.closeup_camera.xy,
+    );
+    let camera_relative_world = ring_display.basis_u.xyz * plane_offset.x
+        + ring_display.basis_v.xyz * plane_offset.y
         - ring_display.basis_n.xyz * ring_display.closeup_camera.z;
-    let ring_vertex_offset_world = ring_display.basis_u.xyz
-        * (vertex.position.x * outer_radius_display)
-        + ring_display.basis_v.xyz * (vertex.position.y * outer_radius_display);
-    let camera_relative_world = camera_to_ring_center_world + ring_vertex_offset_world;
     let camera_relative_view = direction_world_to_view(camera_relative_world);
     out.position = position_view_to_clip(camera_relative_view);
 @if(PREPASS_PIPELINE) {
@@ -440,9 +634,10 @@ fn fragment(
     let grain_scale = max(ring_display.detail.x, 0.0001);
     let parent_spacing = outer_radius_display * radial_width_fraction * grain_scale;
     let particle_size_display = parent_spacing * ring_display.closeup_particle.x;
-    let material_angle = static_angle - phase;
-    let advected_particle_position = vec2<f32>(cos(material_angle), sin(material_angle))
-        * ring_radius_fraction * outer_radius_display;
+    // Keep particle lookup in the canonical post-remap ring coordinates used
+    // by the annulus. Rotate that exact fragment coordinate into material space.
+    let advected_particle_position = rotate_ring_point(ring_position, -phase)
+        * outer_radius_display;
     // One geometric distance controls the local handoff. This keeps particle
     // eligibility consistent as the camera pans or tilts over the flat ring.
     let surface_offset_display = vec3<f32>(
@@ -457,12 +652,11 @@ fn fragment(
         distance_in_host_radii,
     );
     // The same Euclidean distance in parent-grain diameters determines the
-    // parent-to-child split; screen angle and viewport scale cannot change it.
+    // local detail tier; screen angle and viewport scale cannot change it.
     let distance_in_parent_diameters = surface_distance_display
         / max(particle_size_display, 0.0001);
     let rotation = ring_hash(vec2<i32>(71, 19), 0x6a09e667u, ring_display.seed.xy)
         * 6.28318530718;
-    let child_spacing = parent_spacing * 0.202;
     let particle_point = rotate_ring_point(advected_particle_position, rotation);
     let particle_point_dx = dpdx(particle_point);
     let particle_point_dy = dpdy(particle_point);
@@ -472,11 +666,6 @@ fn fragment(
     let remaining_annulus = 1.0 - impostor_handoff;
     let annulus_weight = remaining_annulus;
     let particle_progress = impostor_handoff;
-    let child_split = 1.0 - smoothstep(
-        RING_CHILD_SPLIT_FULL_DISTANCE_IN_DIAMETERS,
-        RING_CHILD_SPLIT_START_DISTANCE_IN_DIAMETERS,
-        distance_in_parent_diameters,
-    );
     let broad_relief_coordinate = radial_fraction * (6.0 + f32(ring_display.seed.x % 4u));
     let relief_phase = broad_relief_coordinate * 6.28318530718 + seed_offset;
     let relief_footprint = fwidth(relief_phase);
@@ -485,12 +674,12 @@ fn fragment(
         0.026 * cos(relief_phase) + 0.015 * cos(relief_phase * 1.7 + seed_offset)
     ) * relief_filter;
     var particle_coverage = 0.0;
-    var particle_alpha_scale = 0.0;
+    var particle_opacity_coverage = 0.0;
     var particle_tint = 1.0;
     var particle_normal = plane_normal;
     var particle_transition_seed = 0.5;
     if impostor_handoff > 0.001 {
-        let parent_particles = ring_particle_field(
+        let particles = ring_particle_detail_field(
             particle_point,
             particle_point_dx,
             particle_point_dy,
@@ -501,33 +690,13 @@ fn fragment(
             rotation,
             differential_phase_gradient,
             plane_side,
-            0x51ed270bu,
+            distance_in_parent_diameters,
         );
-        var child_particles = parent_particles;
-        if child_split > 0.001 {
-            child_particles = ring_particle_field(
-                particle_point,
-                particle_point_dx,
-                particle_point_dy,
-                outer_radius_display,
-                ring_display.profile.x,
-                child_spacing,
-                radial_footprint,
-                rotation,
-                differential_phase_gradient,
-                plane_side,
-                0x90fe27a1u,
-            );
-        }
-        particle_coverage = mix(parent_particles.coverage, child_particles.coverage, child_split);
-        particle_alpha_scale = mix(parent_particles.alpha_scale, child_particles.alpha_scale, child_split);
-        particle_tint = mix(parent_particles.tint, child_particles.tint, child_split);
-        particle_normal = normalize(mix(parent_particles.normal, child_particles.normal, child_split));
-        particle_transition_seed = mix(
-            parent_particles.transition_seed,
-            child_particles.transition_seed,
-            child_split,
-        );
+        particle_coverage = particles.coverage;
+        particle_opacity_coverage = particles.opacity_coverage;
+        particle_tint = particles.tint;
+        particle_normal = particles.normal;
+        particle_transition_seed = particles.transition_seed;
     }
     // The shader particle field replaces the annulus locally. Its coverage and
     // the smooth disk share one handoff, so holes appear only as the smooth
@@ -546,7 +715,7 @@ fn fragment(
         particle_progress,
     );
     let particle_alpha =
-        particle_continuous_alpha * particle_coverage * particle_alpha_scale * particle_activation;
+        particle_continuous_alpha * particle_opacity_coverage * particle_activation;
     let alpha = clamp(continuous_alpha * annulus_weight + particle_alpha, 0.0, 1.0);
     let particle_mix = particle_activation * particle_coverage;
     let smooth_color = continuous_color * clump_tint;

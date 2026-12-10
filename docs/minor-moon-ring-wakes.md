@@ -78,7 +78,7 @@ For an embedded prograde moon, a single center-relative velocity is insufficient
 
 The rounded near-field head and taper express the proposed raindrop-like clearing. The coplanar embedded case gains the paired propeller wings; a one-sided tail is more appropriate when the encounter has a clear high-speed relative-flow direction.
 
-Apply the density/visibility response inside the existing close-particle field in `assets/shaders/ring_material.wesl`. Start with one active minor moon per ring. Keep candidate selection and packed shader data explicitly bounded before supporting several simultaneous wakes.
+Apply the density/visibility response inside the existing close-particle field in `assets/shaders/ring_material.wesl`. Evaluate the moon's ring-local wake mask after adjacent particle-detail tiers have been blended, so the same physical clearing crosses every tier without changing apparent density at a detail transition. Start with one active minor moon per ring. Keep candidate selection and packed shader data explicitly bounded before supporting several simultaneous wakes.
 
 ## 5. Inclined ring-plane crossings
 

@@ -36,7 +36,13 @@ pub(in crate::presentation::scene) fn create_ring_mesh(meshes: &mut Assets<Mesh>
         let outer = inner + 1;
         let next_inner = next * 2;
         let next_outer = next_inner + 1;
-        indices.extend_from_slice(&[inner, outer, next_outer, inner, next_outer, next_inner]);
+        // Alternating the split keeps triangle interpolation changes from
+        // repeating along the same radial spokes.
+        if segment % 2 == 0 {
+            indices.extend_from_slice(&[inner, outer, next_outer, inner, next_outer, next_inner]);
+        } else {
+            indices.extend_from_slice(&[inner, outer, next_inner, outer, next_outer, next_inner]);
+        }
     }
 
     let mut mesh = Mesh::new(

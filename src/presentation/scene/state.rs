@@ -125,6 +125,9 @@ pub(in crate::presentation) struct RingPresentationTelemetry {
     pub(in crate::presentation) close_detail_weight: f32,
     pub(in crate::presentation) close_particle_size_px: f32,
     pub(in crate::presentation) close_patch_distance_display: f32,
+    pub(in crate::presentation) detail_tier_weights: [f32; 5],
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) detail_tier_size_px: [f32; 5],
     pub(in crate::presentation) parent_particle_weight: f32,
     pub(in crate::presentation) child_particle_weight: f32,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
