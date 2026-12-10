@@ -3,7 +3,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest};
-use super::super::scene::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING};
+use super::super::scene::{
+    ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, MINOR_BODY_SHAPE_GENERATOR_VERSION,
+    MINOR_BODY_SHAPE_TUNING,
+};
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
@@ -99,6 +102,8 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         "minor_moon_schema": {
             "body_kind": "minor-moon",
             "body_field": "bodies[].minor_body_shape",
+            "adaptive_focused_visual_radius_factor": ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR,
+            "adaptive_focused_visual_radius_scope": "one-third of the previous mapped radius when the host planet is focused in Adaptive mode; changes rendered/pick radius only, not physical radius or orbit positions",
             "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded mesh with triaxial, bilobate, impact-sculpted, faceted, or equatorial-ridge morphology",
             "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
             "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",

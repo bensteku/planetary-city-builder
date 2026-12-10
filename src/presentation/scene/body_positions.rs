@@ -8,6 +8,8 @@ use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord, OrbitalPosition,
 use bevy::math::{DVec3, Vec3};
 use bevy::prelude::Query;
 
+pub(in crate::presentation) const ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR: f32 = 1.0 / 3.0;
+
 pub(super) fn update_body_positions(
     clock: &SandboxClock,
     display_scale: &DisplayScale,
@@ -248,8 +250,14 @@ pub(super) fn update_body_positions(
                 tan_half_fov,
             )
         };
-        let display_radius =
+        let mut display_radius =
             display_scale.map_body_radius_blended(body.radius_m, body_link.kind, radius_blend);
+        if display_scale.mode() == ScaleMode::Adaptive
+            && body_link.kind == BodyKind::MinorMoon
+            && body.parent == focused_body_id
+        {
+            display_radius *= ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
+        }
         presentation.display_positions.push(display_position);
         presentation.display_radii.push(display_radius);
         presentation.physical_positions_m.push(physical_position_m);

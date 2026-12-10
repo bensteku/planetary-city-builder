@@ -34,6 +34,7 @@ use state::PendingSystemReplacement;
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
+pub(super) use body_positions::ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
 pub(super) use geometry::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeMeshCache};
