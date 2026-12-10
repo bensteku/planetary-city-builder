@@ -1,9 +1,6 @@
 use super::{
     appearance::solar_luminous_power_lm,
-    geometry::{
-        orbit_color, orbit_line_segment_count, orbit_path_points, projected_orbit_radius_px,
-    },
-    navigation::vertical_fov,
+    geometry::{adaptive_orbit_path_points, orbit_color},
     ring_aware_orbits::moon_orbit_mapping,
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight},
 };
@@ -24,17 +21,13 @@ pub(super) fn update_orbit_visuals(
     body_records: Query<&BodyRecord>,
     mut star_lights: Query<(&StarLight, &mut Transform, &mut PointLight)>,
     mut gizmos: Gizmos,
+    mut orbit_points: Local<Vec<Vec3>>,
 ) {
-    let (camera, _, projection) = *camera;
-    let viewport_height = camera
+    let (camera, camera_transform, _) = *camera;
+    let viewport_size = camera
         .physical_viewport_size()
-        .map_or_else(
-            || UVec2::new(window.physical_width(), window.physical_height()),
-            |size| size,
-        )
-        .y as f32;
-    let vertical_fov_rad = vertical_fov(projection);
-    let camera_position = navigation.pose.transform().translation;
+        .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
+    let clip_from_world = camera.clip_from_view() * Mat4::from(camera_transform.affine().inverse());
     let focused_body_id = matches!(
         navigation.mode,
         NavigationMode::Focusing | NavigationMode::Focused
@@ -114,35 +107,24 @@ pub(super) fn update_orbit_visuals(
             } else {
                 (0.0, Vec3::ZERO, body_link.kind, 1.0)
             };
-        let projected_orbit_radius_px = projected_orbit_radius_px(
-            body_link.local_orbit_bound,
-            parent_position,
-            camera_position,
-            viewport_height,
-            vertical_fov_rad,
+        let context_spacing_scale = if is_moon {
+            1.0
+        } else {
+            display_scale.adaptive_context_spacing_scale()
+        };
+        adaptive_orbit_path_points(
+            orbit,
+            *display_scale,
+            mapping_kind,
+            parent_presentation_radius,
+            presentation_radius,
+            body_orbit_blend,
+            clip_from_world,
+            viewport_size,
+            |point| parent_position + (point * orbit_display_scale) * context_spacing_scale,
+            &mut orbit_points,
         );
-        let segment_count = orbit_line_segment_count(projected_orbit_radius_px, orbit.eccentricity);
-        gizmos.linestrip(
-            orbit_path_points(
-                orbit,
-                *display_scale,
-                mapping_kind,
-                parent_presentation_radius,
-                presentation_radius,
-                body_orbit_blend,
-                segment_count,
-            )
-            .map(|point| point * orbit_display_scale)
-            .map(|point| {
-                let context_spacing_scale = if is_moon {
-                    1.0
-                } else {
-                    display_scale.adaptive_context_spacing_scale()
-                };
-                parent_position + point * context_spacing_scale
-            }),
-            orbit_color(body_link.kind),
-        );
+        gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));
     }
 
     for (star_light, mut transform, mut light) in &mut star_lights {
