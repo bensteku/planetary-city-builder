@@ -63,6 +63,9 @@ pub(super) fn regenerate_focused_minor_body_appearance(
     if !shape_cache.replace_descriptor(previous_shape, next_shape, previous_is_shared, meshes) {
         return Err("minor-body mesh cache is full; the current appearance was retained".into());
     }
+    let next_interaction_envelope = shape_cache
+        .interaction_envelope(next_shape)
+        .ok_or_else(|| "the regenerated shape has no interaction envelope".to_owned())?;
 
     let updated_record = {
         let mut record = body_records
@@ -94,6 +97,7 @@ pub(super) fn regenerate_focused_minor_body_appearance(
     material.base = body_material_for_kind(BodyKind::MinorMoon, appearance);
     material.extension.params = SolarMappedUniform::from_appearance(appearance);
     presentation.bodies[body_index].appearance = appearance;
+    presentation.bodies[body_index].interaction_envelope = Some(next_interaction_envelope);
     Ok(())
 }
 

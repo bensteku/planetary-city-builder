@@ -360,6 +360,9 @@ fn sample_range(seed: u64, salt: u64, range: [f32; 2]) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::minor_body_interaction_envelope::{
+        contains_point, fit_spin_invariant_envelope,
+    };
     use super::*;
 
     #[test]
@@ -444,5 +447,50 @@ mod tests {
                 "seed {seed} changed normalized volume scale to {volume_scale}"
             );
         }
+    }
+
+    #[test]
+    fn spin_invariant_envelope_contains_each_shape_family_over_a_full_spin() {
+        let families = [
+            Morphology::Triaxial,
+            Morphology::Bilobate,
+            Morphology::ImpactSculpted,
+            Morphology::Faceted,
+            Morphology::EquatorialRidge,
+        ];
+        for family in families {
+            let seed = (0..256)
+                .find(|seed| Morphology::from_seed(*seed) == family)
+                .expect("the deterministic seed range covers every morphology");
+            let profile = MinorBodyShapeProfile::new(seed);
+            let fitted_points = fibonacci_surface_points(&profile, 2_048);
+            let envelope = fit_spin_invariant_envelope(fitted_points)
+                .expect("a generated profile produces a finite interaction envelope");
+
+            for point in fibonacci_surface_points(&profile, 4_096) {
+                for spin_step in 0..16 {
+                    let phase = std::f32::consts::TAU * spin_step as f32 / 16.0;
+                    let rotated = bevy::math::Quat::from_rotation_z(phase) * point;
+                    assert!(
+                        contains_point(envelope, rotated),
+                        "{family:?} seed {seed} escaped at spin phase {phase}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn fibonacci_surface_points(profile: &MinorBodyShapeProfile, count: usize) -> Vec<Vec3> {
+        let golden_angle = std::f32::consts::PI * (3.0 - 5.0_f32.sqrt());
+        (0..count)
+            .map(|index| {
+                let fraction = (index as f32 + 0.5) / count as f32;
+                let z = 1.0 - 2.0 * fraction;
+                let radial = (1.0 - z * z).sqrt();
+                let azimuth = golden_angle * index as f32;
+                let direction = Vec3::new(radial * azimuth.cos(), radial * azimuth.sin(), z);
+                profile.point(direction)
+            })
+            .collect()
     }
 }

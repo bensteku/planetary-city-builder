@@ -2,6 +2,8 @@
 
 **Status:** Owner-approved design direction; rendering parameters remain provisional for visual tuning.
 
+**Step 2 progress (2026-12-11):** Minor-moon shape generation now caches a volume-minimized ellipsoid of revolution fitted to the highest visual-mesh LOD's vertices in the body's local +Z spin frame, with a 2.5% enclosure margin. The cached semiaxes are replaced with the mesh on successful J-key regeneration. `game.inspect` reports the fitted axes. The owner confirmed the temporary envelope visualization against the moon mesh; a deterministic test checks all five morphology families at held-out surface samples across 16 spin phases.
+
 **Purpose:** Define a bounded, render-only model for wakes produced when irregular minor moons interact with a host planet's dense ring. The model uses a compact rotation-safe shape proxy and analytic ring-density/height fields. It does not simulate individual ring particles or add runtime N-body forces.
 
 This document develops the deferred wake work in [moons and rings](moons-and-rings-implementation.md) and follows the project rules in [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), and [technical architecture](design/technical-architecture.md).

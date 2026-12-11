@@ -52,7 +52,8 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         },
         "actions": [
             "orbit_camera", "pan_camera", "zoom_camera", "focus_body",
-            "regenerate_minor_body_appearance", "return_to_overview", "clear_selection", "cycle_scale_mode",
+            "regenerate_minor_body_appearance",
+            "return_to_overview", "clear_selection", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
@@ -107,7 +108,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "adaptive_focused_visual_radius_factor": ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR,
             "adaptive_focused_visual_radius_scope": "one-third of the previous mapped radius when the host planet is focused in Adaptive mode; changes rendered/pick radius only, not physical radius or orbit positions",
             "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded mesh with triaxial, bilobate, impact-sculpted, faceted, or equatorial-ridge morphology",
-            "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
+            "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the spin-invariant interaction envelope semiaxes in body radii, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
             "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",
             "shape_tuning": {
                 "supported_versions": [MINOR_BODY_SHAPE_GENERATOR_VERSION],

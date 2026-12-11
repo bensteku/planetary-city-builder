@@ -288,6 +288,12 @@ pub(super) fn inspect_scene(
                     "morphology": minor_body_shape_morphology(descriptor),
                     "axis_scales": minor_body_shape_axis_scales(descriptor),
                     "feature_axis_body_local": minor_body_shape_feature_axis_body_local(descriptor),
+                    "interaction_envelope": body.interaction_envelope.map(|envelope| json!({
+                        "shape": "ellipsoid_of_revolution",
+                        "equatorial_semiaxis_body_radii": envelope.equatorial_semiaxis,
+                        "polar_semiaxis_body_radii": envelope.polar_semiaxis,
+                        "spin_axis_body_local": [0.0, 0.0, 1.0]
+                    })),
                     "shader_surface_kind": body.appearance.shader_kind,
                     "render_mesh": minor_body_render_mesh_diagnostic(
                         world,

@@ -1,3 +1,4 @@
+mod minor_body_interaction_envelope;
 mod minor_body_mesh;
 mod minor_body_shape;
 mod minor_body_shape_noise;
@@ -8,6 +9,7 @@ mod ring_mesh;
 mod sphere_mesh;
 
 pub(in crate::presentation) use crate::universe::MINOR_BODY_SHAPE_GENERATOR_VERSION;
+pub(in crate::presentation) use minor_body_interaction_envelope::MinorBodyInteractionEnvelope;
 pub(in crate::presentation) use minor_body_mesh::{
     MINOR_BODY_LOD_LEVEL_COUNT, MinorBodyShapeMeshCache,
 };

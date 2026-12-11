@@ -167,10 +167,13 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 params: SolarMappedUniform::from_appearance(appearance),
             },
         });
-        let minor_mesh_levels = (record.kind == BodyKind::MinorMoon)
+        let minor_shape = (record.kind == BodyKind::MinorMoon)
             .then_some(record.minor_body_shape)
-            .flatten()
+            .flatten();
+        let minor_mesh_levels = minor_shape
             .and_then(|descriptor| minor_body_mesh_cache.get_or_create(descriptor, meshes));
+        let interaction_envelope = minor_shape
+            .and_then(|descriptor| minor_body_mesh_cache.interaction_envelope(descriptor));
         let initial_mesh = minor_mesh_levels.as_ref().map_or_else(
             || sphere_meshes.levels[0].clone(),
             |levels| levels[0].clone(),
@@ -198,6 +201,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             parent_index,
             parent_frame_index,
             appearance,
+            interaction_envelope,
             lighting_gain: 1.0,
             material,
         });

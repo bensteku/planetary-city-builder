@@ -12,7 +12,9 @@ use super::minor_body_shape_v2::{
     feature_axis_body_local as v2_feature_axis_body_local, morphology_name as v2_morphology_name,
 };
 use super::{
-    minor_body_mesh::MINOR_BODY_LOD_LEVEL_COUNT, minor_body_shape_v2::MinorBodyShapeProfile,
+    minor_body_interaction_envelope::{MinorBodyInteractionEnvelope, fit_spin_invariant_envelope},
+    minor_body_mesh::MINOR_BODY_LOD_LEVEL_COUNT,
+    minor_body_shape_v2::MinorBodyShapeProfile,
 };
 
 const FIRST_LOD_SUBDIVISION: u32 = 1;
@@ -51,10 +53,14 @@ impl ShapeGenerator {
 pub(super) fn create_shape_lods(
     meshes: &mut Assets<Mesh>,
     descriptor: MinorBodyShapeDescriptor,
-) -> Option<[bevy::prelude::Handle<Mesh>; MINOR_BODY_LOD_LEVEL_COUNT]> {
+) -> Option<(
+    [bevy::prelude::Handle<Mesh>; MINOR_BODY_LOD_LEVEL_COUNT],
+    MinorBodyInteractionEnvelope,
+)> {
     let shape = ShapeGenerator::new(descriptor)?;
     let (mut vertices, mut faces) = base_icosphere();
     let mut levels = Vec::with_capacity(MINOR_BODY_LOD_LEVEL_COUNT);
+    let mut interaction_envelope = None;
 
     for subdivision in 1..=LAST_LOD_SUBDIVISION {
         let mut midpoint_cache = HashMap::with_capacity(faces.len());
@@ -101,6 +107,10 @@ pub(super) fn create_shape_lods(
                 .iter()
                 .map(|direction| shape.sample(*direction))
                 .collect::<Vec<_>>();
+            if subdivision == LAST_LOD_SUBDIVISION {
+                interaction_envelope =
+                    fit_spin_invariant_envelope(samples.iter().map(|sample| sample.point));
+            }
             let positions = samples
                 .iter()
                 .map(|sample| sample.point.to_array())
@@ -141,7 +151,7 @@ pub(super) fn create_shape_lods(
         }
     }
 
-    levels.try_into().ok()
+    Some((levels.try_into().ok()?, interaction_envelope?))
 }
 
 #[cfg(feature = "dev-control")]

@@ -1,6 +1,6 @@
 use super::super::actions::GameAction;
 use super::appearance::{RingDisplayMaterial, SolarMappedMaterial, SurfaceAppearance};
-use super::geometry::SPHERE_LOD_LEVEL_COUNT;
+use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -109,6 +109,7 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) parent_frame_index: Option<usize>,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) appearance: SurfaceAppearance,
+    pub(in crate::presentation) interaction_envelope: Option<MinorBodyInteractionEnvelope>,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) lighting_gain: f32,
     pub(in crate::presentation::scene) material: Handle<SolarMappedMaterial>,
