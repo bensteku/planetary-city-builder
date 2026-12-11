@@ -22,9 +22,11 @@ const INTERMEDIATE_START_PX: f32 = 8.0;
 const INTERMEDIATE_FULL_PX: f32 = 40.0;
 // Mirror the shader thresholds, measured in each active coarser tier's diameters.
 const PARTICLE_DETAIL_SPLIT_START_DIAMETERS: [f32; 4] = [200.0, 100.0, 80.0, 60.0];
-const PARTICLE_DETAIL_SPLIT_FULL_DIAMETERS: [f32; 4] = [120.0, 60.0, 48.0, 36.0];
-const PARTICLE_DETAIL_TIER_SPACING_SCALES: [f32; 5] =
-    [1.0, 0.202, 0.040_804, 0.008_242_408, 0.001_664_966_4];
+const PARTICLE_DETAIL_SPLIT_FULL_DIAMETERS: [f32; 4] = [40.0, 20.0, 16.0, 12.0];
+// Mirror the shader's narrower active blend band within each tier split.
+const PARTICLE_DETAIL_BLEND_WEIGHT_START: f32 = 0.15;
+const PARTICLE_DETAIL_BLEND_WEIGHT_END: f32 = 0.85;
+const PARTICLE_DETAIL_TIER_SPACING_SCALES: [f32; 5] = [1.0, 0.2, 0.04, 0.008, 0.0016];
 const CLOSE_DETAIL_PROXIMITY_START_HOST_RADII: f32 = 0.45;
 const CLOSE_DETAIL_PROXIMITY_END_HOST_RADII: f32 = 2.25;
 const SHEAR_DETAIL_FULL_CELLS_PER_PIXEL: f32 = 0.9;
@@ -358,12 +360,16 @@ fn particle_detail_tier_lod_weights(distance_in_parent_diameters: f32) -> [f32; 
 
     let lower_tier_scale = PARTICLE_DETAIL_TIER_SPACING_SCALES[lower_tier];
     let distance_in_tier_diameters = distance_in_parent_diameters / lower_tier_scale;
-    let split_weight = 1.0
+    let nominal_split_weight = 1.0
         - smoothstep01(
             (distance_in_tier_diameters - PARTICLE_DETAIL_SPLIT_FULL_DIAMETERS[lower_tier])
                 / (PARTICLE_DETAIL_SPLIT_START_DIAMETERS[lower_tier]
                     - PARTICLE_DETAIL_SPLIT_FULL_DIAMETERS[lower_tier]),
         );
+    let split_weight = smoothstep01(
+        (nominal_split_weight - PARTICLE_DETAIL_BLEND_WEIGHT_START)
+            / (PARTICLE_DETAIL_BLEND_WEIGHT_END - PARTICLE_DETAIL_BLEND_WEIGHT_START),
+    );
     let mut weights = [0.0; 5];
     weights[lower_tier] = 1.0 - split_weight;
     weights[lower_tier + 1] = split_weight;

@@ -36,11 +36,16 @@ const RING_PARTICLE_TIER_0_SPLIT_START_DIAMETERS: f32 = 200.0;
 const RING_PARTICLE_TIER_1_SPLIT_START_DIAMETERS: f32 = 100.0;
 const RING_PARTICLE_TIER_2_SPLIT_START_DIAMETERS: f32 = 80.0;
 const RING_PARTICLE_TIER_3_SPLIT_START_DIAMETERS: f32 = 60.0;
-const RING_PARTICLE_TIER_0_SPLIT_FULL_DIAMETERS: f32 = 120.0;
-const RING_PARTICLE_TIER_1_SPLIT_FULL_DIAMETERS: f32 = 60.0;
-const RING_PARTICLE_TIER_2_SPLIT_FULL_DIAMETERS: f32 = 48.0;
-const RING_PARTICLE_TIER_3_SPLIT_FULL_DIAMETERS: f32 = 36.0;
-const RING_PARTICLE_TIER_SPACING_SCALE: f32 = 0.202;
+const RING_PARTICLE_TIER_0_SPLIT_FULL_DIAMETERS: f32 = 40.0;
+const RING_PARTICLE_TIER_1_SPLIT_FULL_DIAMETERS: f32 = 20.0;
+const RING_PARTICLE_TIER_2_SPLIT_FULL_DIAMETERS: f32 = 16.0;
+const RING_PARTICLE_TIER_3_SPLIT_FULL_DIAMETERS: f32 = 12.0;
+// Keep both particle tiers at partial weight through only the middle of the
+// nominal split, reducing the distance band where their patterns overlap.
+const RING_PARTICLE_BLEND_WEIGHT_START: f32 = 0.15;
+const RING_PARTICLE_BLEND_WEIGHT_END: f32 = 0.85;
+// Exact fifths keep the particle-cell lattice nested between detail tiers.
+const RING_PARTICLE_TIER_SPACING_SCALE: f32 = 0.2;
 struct RingLightingUniform {
     profile: vec4<f32>,
     color: vec4<f32>,
@@ -90,6 +95,60 @@ fn rotate_ring_point(point: vec2<f32>, angle: f32) -> vec2<f32> {
     );
 }
 
+fn ring_particle_floor_div(value: i32, divisor: i32) -> i32 {
+    let quotient = value / divisor;
+    let remainder = value % divisor;
+    if remainder < 0 {
+        return quotient - 1;
+    }
+    return quotient;
+}
+
+fn ring_particle_tier_cell_scale(detail_tier: u32) -> i32 {
+    if detail_tier == 0u {
+        return 1;
+    }
+    if detail_tier == 1u {
+        return 5;
+    }
+    if detail_tier == 2u {
+        return 25;
+    }
+    if detail_tier == 3u {
+        return 125;
+    }
+    return 625;
+}
+
+// Each fine cell inherits a seed from its parent cell, then adds its stable
+// child offset. The iterative fold makes a tier's key identical to the key
+// used for that same cell when it is sampled as the parent of the next tier.
+fn ring_particle_hierarchy_key(
+    cell: vec2<i32>,
+    detail_tier: u32,
+    seed: vec2<u32>,
+) -> u32 {
+    var child_scale = ring_particle_tier_cell_scale(detail_tier);
+    var parent_cell = vec2<i32>(
+        ring_particle_floor_div(cell.x, child_scale),
+        ring_particle_floor_div(cell.y, child_scale),
+    );
+    var key = u32(ring_hash(parent_cell, 0x51ed270bu, seed) * 16777216.0);
+
+    for (var level = 0u; level < detail_tier; level += 1u) {
+        child_scale = child_scale / 5;
+        let child_level_cell = vec2<i32>(
+            ring_particle_floor_div(cell.x, child_scale),
+            ring_particle_floor_div(cell.y, child_scale),
+        );
+        let child_slot = child_level_cell - parent_cell * 5;
+        let level_salt = key ^ (0x9e3779b9u * (level + 1u)) ^ 0x90fe27a1u;
+        key = u32(ring_hash(child_slot, level_salt, seed) * 16777216.0);
+        parent_cell = child_level_cell;
+    }
+    return key;
+}
+
 // A seeded jittered cell field supplies close particles directly in the
 // annulus fragment shader. The carrier mesh remains flat; only its local
 // shading mask and virtual normal change, so the cost is bounded by covered
@@ -105,7 +164,7 @@ fn ring_particle_field(
     rotation: f32,
     differential_phase_gradient: f32,
     normal_side: f32,
-    salt: u32,
+    detail_tier: u32,
 ) -> RingParticleSample {
     let seed = ring_display.seed.xy;
     let inner_radius = outer_radius * inner_fraction;
@@ -116,15 +175,26 @@ fn ring_particle_field(
     let local_point = fract(cell_position);
     var closest_distance = 1000000.0;
     var selected_cell = vec2<i32>(0);
+    var selected_cell_key = 0u;
+    var selected_site_index = 0;
     var selected_center_offset = vec2<f32>(0.0);
 
-    // Independent jittered Cartesian cells avoid the repeated radial bands
-    // created by polar rows. Variable site counts keep the field irregular
-    // while its material coordinates advect with local orbital phase.
+    // Hierarchically seeded jittered Cartesian cells avoid the repeated radial
+    // bands of polar rows. Variable site counts keep the field irregular while
+    // its material coordinates advect with local orbital phase.
     for (var y = -2; y <= 2; y += 1) {
         for (var x = -2; x <= 2; x += 1) {
             let candidate_cell = cell + vec2<i32>(x, y);
-            let count_roll = ring_hash(candidate_cell, salt ^ 0x2c1b3c6du, seed);
+            let candidate_key = ring_particle_hierarchy_key(
+                candidate_cell,
+                detail_tier,
+                seed,
+            );
+            let count_roll = ring_hash(
+                candidate_cell,
+                candidate_key ^ 0x2c1b3c6du,
+                seed,
+            );
             var site_count = 0;
             if count_roll >= 0.125 {
                 site_count = 1;
@@ -137,12 +207,12 @@ fn ring_particle_field(
                 let jitter = vec2<f32>(
                     0.04 + ring_hash(
                         candidate_cell,
-                        salt ^ site_salt ^ 0x31a7d915u,
+                        candidate_key ^ site_salt ^ 0x31a7d915u,
                         seed,
                     ) * 0.92,
                     0.04 + ring_hash(
                         candidate_cell,
-                        salt ^ site_salt ^ 0x713bcac5u,
+                        candidate_key ^ site_salt ^ 0x713bcac5u,
                         seed,
                     ) * 0.92,
                 );
@@ -151,7 +221,9 @@ fn ring_particle_field(
                 let candidate_distance = dot(candidate_delta, candidate_delta);
                 if candidate_distance < closest_distance {
                     closest_distance = candidate_distance;
-                    selected_cell = candidate_cell * 2 + vec2<i32>(site_index, 0);
+                    selected_cell = candidate_cell;
+                    selected_cell_key = candidate_key;
+                    selected_site_index = site_index;
                     selected_center_offset = center_offset;
                 }
             }
@@ -183,9 +255,18 @@ fn ring_particle_field(
         ring_display.gaps,
     );
     let occupancy = max(gap_density * gap_density, ring_display.closeup_particle.y);
-    let transition_seed = ring_hash(selected_cell, salt ^ 0x589965ccu, seed);
+    let selected_site_salt = u32(selected_site_index) * 0x9e3779b9u;
+    let transition_seed = ring_hash(
+        selected_cell,
+        selected_cell_key ^ selected_site_salt ^ 0x589965ccu,
+        seed,
+    );
     let alpha_scale = mix(ring_display.closeup_particle.z, 1.0, gap_density);
-    if ring_hash(selected_cell, salt ^ 0xa0761d65u, seed) > occupancy {
+    if ring_hash(
+        selected_cell,
+        selected_cell_key ^ selected_site_salt ^ 0xa0761d65u,
+        seed,
+    ) > occupancy {
         return RingParticleSample(
             0.0,
             1.0,
@@ -196,8 +277,16 @@ fn ring_particle_field(
     }
 
     let radii = cell_spacing * vec2<f32>(
-        0.43 + ring_hash(selected_cell, salt ^ 0xe7037ed1u, seed) * 0.15,
-        0.30 + ring_hash(selected_cell, salt ^ 0x8ebc6af1u, seed) * 0.12,
+        0.43 + ring_hash(
+            selected_cell,
+            selected_cell_key ^ selected_site_salt ^ 0xe7037ed1u,
+            seed,
+        ) * 0.15,
+        0.30 + ring_hash(
+            selected_cell,
+            selected_cell_key ^ selected_site_salt ^ 0x8ebc6af1u,
+            seed,
+        ) * 0.12,
     );
     let orientation = transition_seed * 6.28318530718;
     let raw_delta = -selected_center_delta;
@@ -263,7 +352,11 @@ fn ring_particle_field(
             + ring_display.basis_v.xyz * virtual_normal_local.y
             + ring_display.basis_n.xyz * virtual_normal_rotated.z * normal_side,
     );
-    let tint = 0.70 + ring_hash(selected_cell, salt ^ 0xc13fa9a9u, seed) * 0.46;
+    let tint = 0.70 + ring_hash(
+        selected_cell,
+        selected_cell_key ^ selected_site_salt ^ 0xc13fa9a9u,
+        seed,
+    ) * 0.46;
     return RingParticleSample(
         coverage,
         tint,
@@ -292,22 +385,6 @@ fn ring_particle_tier_spacing_scale(detail_tier: u32) -> f32 {
         * RING_PARTICLE_TIER_SPACING_SCALE
         * RING_PARTICLE_TIER_SPACING_SCALE
         * RING_PARTICLE_TIER_SPACING_SCALE;
-}
-
-fn ring_particle_tier_salt(detail_tier: u32) -> u32 {
-    if detail_tier == 0u {
-        return 0x51ed270bu;
-    }
-    if detail_tier == 1u {
-        return 0x90fe27a1u;
-    }
-    if detail_tier == 2u {
-        return 0x6d2b79f5u;
-    }
-    if detail_tier == 3u {
-        return 0x1b873593u;
-    }
-    return 0x85ebca6bu;
 }
 
 fn ring_particle_tier_split_start_diameters(detail_tier: u32) -> f32 {
@@ -360,7 +437,7 @@ fn ring_particle_field_at_tier(
         rotation,
         differential_phase_gradient,
         normal_side,
-        ring_particle_tier_salt(detail_tier),
+        detail_tier,
     );
 }
 
@@ -412,11 +489,31 @@ fn ring_particle_detail_field(
     }
 
     let lower_scale = ring_particle_tier_spacing_scale(lower_tier);
-    let split_weight = 1.0 - smoothstep(
+    let nominal_split_weight = 1.0 - smoothstep(
         ring_particle_tier_split_full_diameters(lower_tier),
         ring_particle_tier_split_start_diameters(lower_tier),
         distance_in_parent_diameters / lower_scale,
     );
+    let split_weight = smoothstep(
+        RING_PARTICLE_BLEND_WEIGHT_START,
+        RING_PARTICLE_BLEND_WEIGHT_END,
+        nominal_split_weight,
+    );
+    if split_weight >= 0.999 {
+        return ring_particle_field_at_tier(
+            point,
+            point_dx,
+            point_dy,
+            outer_radius,
+            inner_fraction,
+            parent_spacing,
+            radial_footprint,
+            rotation,
+            differential_phase_gradient,
+            normal_side,
+            lower_tier + 1u,
+        );
+    }
     let lower_particles = ring_particle_field_at_tier(
         point,
         point_dx,
