@@ -4,12 +4,26 @@ use serde_json::{Value, json};
 
 use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest};
 use super::super::scene::{
-    ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, MINOR_BODY_SHAPE_GENERATOR_VERSION,
-    MINOR_BODY_SHAPE_TUNING,
+    ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_PROGRADE_TOLERANCE_RAD,
+    HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
+    MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE,
+    RING_MOON_WAKE_SHADER_SLOTS,
 };
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
+    let minor_moon_ring_wake_schema = json!({
+        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, each with eligibility and reason, camera distance to its wake support, whether it won a shader slot, local orbital and visual-radius scale factors/deviation, ring-local center, proxy axes and spin axis, relative velocity, effective reach, wake weight, and high-motion suppression state",
+        "units": "scale factors and weights are dimensionless; center is ring-local display units; proxy semiaxes and effective reach are host radii; relative velocity is meters per second",
+        "evaluation_model": "every moon candidate is evaluated each frame; the eight shader slots go to eligible wakes whose support is nearest the active camera-local close-particle field, while diagnostics retain all candidates. Eight is a per-frame rendering budget, not a limit on moons in the system",
+        "per_ring_visible_wake_shader_slots": RING_MOON_WAKE_SHADER_SLOTS,
+        "inclined_and_retrograde_cases": "reported per candidate; interaction remains deferred until the later relative-flow and 3D-passage steps",
+        "physical_scale_tolerance": PHYSICAL_SCALE_TOLERANCE,
+        "coplanar_prograde_tolerance_rad": COPLANAR_PROGRADE_TOLERANCE_RAD,
+        "hill_extension_multiplier": HILL_EXTENSION_MULTIPLIER,
+        "maximum_hill_extension_ring_width_fraction": MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
+        "high_motion_suppression": "reported as unevaluated until implementation step 5"
+    });
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
         "methods": {
@@ -131,6 +145,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "is_ring_crossing_specimen": "true for the reserved inclined minor-moon ID slot that passes through the ring plane",
             "is_ring_embedded_specimen": "true for the reserved circular minor-moon ID slot embedded in the ring plane"
         },
+        "minor_moon_ring_wake_schema": minor_moon_ring_wake_schema,
         "minor_moon_generation_settings": {
             "count_per_planet": "minor_moons.count_per_planet; independent uniform integer range per eligible rocky planet or gas giant; default 0..=2",
             "radius_m": "minor_moons.radius_m; logarithmically sampled physical radius, default 3,000..30,000 m",

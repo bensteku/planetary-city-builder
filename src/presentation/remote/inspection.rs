@@ -20,11 +20,11 @@ use super::super::{
         ring_effective_time_rate, ring_presentation_time_multiplier,
     },
 };
+mod ring_presentation;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
     BodyKind, BodyPath, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord,
-    RING_CROSSING_MINOR_MOON_INDEX, RING_EMBEDDED_MINOR_MOON_INDEX, RingGenerationOutcome,
-    SandboxClock,
+    RING_CROSSING_MINOR_MOON_INDEX, RING_EMBEDDED_MINOR_MOON_INDEX, SandboxClock,
 };
 
 #[derive(Deserialize)]
@@ -222,51 +222,11 @@ pub(super) fn inspect_scene(
                 .iter()
                 .find(|ring| ring.body_id == body.body_id)
                 .map(|ring| {
-                    let telemetry = ring.telemetry;
-                    let reference_mean_motion_rad_s = match record.ring_generation.as_ref() {
-                        Some(RingGenerationOutcome::Generated { profile, .. }) => {
-                            Some(profile.reference_mean_motion_rad_s)
-                        }
-                        _ => None,
-                    };
-                    json!({
-                        "display_inner_radius": telemetry.display_inner_radius,
-                        "display_outer_radius": telemetry.display_outer_radius,
-                        "physical_reference_mean_motion_rad_s": reference_mean_motion_rad_s,
-                        "physical_reference_orbital_period_seconds": reference_mean_motion_rad_s.map(|rate| std::f64::consts::TAU / rate),
-                        "presentation_time_rate_sim_seconds_per_real_second": effective_ring_time_rate,
-                        "visual_reference_phase_rate_rad_s": reference_mean_motion_rad_s.map(|rate| rate * effective_ring_time_rate),
-                        "lod_weights": {
-                            "distant": telemetry.lod_weights[0],
-                            "intermediate": telemetry.lod_weights[1],
-                            "close": telemetry.lod_weights[2]
-                        },
-                        "projected_width_px": telemetry.projected_width_px,
-                        "projected_grain_size_px": telemetry.projected_grain_size_px,
-                        "close_detail_weight_at_nearest_ring_patch": telemetry.close_detail_weight,
-                        "close_particle_size_px": telemetry.close_particle_size_px,
-                        "close_patch_distance_display": telemetry.close_patch_distance_display,
-                        "particle_detail_tier_weights": telemetry.detail_tier_weights,
-                        "particle_detail_tier_size_px": telemetry.detail_tier_size_px,
-                        "parent_particle_weight": telemetry.parent_particle_weight,
-                        "child_particle_weight": telemetry.child_particle_weight,
-                        "parent_particle_size_px": telemetry.parent_particle_size_px,
-                        "child_particle_size_px": telemetry.child_particle_size_px,
-                        "procedural_particle_layer_active": telemetry.procedural_particle_layer_active,
-                        "view_plane_cosine": telemetry.view_plane_cosine,
-                        "stellar_plane_incidence": telemetry.stellar_plane_incidence,
-                        "shadow_source_count": telemetry.shadow_source_count,
-                        "ringshine_gain": telemetry.ringshine_gain,
-                        "motion_detail_visibility": telemetry.motion_detail_visibility,
-                        "differential_phase_span_rad": telemetry.differential_phase_span_rad,
-                        "differential_shear_cells_per_pixel": telemetry.differential_shear_cells_per_pixel,
-                        "phase_table_quality": telemetry.phase_table_quality,
-                        "screen_motion_visibility": telemetry.screen_motion_visibility,
-                        "differential_motion_weight": telemetry.differential_motion_weight,
-                        "phase_at_inner_rad": telemetry.phase_inner_rad,
-                        "phase_at_middle_rad": telemetry.phase_middle_rad,
-                        "phase_at_outer_rad": telemetry.phase_outer_rad
-                    })
+                    ring_presentation::to_json(
+                        &ring.telemetry,
+                        record,
+                        effective_ring_time_rate,
+                    )
                 });
             let is_ring_crossing_specimen = matches!(
                 record.id.path,

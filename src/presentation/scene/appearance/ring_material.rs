@@ -9,6 +9,9 @@ pub(in crate::presentation::scene) const RING_PHASE_SAMPLE_COUNT: usize = 1024;
 const RING_PHASE_PACK_COUNT: usize = RING_PHASE_SAMPLE_COUNT / 4;
 pub(in crate::presentation::scene) const RING_GRAIN_SPACING_SCALE: f32 = 0.42;
 pub(in crate::presentation::scene) const RING_PARTICLE_DIAMETER_SCALE: f32 = 0.90;
+/// Per-ring GPU work budget. All moon candidates are evaluated on the CPU; each frame, the
+/// candidates with the most relevant visible wake support fill these shader slots.
+pub(in crate::presentation) const RING_MOON_WAKE_SHADER_SLOTS: usize = 8;
 pub(in crate::presentation::scene) const RING_GAP_PARTICLE_OCCUPANCY_FLOOR: f32 = 0.025;
 pub(in crate::presentation::scene) const RING_GAP_PARTICLE_VISIBILITY_FLOOR: f32 = 0.30;
 
@@ -61,9 +64,24 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) closeup_camera: Vec4,
     /// Close-particle radius scale, minimum gap-center occupancy, and minimum particle visibility in gaps.
     pub(in crate::presentation::scene) closeup_particle: Vec4,
+    /// Camera-ranked per-moon descriptors for this frame's close-particle shader pass.
+    pub(in crate::presentation::scene) moon_wakes:
+        [RingMoonWakeUniform; RING_MOON_WAKE_SHADER_SLOTS],
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
     pub(in crate::presentation::scene) phase_offsets: [Vec4; RING_PHASE_PACK_COUNT],
     pub(in crate::presentation::scene) lighting: RingLightingUniform,
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default, PartialEq)]
+pub(in crate::presentation::scene) struct RingMoonWakeUniform {
+    /// Ring-local moon center in display units; W is the close-detail wake weight.
+    pub(in crate::presentation::scene) center_weight: Vec4,
+    /// Equatorial/polar proxy axes and effective reach, all in display units.
+    pub(in crate::presentation::scene) shape_reach: Vec4,
+    /// Spin-invariant proxy axis in ring-local coordinates.
+    pub(in crate::presentation::scene) spin_axis: Vec4,
+    /// Relative ring-local velocity in meters per second; W repeats its magnitude.
+    pub(in crate::presentation::scene) relative_velocity: Vec4,
 }
 
 impl Default for RingDisplayUniform {
@@ -81,6 +99,7 @@ impl Default for RingDisplayUniform {
             basis_n: Vec4::ZERO,
             closeup_camera: Vec4::ZERO,
             closeup_particle: Vec4::ZERO,
+            moon_wakes: [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS],
             gaps: [Vec4::ZERO; 4],
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),
@@ -135,6 +154,7 @@ impl RingDisplayUniform {
                 RING_GAP_PARTICLE_VISIBILITY_FLOOR,
                 0.0,
             ),
+            moon_wakes: [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS],
             gaps,
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),

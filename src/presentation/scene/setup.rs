@@ -140,7 +140,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
         .map(|(_, record)| record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W))
         .sum();
 
-    for (domain_entity, record) in bodies {
+    for (domain_entity, record) in &bodies {
+        let domain_entity = *domain_entity;
         let parent_index = record.parent.and_then(|parent_id| {
             presentation
                 .bodies
@@ -196,6 +197,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             presentation_radius,
             local_orbit_bound: 0.0,
             local_orbit_display_scale: 1.0,
+            presentation_orbit_scale_factor: 1.0,
             domain_entity,
             proxy_entity,
             parent_index,
@@ -233,6 +235,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 body_index: presentation.bodies.len() - 1,
                 domain_entity,
                 proxy_entity,
+                wake_body_indices: Vec::new(),
                 material: ring_material,
                 telemetry: RingPresentationTelemetry::default(),
             });
@@ -253,4 +256,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             ));
         }
     }
+
+    let (rings, presentation_bodies) = (&mut presentation.rings, &presentation.bodies);
+    super::ring_wakes::collect_wake_candidates(rings, presentation_bodies);
 }

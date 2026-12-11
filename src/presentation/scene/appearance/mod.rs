@@ -20,9 +20,11 @@ pub(in crate::presentation::scene) use lighting::{
     SolarMappedLighting, SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
     presentation_illumination_gain, solar_luminous_power_lm,
 };
+pub(in crate::presentation) use ring_material::RING_MOON_WAKE_SHADER_SLOTS;
 pub(in crate::presentation::scene) use ring_material::{
     RING_GRAIN_SPACING_SCALE, RING_PARTICLE_DIAMETER_SCALE, RING_PHASE_SAMPLE_COUNT,
     RingDisplayMaterial, RingDisplayUniform, RingLightingUniform, RingMaterialExtension,
+    RingMoonWakeUniform,
 };
 pub(in crate::presentation) use storm_motion::{StormMotionUniforms, evaluate_storm_motion};
 pub(in crate::presentation::scene) use surface::{SurfaceAppearance, surface_appearance};

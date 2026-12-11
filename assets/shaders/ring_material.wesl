@@ -57,6 +57,13 @@ struct RingLightingUniform {
     star_weights: vec4<f32>,
 }
 
+struct RingMoonWakeUniform {
+    center_weight: vec4<f32>,
+    shape_reach: vec4<f32>,
+    spin_axis: vec4<f32>,
+    relative_velocity: vec4<f32>,
+}
+
 struct RingDisplayUniform {
     position_transform: vec4<f32>,
     profile: vec4<f32>,
@@ -70,6 +77,8 @@ struct RingDisplayUniform {
     basis_n: vec4<f32>,
     closeup_camera: vec4<f32>,
     closeup_particle: vec4<f32>,
+    // The CPU ranks all candidates by camera-local wake relevance and packs the best eight.
+    moon_wakes: array<RingMoonWakeUniform, 8>,
     gaps: array<vec4<f32>, 4>,
     phase_offsets: array<vec4<f32>, 256>,
     lighting: RingLightingUniform,

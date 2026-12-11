@@ -1,20 +1,23 @@
 use super::ring_motion::evaluate_ring_phases;
 use super::{
     appearance::{
-        RING_GRAIN_SPACING_SCALE, RING_PARTICLE_DIAMETER_SCALE, RingDisplayMaterial,
-        RingDisplayUniform, SolarMappedMaterial,
+        RING_GRAIN_SPACING_SCALE, RING_MOON_WAKE_SHADER_SLOTS, RING_PARTICLE_DIAMETER_SCALE,
+        RingDisplayMaterial, RingDisplayUniform, RingMoonWakeUniform, SolarMappedMaterial,
     },
     geometry::smoothstep01,
     navigation::vertical_fov,
     ring_lighting::ring_lighting_uniform,
     ring_motion::RingMotionClock,
+    ring_wakes::evaluate_ring_wakes,
     state::{
         PresentationState, PrimaryWindowSingle, RingPresentationTelemetry, RingProxy,
         SceneCameraSingle,
     },
 };
 use crate::presentation::{DisplayScale, navigation::NavigationState};
-use crate::universe::{BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile};
+use crate::universe::{
+    BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
+};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
@@ -34,6 +37,7 @@ const SHEAR_DETAIL_START_CELLS_PER_PIXEL: f32 = 0.35;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_ring_proxies(
     ring_motion_clock: Res<RingMotionClock>,
+    clock: Res<SandboxClock>,
     navigation: Res<NavigationState>,
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
@@ -67,6 +71,8 @@ pub(super) fn update_ring_proxies(
         if body_link.body_id != body_id || body_link.domain_entity != domain_entity {
             continue;
         }
+        let lighting_gain = body_link.lighting_gain;
+        let body_material_handle = body_link.material.clone();
         let Ok(body) = body_records.get(domain_entity) else {
             continue;
         };
@@ -185,12 +191,32 @@ pub(super) fn update_ring_proxies(
             profile,
             body,
             physical_position_m,
-            body_link.lighting_gain,
+            lighting_gain,
             &presentation,
             &body_records,
         );
         let mut uniform = RingDisplayUniform::from_profile(profile);
+        let mut moon_wake_diagnostics =
+            std::mem::take(&mut presentation.rings[ring_index].telemetry.moon_wakes);
+        moon_wake_diagnostics.clear();
+        let mut moon_wake_uniforms = [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS];
+        evaluate_ring_wakes(
+            &presentation.rings[ring_index].wake_body_indices,
+            &mut moon_wake_uniforms,
+            &mut moon_wake_diagnostics,
+            body_index,
+            body,
+            display_position,
+            display_radius,
+            ring_frame,
+            camera_ring_local,
+            is_local_host_ring,
+            &clock,
+            &presentation,
+            &body_records,
+        );
         uniform.position_transform = position_transform;
+        uniform.moon_wakes = moon_wake_uniforms;
         uniform.lighting = lighting_uniform;
         uniform.detail.x *= RING_GRAIN_SPACING_SCALE;
         uniform.detail.z = intermediate_lod;
@@ -207,7 +233,7 @@ pub(super) fn update_ring_proxies(
             phase_field.phase_table_quality,
             screen_motion_visibility,
             phase_field.reference_phase_rad,
-            body_link.lighting_gain,
+            lighting_gain,
         );
         uniform.basis_u = basis_u.extend(0.0);
         uniform.basis_v = basis_v.extend(0.0);
@@ -228,7 +254,7 @@ pub(super) fn update_ring_proxies(
         if let Some(mut material) = ring_materials.get_mut(&material_handle) {
             material.extension.params = uniform;
         }
-        if let Some(mut material) = solar_materials.get_mut(&body_link.material) {
+        if let Some(mut material) = solar_materials.get_mut(&body_material_handle) {
             material.extension.params.ring_lighting = lighting_uniform;
         }
         if let Ok((proxy, mut transform, mut visibility)) = ring_proxies.get_mut(proxy_entity) {
@@ -276,6 +302,7 @@ pub(super) fn update_ring_proxies(
             phase_inner_rad: phase_field.phase_summary_rad[0],
             phase_middle_rad: phase_field.phase_summary_rad[1],
             phase_outer_rad: phase_field.phase_summary_rad[2],
+            moon_wakes: moon_wake_diagnostics,
         };
     }
 }

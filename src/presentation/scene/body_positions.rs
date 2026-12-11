@@ -73,6 +73,7 @@ pub(super) fn update_body_positions(
         let Ok(body) = body_records.get(body_link.domain_entity) else {
             presentation.bodies[index].local_orbit_bound = 0.0;
             presentation.bodies[index].local_orbit_display_scale = 1.0;
+            presentation.bodies[index].presentation_orbit_scale_factor = f64::NAN;
             presentation.display_positions.push(parent_display_position);
             presentation
                 .physical_positions_m
@@ -139,7 +140,7 @@ pub(super) fn update_body_positions(
             .unwrap_or((0.0, 1.0));
         presentation.bodies[index].local_orbit_display_scale = orbit_display_scale;
 
-        let (display_position, physical_position_m) = match (
+        let (display_position, physical_position_m, presentation_orbit_scale_factor) = match (
             body_link.parent_index,
             body_link.parent_frame_index,
             body.orbit,
@@ -153,33 +154,44 @@ pub(super) fn update_body_positions(
                         body.mass_kg,
                         clock.elapsed_seconds(),
                     ) {
-                        Ok(local_position_m) => (
-                            parent_display_position
-                                + display_scale.map_orbital_offset_blended(
-                                    local_position_m,
-                                    body_link.kind,
-                                    parent_orbit_display_radius,
-                                    presentation_radius,
-                                    body_orbit_blend,
-                                ) * orbit_display_scale
-                                    * spacing_scale,
-                            parent_physical_position_m
-                                + DVec3::new(
-                                    local_position_m.x_m,
-                                    local_position_m.y_m,
-                                    local_position_m.z_m,
-                                ),
-                        ),
+                        Ok(local_position_m) => {
+                            let mapped_offset = display_scale.map_orbital_offset_blended(
+                                local_position_m,
+                                body_link.kind,
+                                parent_orbit_display_radius,
+                                presentation_radius,
+                                body_orbit_blend,
+                            ) * orbit_display_scale
+                                * spacing_scale;
+                            (
+                                parent_display_position + mapped_offset,
+                                parent_physical_position_m
+                                    + DVec3::new(
+                                        local_position_m.x_m,
+                                        local_position_m.y_m,
+                                        local_position_m.z_m,
+                                    ),
+                                display_mapping_scale(local_position_m, mapped_offset),
+                            )
+                        }
                         Err(error) => {
                             error!(
                                 "could not evaluate orbit for {}: {error}",
                                 body_link.body_id
                             );
-                            (parent_display_position, parent_physical_position_m)
+                            (
+                                parent_display_position,
+                                parent_physical_position_m,
+                                f64::NAN,
+                            )
                         }
                     }
                 } else {
-                    (parent_display_position, parent_physical_position_m)
+                    (
+                        parent_display_position,
+                        parent_physical_position_m,
+                        f64::NAN,
+                    )
                 }
             }
             (None, Some(frame_index), Some(orbit)) => {
@@ -200,21 +212,22 @@ pub(super) fn update_body_positions(
                             } else {
                                 body_link.kind
                             };
+                            let mapped_offset = display_scale.map_orbital_offset_blended(
+                                local_position_m,
+                                mapping_kind,
+                                0.0,
+                                presentation_radius,
+                                body_orbit_blend,
+                            ) * context_spacing_scale;
                             (
-                                parent_display_position
-                                    + display_scale.map_orbital_offset_blended(
-                                        local_position_m,
-                                        mapping_kind,
-                                        0.0,
-                                        presentation_radius,
-                                        body_orbit_blend,
-                                    ) * context_spacing_scale,
+                                parent_display_position + mapped_offset,
                                 parent_physical_position_m
                                     + DVec3::new(
                                         local_position_m.x_m,
                                         local_position_m.y_m,
                                         local_position_m.z_m,
                                     ),
+                                display_mapping_scale(local_position_m, mapped_offset),
                             )
                         }
                         Err(error) => {
@@ -222,19 +235,29 @@ pub(super) fn update_body_positions(
                                 "could not evaluate orbit for {}: {error}",
                                 body_link.body_id
                             );
-                            (parent_display_position, parent_physical_position_m)
+                            (
+                                parent_display_position,
+                                parent_physical_position_m,
+                                f64::NAN,
+                            )
                         }
                     }
                 } else {
-                    (parent_display_position, parent_physical_position_m)
+                    (
+                        parent_display_position,
+                        parent_physical_position_m,
+                        f64::NAN,
+                    )
                 }
             }
-            (None, None, None) => (Vec3::ZERO, DVec3::ZERO),
+            (None, None, None) => (Vec3::ZERO, DVec3::ZERO, 1.0),
             _ => {
                 error!("invalid orbital parent relation for {}", body_link.body_id);
-                (Vec3::ZERO, DVec3::ZERO)
+                (Vec3::ZERO, DVec3::ZERO, f64::NAN)
             }
         };
+        presentation.bodies[index].presentation_orbit_scale_factor =
+            presentation_orbit_scale_factor;
         let holds_adaptive_context = display_scale.mode() == ScaleMode::Adaptive
             && (focused_body_id == Some(body_link.body_id)
                 || focused_parent_id == Some(body_link.body_id)
@@ -321,6 +344,19 @@ pub(super) fn update_body_positions(
         let orbit_bound = parent_bound + local_orbit_bound + display_radius;
         presentation.orbit_bounds.push(orbit_bound);
         presentation.system_pan_radius = presentation.system_pan_radius.max(orbit_bound);
+    }
+}
+
+fn display_mapping_scale(physical_offset: OrbitalPosition, display_offset: Vec3) -> f64 {
+    let physical_distance_display = physical_offset
+        .x_m
+        .hypot(physical_offset.y_m)
+        .hypot(physical_offset.z_m)
+        / DisplayScale::METERS_PER_DISPLAY_UNIT;
+    if physical_distance_display > 0.0 && physical_distance_display.is_finite() {
+        f64::from(display_offset.length()) / physical_distance_display
+    } else {
+        f64::NAN
     }
 }
 use bevy::prelude::*;

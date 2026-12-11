@@ -20,6 +20,7 @@ mod ring_aware_orbits;
 mod ring_lighting;
 mod ring_motion;
 mod ring_visuals;
+mod ring_wakes;
 mod setup;
 mod state;
 #[cfg(test)]
@@ -33,7 +34,11 @@ use state::PendingSystemReplacement;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
+pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
+#[cfg(feature = "dev-control")]
+#[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
+#[cfg(feature = "dev-control")]
 pub(super) use body_positions::ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
@@ -49,6 +54,14 @@ pub(super) use ring_motion::{
     RING_TIME_RATE_BLEND_END_MULTIPLIER, RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
     ring_effective_time_rate, ring_presentation_time_multiplier,
 };
+#[cfg(feature = "dev-control")]
+pub(super) use ring_wakes::{
+    COPLANAR_PROGRADE_TOLERANCE_RAD, HILL_EXTENSION_MULTIPLIER,
+    MAX_HILL_EXTENSION_RING_WIDTH_FRACTION, PHYSICAL_SCALE_TOLERANCE, RingWakeDiagnostics,
+    SCALE_MEASUREMENT_ROUNDOFF,
+};
+#[cfg(feature = "dev-control")]
+pub(super) use state::RingPresentationTelemetry;
 #[cfg(feature = "dev-control")]
 pub(super) use state::SystemCamera;
 pub(super) use state::{PresentationState, RegenerationDiagnostics};

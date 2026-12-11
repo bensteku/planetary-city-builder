@@ -1,3 +1,4 @@
+use bevy::math::DVec3;
 use std::fmt;
 
 use super::super::model::OrbitElements;
@@ -99,6 +100,68 @@ impl OrbitElements {
         let mean_anomaly_rad =
             (self.mean_anomaly_at_epoch_rad + TAU * phase_fraction).rem_euclid(TAU);
         self.position_at_mean_anomaly(mean_anomaly_rad)
+    }
+
+    /// Evaluate the Keplerian velocity relative to the parent at sandbox time `time_s`.
+    ///
+    /// The returned vector is in the shared system frame and uses meters per second. It is the
+    /// analytic derivative of `position_at_seconds_with_total_mass`, including any authored mean
+    /// motion override.
+    pub fn velocity_at_seconds_with_total_mass(
+        self,
+        total_mass_kg: f64,
+        time_s: f64,
+    ) -> Result<DVec3, OrbitEvaluationError> {
+        if !time_s.is_finite() {
+            return Err(OrbitEvaluationError::InvalidTime);
+        }
+        if !total_mass_kg.is_finite() || total_mass_kg <= 0.0 {
+            return Err(OrbitEvaluationError::InvalidMass);
+        }
+        if !valid_elements(self) {
+            return Err(OrbitEvaluationError::InvalidElements);
+        }
+
+        let period_s = self.period_with_total_mass_s(total_mass_kg);
+        if !period_s.is_finite() || period_s <= 0.0 {
+            return Err(OrbitEvaluationError::InvalidPeriod);
+        }
+
+        let phase_fraction = time_s.rem_euclid(period_s) / period_s;
+        let mean_anomaly_rad =
+            (self.mean_anomaly_at_epoch_rad + TAU * phase_fraction).rem_euclid(TAU);
+        let eccentric_anomaly_rad = solve_eccentric_anomaly(mean_anomaly_rad, self.eccentricity);
+        let (sin_e, cos_e) = eccentric_anomaly_rad.sin_cos();
+        let eccentric_anomaly_rate =
+            self.mean_motion_for_total_mass(total_mass_kg) / (1.0 - self.eccentricity * cos_e);
+        let x_velocity_perifocal = -self.semi_major_axis_m * sin_e * eccentric_anomaly_rate;
+        let y_velocity_perifocal = self.semi_major_axis_m
+            * (1.0 - self.eccentricity * self.eccentricity).sqrt()
+            * cos_e
+            * eccentric_anomaly_rate;
+
+        let (sin_ascending, cos_ascending) = self.longitude_ascending_node_rad.sin_cos();
+        let (sin_inclination, cos_inclination) = self.inclination_rad.sin_cos();
+        let (sin_periapsis, cos_periapsis) = self.argument_of_periapsis_rad.sin_cos();
+        let velocity = DVec3::new(
+            (cos_ascending * cos_periapsis - sin_ascending * sin_periapsis * cos_inclination)
+                * x_velocity_perifocal
+                + (-cos_ascending * sin_periapsis
+                    - sin_ascending * cos_periapsis * cos_inclination)
+                    * y_velocity_perifocal,
+            (sin_ascending * cos_periapsis + cos_ascending * sin_periapsis * cos_inclination)
+                * x_velocity_perifocal
+                + (-sin_ascending * sin_periapsis
+                    + cos_ascending * cos_periapsis * cos_inclination)
+                    * y_velocity_perifocal,
+            sin_periapsis * sin_inclination * x_velocity_perifocal
+                + cos_periapsis * sin_inclination * y_velocity_perifocal,
+        );
+        if velocity.is_finite() {
+            Ok(velocity)
+        } else {
+            Err(OrbitEvaluationError::InvalidElements)
+        }
     }
 
     /// Evaluate the ellipse at a mean anomaly, relative to its parent and in meters.

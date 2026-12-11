@@ -118,6 +118,7 @@ fn apply_minor_body_local_view(
         origin_physical_m,
     });
     for (index, body_link) in presentation.bodies.iter_mut().enumerate() {
+        body_link.presentation_orbit_scale_factor = 1.0;
         let Some(physical_position_m) = presentation.physical_positions_m.get(index).copied()
         else {
             continue;

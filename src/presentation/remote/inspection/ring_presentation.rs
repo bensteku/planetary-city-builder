@@ -1,0 +1,101 @@
+use crate::presentation::scene::{
+    RingPresentationTelemetry, RingWakeDiagnostics, SCALE_MEASUREMENT_ROUNDOFF,
+};
+use crate::universe::{BodyRecord, RingGenerationOutcome};
+use serde_json::{Value, json};
+
+pub(super) fn to_json(
+    telemetry: &RingPresentationTelemetry,
+    body: &BodyRecord,
+    effective_ring_time_rate: f64,
+) -> Value {
+    let reference_mean_motion_rad_s = match body.ring_generation.as_ref() {
+        Some(RingGenerationOutcome::Generated { profile, .. }) => {
+            Some(profile.reference_mean_motion_rad_s)
+        }
+        _ => None,
+    };
+    let minor_moon_wakes = telemetry
+        .moon_wakes
+        .iter()
+        .filter(|wake| wake.candidate_body_id.is_some())
+        .map(wake_to_json)
+        .collect::<Vec<_>>();
+    let shader_selected_wake_count = telemetry
+        .moon_wakes
+        .iter()
+        .filter(|wake| wake.shader_slot_selected)
+        .count();
+    json!({
+        "display_inner_radius": telemetry.display_inner_radius,
+        "display_outer_radius": telemetry.display_outer_radius,
+        "physical_reference_mean_motion_rad_s": reference_mean_motion_rad_s,
+        "physical_reference_orbital_period_seconds": reference_mean_motion_rad_s.map(|rate| std::f64::consts::TAU / rate),
+        "presentation_time_rate_sim_seconds_per_real_second": effective_ring_time_rate,
+        "visual_reference_phase_rate_rad_s": reference_mean_motion_rad_s.map(|rate| rate * effective_ring_time_rate),
+        "lod_weights": {
+            "distant": telemetry.lod_weights[0],
+            "intermediate": telemetry.lod_weights[1],
+            "close": telemetry.lod_weights[2]
+        },
+        "projected_width_px": telemetry.projected_width_px,
+        "projected_grain_size_px": telemetry.projected_grain_size_px,
+        "close_detail_weight_at_nearest_ring_patch": telemetry.close_detail_weight,
+        "close_particle_size_px": telemetry.close_particle_size_px,
+        "close_patch_distance_display": telemetry.close_patch_distance_display,
+        "particle_detail_tier_weights": telemetry.detail_tier_weights,
+        "particle_detail_tier_size_px": telemetry.detail_tier_size_px,
+        "parent_particle_weight": telemetry.parent_particle_weight,
+        "child_particle_weight": telemetry.child_particle_weight,
+        "parent_particle_size_px": telemetry.parent_particle_size_px,
+        "child_particle_size_px": telemetry.child_particle_size_px,
+        "procedural_particle_layer_active": telemetry.procedural_particle_layer_active,
+        "view_plane_cosine": telemetry.view_plane_cosine,
+        "stellar_plane_incidence": telemetry.stellar_plane_incidence,
+        "shadow_source_count": telemetry.shadow_source_count,
+        "ringshine_gain": telemetry.ringshine_gain,
+        "motion_detail_visibility": telemetry.motion_detail_visibility,
+        "differential_phase_span_rad": telemetry.differential_phase_span_rad,
+        "differential_shear_cells_per_pixel": telemetry.differential_shear_cells_per_pixel,
+        "phase_table_quality": telemetry.phase_table_quality,
+        "screen_motion_visibility": telemetry.screen_motion_visibility,
+        "differential_motion_weight": telemetry.differential_motion_weight,
+        "phase_at_inner_rad": telemetry.phase_inner_rad,
+        "phase_at_middle_rad": telemetry.phase_middle_rad,
+        "phase_at_outer_rad": telemetry.phase_outer_rad,
+        "minor_moon_wake_count": minor_moon_wakes.len(),
+        "shader_selected_wake_count": shader_selected_wake_count,
+        "minor_moon_wakes": minor_moon_wakes
+    })
+}
+
+fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
+    json!({
+        "candidate_body_id": wake.candidate_body_id,
+        "eligible": wake.eligible,
+        "reason": wake.reason,
+        "orbital_scale_factor": wake.orbital_scale_factor,
+        "host_radius_scale_factor": wake.host_radius_scale_factor,
+        "moon_radius_scale_factor": wake.moon_radius_scale_factor,
+        "scale_deviation": wake.scale_deviation,
+        "scale_tolerance": wake.scale_tolerance,
+        "scale_measurement_roundoff_epsilon": SCALE_MEASUREMENT_ROUNDOFF,
+        "orbit_plane_alignment_dot": wake.plane_alignment_dot,
+        "ring_local_position_display_units": wake.ring_local_position_display_units,
+        "ring_local_position_host_radii": wake.ring_local_position_host_radii,
+        "spin_axis_ring_local": wake.spin_axis_ring_local,
+        "proxy_equatorial_semiaxis_host_radii": wake.proxy_equatorial_semiaxis_host_radii,
+        "proxy_polar_semiaxis_host_radii": wake.proxy_polar_semiaxis_host_radii,
+        "relative_velocity_m_s": wake.relative_velocity_m_s,
+        "relative_speed_m_s": wake.relative_speed_m_s,
+        "camera_distance_to_wake_support_host_radii": wake.camera_distance_to_wake_support_host_radii,
+        "close_particle_weight": wake.close_particle_weight,
+        "effective_reach_host_radii": wake.effective_reach_host_radii,
+        "wake_weight": wake.wake_weight,
+        "shader_slot_selected": wake.shader_slot_selected,
+        "high_motion_suppression": {
+            "evaluated": wake.high_motion_suppression_evaluated,
+            "suppressed": wake.high_motion_suppressed
+        }
+    })
+}

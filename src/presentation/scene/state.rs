@@ -1,6 +1,7 @@
 use super::super::actions::GameAction;
 use super::appearance::{RingDisplayMaterial, SolarMappedMaterial, SurfaceAppearance};
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
+use super::ring_wakes::RingWakeDiagnostics;
 use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -103,6 +104,7 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) presentation_radius: f32,
     pub(in crate::presentation::scene) local_orbit_bound: f32,
     pub(in crate::presentation) local_orbit_display_scale: f32,
+    pub(in crate::presentation) presentation_orbit_scale_factor: f64,
     pub(in crate::presentation) domain_entity: Entity,
     pub(in crate::presentation) proxy_entity: Entity,
     pub(in crate::presentation) parent_index: Option<usize>,
@@ -115,7 +117,7 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation::scene) material: Handle<SolarMappedMaterial>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
 pub(in crate::presentation) struct RingPresentationTelemetry {
     pub(in crate::presentation) display_inner_radius: f32,
@@ -154,6 +156,7 @@ pub(in crate::presentation) struct RingPresentationTelemetry {
     pub(in crate::presentation) phase_inner_rad: f32,
     pub(in crate::presentation) phase_middle_rad: f32,
     pub(in crate::presentation) phase_outer_rad: f32,
+    pub(in crate::presentation) moon_wakes: Vec<RingWakeDiagnostics>,
 }
 
 #[derive(Clone)]
@@ -162,6 +165,7 @@ pub(in crate::presentation) struct PresentationRing {
     pub(in crate::presentation::scene) body_index: usize,
     pub(in crate::presentation::scene) domain_entity: Entity,
     pub(in crate::presentation::scene) proxy_entity: Entity,
+    pub(in crate::presentation::scene) wake_body_indices: Vec<usize>,
     pub(in crate::presentation::scene) material: Handle<RingDisplayMaterial>,
     pub(in crate::presentation) telemetry: RingPresentationTelemetry,
 }

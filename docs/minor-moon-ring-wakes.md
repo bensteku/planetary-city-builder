@@ -4,6 +4,8 @@
 
 **Step 2 progress (2026-12-11):** Minor-moon shape generation now caches a volume-minimized ellipsoid of revolution fitted to the highest visual-mesh LOD's vertices in the body's local +Z spin frame, with a 2.5% enclosure margin. The cached semiaxes are replaced with the mesh on successful J-key regeneration. `game.inspect` reports the fitted axes. The owner confirmed the temporary envelope visualization against the moon mesh; a deterministic test checks all five morphology families at held-out surface samples across 16 spin phases.
 
+**Step 3 progress (2026-12-11):** Each generated ring collects and evaluates every minor moon orbiting its host. Coplanar prograde moons can pass the physical-scale and camera-local close-particle gates; inclined and retrograde candidates remain visible in diagnostics but are deferred to later interaction steps. For shader work, the eight fixed slots are refilled each frame with the eligible wakes whose support is closest to the active close-particle patch. This is a rendering budget, not a limit on wake-producing moons in the system. `game.inspect` retains diagnostics for every candidate, including its camera-support distance and whether it won a slot. Diagnostics also include the ring-local center, proxy axes/spin axis, analytic relative velocity, provisional reach (`max proxy axis + min(2 Hill radii, 25% of ring width)`), and the still-unevaluated high-motion suppression state. This step does not apply wake shading.
+
 **Purpose:** Define a bounded, render-only model for wakes produced when irregular minor moons interact with a host planet's dense ring. The model uses a compact rotation-safe shape proxy and analytic ring-density/height fields. It does not simulate individual ring particles or add runtime N-body forces.
 
 This document develops the deferred wake work in [moons and rings](moons-and-rings-implementation.md) and follows the project rules in [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), and [technical architecture](design/technical-architecture.md).
@@ -80,7 +82,7 @@ For an embedded prograde moon, a single center-relative velocity is insufficient
 
 The rounded near-field head and taper express the proposed raindrop-like clearing. The coplanar embedded case gains the paired propeller wings; a one-sided tail is more appropriate when the encounter has a clear high-speed relative-flow direction.
 
-Apply the density/visibility response inside the existing close-particle field in `assets/shaders/ring_material.wesl`. Evaluate the moon's ring-local wake mask after adjacent particle-detail tiers have been blended, so the same physical clearing crosses every tier without changing apparent density at a detail transition. Start with one active minor moon per ring. Keep candidate selection and packed shader data explicitly bounded before supporting several simultaneous wakes.
+Apply the density/visibility response inside the existing close-particle field in `assets/shaders/ring_material.wesl`. Evaluate each selected moon's ring-local wake mask after adjacent particle-detail tiers have been blended, so the same physical clearing crosses every tier without changing apparent density at a detail transition. The CPU evaluates every candidate and fills the eight GPU slots with the eligible wake supports closest to the active camera-local close-particle patch. This is a per-frame rendering budget, not a limit on how many moons may produce wakes. Candidates outside the camera-local close-particle support carry zero weight.
 
 ## 5. Inclined ring-plane crossings
 
@@ -120,11 +122,11 @@ To keep fast motion legible, fade or suppress wakes when their projected motion 
 
 **Gate:** the proxy encloses bilobate, faceted, ridged and triaxial reference shapes over their full spin cycle, with bounded generation work. Repeated J-key regeneration produces a matching mesh/proxy pair; a rejected regeneration leaves both unchanged.
 
-### Step 3 — Add eligibility and bounded shader inputs
+### Step 3 — Add eligibility and shader inputs
 
-- Select the coplanar embedded fixture for the initial wake implementation when it passes the physical-to-presentation scale tolerance and close-particle-detail gates. Do not add a separate `ScaleMode` check. Extend selection to inclined crossing fixtures with the later 3D wake work.
+- Evaluate all ring-host minor moons independently. A coplanar prograde moon can contribute when it passes the physical-to-presentation scale tolerance and close-particle-detail gates. Do not add a separate `ScaleMode` check. Keep inclined and retrograde candidates in diagnostics but defer their visual contribution to the later relative-flow and 3D-passage work.
 - Transform the current displayed moon position and spin axis into the ring-local frame.
-- Start with one active wake descriptor per ring and a fixed shader workload.
+- Evaluate every current ring-host minor-moon candidate, then pack the eight eligible descriptors whose wake supports are closest to the active camera-local close-particle patch. Keep diagnostics for all candidates, including the distance score and whether each candidate is packed. The shader evaluates each packed descriptor independently; the eight slots limit per-frame rendering work, not the number of wake-capable moons in a system.
 - Add read-only wake diagnostics to `game.inspect`: eligibility/reason, proxy dimensions, ring-local position, relative velocity, effective reach, wake weight and high-motion suppression state.
 
 **Gate:** wakes have no contribution in the broad annulus or when scale deviation exceeds the configured tolerance; at the initial zero tolerance, only exact physical scale mapping qualifies. Zoom/LOD fades leave no boundary seam.
