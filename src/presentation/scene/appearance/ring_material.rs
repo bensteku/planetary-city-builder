@@ -11,6 +11,8 @@ pub(in crate::presentation::scene) const RING_GRAIN_SPACING_SCALE: f32 = 0.42;
 pub(in crate::presentation::scene) const RING_PARTICLE_DIAMETER_SCALE: f32 = 0.90;
 /// Mirror of the shader edge feather, exposed in wake diagnostics.
 pub(in crate::presentation) const RING_MOON_OVALOID_CLEAR_SOFT_EDGE: f32 = 0.35;
+/// Numerical divide-by-zero guard in display units, mirrored in `ring_material.wesl`.
+pub(in crate::presentation::scene) const RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS: f32 = 1.0e-12;
 /// Per-ring GPU work budget. All moon candidates are evaluated on the CPU; each frame, the
 /// candidates with the most relevant visible wake support fill these shader slots.
 pub(in crate::presentation) const RING_MOON_WAKE_SHADER_SLOTS: usize = 8;

@@ -1,4 +1,7 @@
-use super::appearance::{RING_MOON_OVALOID_CLEAR_SOFT_EDGE, RingMoonWakeUniform};
+use super::appearance::{
+    RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS, RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
+    RingMoonWakeUniform,
+};
 use crate::universe::BodyId;
 use bevy::prelude::Vec3;
 
@@ -81,13 +84,20 @@ impl RingWakeDiagnostics {
         camera_view_direction: Vec3,
         focal_pixels: f32,
     ) {
-        let proxy_radius_display = uniform.shape_reach.x.max(uniform.shape_reach.y);
+        let equatorial_axis = uniform
+            .shape_reach
+            .x
+            .max(RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS);
+        let polar_axis = uniform
+            .shape_reach
+            .y
+            .max(RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS);
+        let proxy_radius_display = equatorial_axis.max(polar_axis);
         let soft_edge_radius_display =
             proxy_radius_display * (1.0 + RING_MOON_OVALOID_CLEAR_SOFT_EDGE);
         self.shader_uniform_center_display_units =
             Some(uniform.center_weight.truncate().to_array());
-        self.shader_uniform_semiaxes_display_units =
-            Some([uniform.shape_reach.x, uniform.shape_reach.y]);
+        self.shader_uniform_semiaxes_display_units = Some([equatorial_axis, polar_axis]);
         self.shader_full_clear_diameter_display_units = Some(proxy_radius_display * 2.0);
         self.shader_soft_edge_diameter_display_units = Some(soft_edge_radius_display * 2.0);
         self.shader_full_clear_diameter_px_spherical_estimate = spherical_diameter_pixels_estimate(

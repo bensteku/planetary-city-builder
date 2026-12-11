@@ -46,6 +46,8 @@ const RING_PARTICLE_BLEND_WEIGHT_START: f32 = 0.15;
 const RING_PARTICLE_BLEND_WEIGHT_END: f32 = 0.85;
 // Exact fifths keep the particle-cell lattice nested between detail tiers.
 const RING_PARTICLE_TIER_SPACING_SCALE: f32 = 0.2;
+// Numerical divide-by-zero guard in display units; mirror the Rust diagnostic constant.
+const RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS: f32 = 1.0e-12;
 // Feather the outside of the fitted ovaloid while keeping its interior cleared.
 const RING_MOON_OVALOID_CLEAR_SOFT_EDGE: f32 = 0.35;
 struct RingLightingUniform {
@@ -570,8 +572,14 @@ fn ring_moon_ovaloid_clearing(
         dot(relative_position, relative_position) - axial_offset * axial_offset,
         0.0,
     );
-    let equatorial_axis = max(wake.shape_reach.x, 0.0001);
-    let polar_axis = max(wake.shape_reach.y, 0.0001);
+    let equatorial_axis = max(
+        wake.shape_reach.x,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let polar_axis = max(
+        wake.shape_reach.y,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
     let ovaloid_radius = sqrt(
         radial_offset_squared / (equatorial_axis * equatorial_axis)
             + axial_offset * axial_offset / (polar_axis * polar_axis),

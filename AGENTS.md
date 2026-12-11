@@ -53,3 +53,11 @@ cargo run --release --features dev-control -- --control-http
 ```
 
 This enables the opt-in `game.*` RPCs described in `docs/command-control.md`.
+
+## Visible game launch from a Windows agent session
+
+The Windows command shell used by Codex can run on a per-session desktop named like `CodexSandboxDesktop-*`, even when it reports the same Windows session ID as the signed-in user. A child started with `Start-Process -WindowStyle Normal` inherits that desktop. The game can appear in Task Manager, respond, and own a window handle while remaining invisible on the user's `WinSta0\Default` desktop; Task Manager cannot bring a window forward across desktops.
+
+When an agent needs to open the game for the owner, launch the Cargo command above with `CreateProcessW` and `STARTUPINFO.lpDesktop = 'WinSta0\Default'`, `STARTF_USESHOWWINDOW`, and `SW_SHOWNORMAL`. Use the repository root as the working directory and do not pass `CREATE_NO_WINDOW`. In PowerShell, backslash is literal inside a single-quoted string, so the desktop name contains one backslash. Launch through Cargo rather than the release executable directly; a direct-executable attempt resolved shader assets under `target\release\assets` and logged them missing, while the repository's Cargo command loaded the game normally.
+
+For verification, check that the game process is in the interactive session, has its expected window title/handle from the `WinSta0\Default` launch context, and that the development API responds when enabled. A later `Get-Process` query from the sandbox desktop can report a zero handle/title for that same correctly launched process because it cannot enumerate windows on the other desktop; this alone does not mean the window failed to open. A process ID, `Responding = True`, or a nonzero handle without confirming the target desktop does not establish that the owner can see the window.
