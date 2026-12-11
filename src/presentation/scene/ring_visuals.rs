@@ -200,7 +200,7 @@ pub(super) fn update_ring_proxies(
             std::mem::take(&mut presentation.rings[ring_index].telemetry.moon_wakes);
         moon_wake_diagnostics.clear();
         let mut moon_wake_uniforms = [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS];
-        evaluate_ring_wakes(
+        let selected_wake_count = evaluate_ring_wakes(
             &presentation.rings[ring_index].wake_body_indices,
             &mut moon_wake_uniforms,
             &mut moon_wake_diagnostics,
@@ -210,6 +210,9 @@ pub(super) fn update_ring_proxies(
             display_radius,
             ring_frame,
             camera_ring_local,
+            camera_position,
+            view_direction,
+            focal_pixels,
             is_local_host_ring,
             &clock,
             &presentation,
@@ -217,6 +220,7 @@ pub(super) fn update_ring_proxies(
         );
         uniform.position_transform = position_transform;
         uniform.moon_wakes = moon_wake_uniforms;
+        uniform.moon_wake_count = UVec4::new(selected_wake_count as u32, 0, 0, 0);
         uniform.lighting = lighting_uniform;
         uniform.detail.x *= RING_GRAIN_SPACING_SCALE;
         uniform.detail.z = intermediate_lod;

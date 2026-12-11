@@ -1,10 +1,11 @@
 use super::{
     appearance::{RING_MOON_WAKE_SHADER_SLOTS, RingMoonWakeUniform},
+    ring_wake_diagnostics::RingWakeDiagnostics,
     state::{PresentationBody, PresentationRing, PresentationState},
 };
 use crate::presentation::DisplayScale;
 use crate::universe::{
-    BodyId, BodyKind, BodyRecord, GRAVITATIONAL_CONSTANT, RingGenerationOutcome, SandboxClock,
+    BodyKind, BodyRecord, GRAVITATIONAL_CONSTANT, RingGenerationOutcome, SandboxClock,
 };
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::{Query, Vec3};
@@ -17,64 +18,6 @@ const CLOSE_DETAIL_END_HOST_RADII: f64 = 2.25;
 const ACTIVE_WAKE_WEIGHT_EPSILON: f32 = 0.001;
 pub(in crate::presentation) const HILL_EXTENSION_MULTIPLIER: f64 = 2.0;
 pub(in crate::presentation) const MAX_HILL_EXTENSION_RING_WIDTH_FRACTION: f64 = 0.25;
-
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
-pub(in crate::presentation) struct RingWakeDiagnostics {
-    pub(in crate::presentation) candidate_body_id: Option<BodyId>,
-    pub(in crate::presentation) eligible: bool,
-    pub(in crate::presentation) reason: &'static str,
-    pub(in crate::presentation) orbital_scale_factor: Option<f64>,
-    pub(in crate::presentation) host_radius_scale_factor: Option<f64>,
-    pub(in crate::presentation) moon_radius_scale_factor: Option<f64>,
-    pub(in crate::presentation) scale_deviation: Option<f64>,
-    pub(in crate::presentation) scale_tolerance: f64,
-    pub(in crate::presentation) plane_alignment_dot: Option<f64>,
-    pub(in crate::presentation) ring_local_position_display_units: Option<[f64; 3]>,
-    pub(in crate::presentation) ring_local_position_host_radii: Option<[f64; 3]>,
-    pub(in crate::presentation) spin_axis_ring_local: Option<[f64; 3]>,
-    pub(in crate::presentation) proxy_equatorial_semiaxis_host_radii: Option<f64>,
-    pub(in crate::presentation) proxy_polar_semiaxis_host_radii: Option<f64>,
-    pub(in crate::presentation) relative_velocity_m_s: Option<[f64; 3]>,
-    pub(in crate::presentation) relative_speed_m_s: Option<f64>,
-    pub(in crate::presentation) camera_distance_to_wake_support_host_radii: Option<f64>,
-    pub(in crate::presentation) close_particle_weight: f32,
-    pub(in crate::presentation) effective_reach_host_radii: Option<f64>,
-    pub(in crate::presentation) wake_weight: f32,
-    pub(in crate::presentation) shader_slot_selected: bool,
-    pub(in crate::presentation) high_motion_suppression_evaluated: bool,
-    pub(in crate::presentation) high_motion_suppressed: bool,
-}
-
-impl Default for RingWakeDiagnostics {
-    fn default() -> Self {
-        Self {
-            candidate_body_id: None,
-            eligible: false,
-            reason: "no_ring_intersecting_minor_moon",
-            orbital_scale_factor: None,
-            host_radius_scale_factor: None,
-            moon_radius_scale_factor: None,
-            scale_deviation: None,
-            scale_tolerance: PHYSICAL_SCALE_TOLERANCE,
-            plane_alignment_dot: None,
-            ring_local_position_display_units: None,
-            ring_local_position_host_radii: None,
-            spin_axis_ring_local: None,
-            proxy_equatorial_semiaxis_host_radii: None,
-            proxy_polar_semiaxis_host_radii: None,
-            relative_velocity_m_s: None,
-            relative_speed_m_s: None,
-            camera_distance_to_wake_support_host_radii: None,
-            close_particle_weight: 0.0,
-            effective_reach_host_radii: None,
-            wake_weight: 0.0,
-            shader_slot_selected: false,
-            high_motion_suppression_evaluated: false,
-            high_motion_suppressed: false,
-        }
-    }
-}
 
 /// Cache every minor moon orbiting each ring host. The camera-local shader budget is selected
 /// independently at runtime, so system complexity does not limit candidate discovery.
@@ -111,11 +54,14 @@ pub(super) fn evaluate_ring_wakes(
     host_display_radius: f32,
     ring_frame: DQuat,
     camera_ring_local: Vec3,
+    camera_display_position: Vec3,
+    camera_view_direction: Vec3,
+    focal_pixels: f32,
     ring_visible: bool,
     clock: &SandboxClock,
     presentation: &PresentationState,
     body_records: &Query<&BodyRecord>,
-) {
+) -> usize {
     uniforms.fill(RingMoonWakeUniform::default());
     diagnostics.clear();
     let mut selected_weights = [f32::NEG_INFINITY; RING_MOON_WAKE_SHADER_SLOTS];
@@ -131,6 +77,9 @@ pub(super) fn evaluate_ring_wakes(
             host_display_radius,
             ring_frame,
             camera_ring_local,
+            camera_display_position,
+            camera_view_direction,
+            focal_pixels,
             ring_visible,
             clock,
             presentation,
@@ -168,6 +117,7 @@ pub(super) fn evaluate_ring_wakes(
         }
         diagnostics.push(wake_diagnostics);
     }
+    selected_count
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -179,6 +129,9 @@ fn evaluate_one_wake(
     host_display_radius: f32,
     ring_frame: DQuat,
     camera_ring_local: Vec3,
+    camera_display_position: Vec3,
+    camera_view_direction: Vec3,
+    focal_pixels: f32,
     ring_visible: bool,
     clock: &SandboxClock,
     presentation: &PresentationState,
@@ -403,6 +356,13 @@ fn evaluate_one_wake(
             .as_vec3()
             .extend(relative_velocity.length() as f32),
     };
+    diagnostics.record_shader_uniform(
+        uniform,
+        moon_display_position,
+        camera_display_position,
+        camera_view_direction,
+        focal_pixels,
+    );
     (uniform, diagnostics)
 }
 

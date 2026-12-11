@@ -46,6 +46,8 @@ const RING_PARTICLE_BLEND_WEIGHT_START: f32 = 0.15;
 const RING_PARTICLE_BLEND_WEIGHT_END: f32 = 0.85;
 // Exact fifths keep the particle-cell lattice nested between detail tiers.
 const RING_PARTICLE_TIER_SPACING_SCALE: f32 = 0.2;
+// Feather the outside of the fitted ovaloid while keeping its interior cleared.
+const RING_MOON_OVALOID_CLEAR_SOFT_EDGE: f32 = 0.35;
 struct RingLightingUniform {
     profile: vec4<f32>,
     color: vec4<f32>,
@@ -79,6 +81,7 @@ struct RingDisplayUniform {
     closeup_particle: vec4<f32>,
     // The CPU ranks all candidates by camera-local wake relevance and packs the best eight.
     moon_wakes: array<RingMoonWakeUniform, 8>,
+    moon_wake_count: vec4<u32>,
     gaps: array<vec4<f32>, 4>,
     phase_offsets: array<vec4<f32>, 256>,
     lighting: RingLightingUniform,
@@ -556,6 +559,31 @@ fn ring_particle_detail_field(
     return mix_ring_particle_samples(lower_particles, upper_particles, split_weight);
 }
 
+fn ring_moon_ovaloid_clearing(
+    particle_position: vec3<f32>,
+    wake: RingMoonWakeUniform,
+) -> f32 {
+    let relative_position = particle_position - wake.center_weight.xyz;
+    let spin_axis = normalize(wake.spin_axis.xyz);
+    let axial_offset = dot(relative_position, spin_axis);
+    let radial_offset_squared = max(
+        dot(relative_position, relative_position) - axial_offset * axial_offset,
+        0.0,
+    );
+    let equatorial_axis = max(wake.shape_reach.x, 0.0001);
+    let polar_axis = max(wake.shape_reach.y, 0.0001);
+    let ovaloid_radius = sqrt(
+        radial_offset_squared / (equatorial_axis * equatorial_axis)
+            + axial_offset * axial_offset / (polar_axis * polar_axis),
+    );
+    let edge = 1.0 - smoothstep(
+        1.0,
+        1.0 + RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
+        ovaloid_radius,
+    );
+    return edge * clamp(wake.center_weight.w, 0.0, 1.0);
+}
+
 fn phase_offset_sample(sample_index: u32) -> f32 {
     let packed = ring_display.phase_offsets[sample_index / 4u];
     let lane = sample_index % 4u;
@@ -798,8 +826,29 @@ fn fragment(
             plane_side,
             distance_in_parent_diameters,
         );
-        particle_coverage = particles.coverage;
-        particle_opacity_coverage = particles.opacity_coverage;
+        // Apply the same physical clearing after detail tiers blend, so the
+        // ovaloid crosses every particle level without a density seam.
+        let particle_position_display = vec3<f32>(
+            ring_local_position * outer_radius_display,
+            0.0,
+        );
+        var remaining_particle_density = 1.0;
+        for (
+            var wake_index = 0u;
+            wake_index < ring_display.moon_wake_count.x;
+            wake_index += 1u
+        ) {
+            let wake = ring_display.moon_wakes[wake_index];
+            if wake.center_weight.w > 0.001 {
+                let clearing = ring_moon_ovaloid_clearing(
+                    particle_position_display,
+                    wake,
+                );
+                remaining_particle_density *= 1.0 - clearing;
+            }
+        }
+        particle_coverage = particles.coverage * remaining_particle_density;
+        particle_opacity_coverage = particles.opacity_coverage * remaining_particle_density;
         particle_tint = particles.tint;
         particle_normal = particles.normal;
         particle_transition_seed = particles.transition_seed;

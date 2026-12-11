@@ -20,6 +20,7 @@ mod ring_aware_orbits;
 mod ring_lighting;
 mod ring_motion;
 mod ring_visuals;
+mod ring_wake_diagnostics;
 mod ring_wakes;
 mod setup;
 mod state;
@@ -33,6 +34,8 @@ use bevy::prelude::*;
 use state::PendingSystemReplacement;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
+#[cfg(feature = "dev-control")]
+pub(super) use appearance::RING_MOON_OVALOID_CLEAR_SOFT_EDGE;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
 #[cfg(feature = "dev-control")]
@@ -55,10 +58,11 @@ pub(super) use ring_motion::{
     ring_effective_time_rate, ring_presentation_time_multiplier,
 };
 #[cfg(feature = "dev-control")]
+pub(super) use ring_wake_diagnostics::RingWakeDiagnostics;
+#[cfg(feature = "dev-control")]
 pub(super) use ring_wakes::{
     COPLANAR_PROGRADE_TOLERANCE_RAD, HILL_EXTENSION_MULTIPLIER,
-    MAX_HILL_EXTENSION_RING_WIDTH_FRACTION, PHYSICAL_SCALE_TOLERANCE, RingWakeDiagnostics,
-    SCALE_MEASUREMENT_ROUNDOFF,
+    MAX_HILL_EXTENSION_RING_WIDTH_FRACTION, PHYSICAL_SCALE_TOLERANCE, SCALE_MEASUREMENT_ROUNDOFF,
 };
 #[cfg(feature = "dev-control")]
 pub(super) use state::RingPresentationTelemetry;

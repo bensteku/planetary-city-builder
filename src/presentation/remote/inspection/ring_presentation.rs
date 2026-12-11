@@ -92,6 +92,12 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
         "close_particle_weight": wake.close_particle_weight,
         "effective_reach_host_radii": wake.effective_reach_host_radii,
         "wake_weight": wake.wake_weight,
+        "shader_uniform_center_display_units": wake.shader_uniform_center_display_units,
+        "shader_uniform_semiaxes_display_units": wake.shader_uniform_semiaxes_display_units,
+        "shader_full_clear_diameter_display_units": wake.shader_full_clear_diameter_display_units,
+        "shader_soft_edge_diameter_display_units": wake.shader_soft_edge_diameter_display_units,
+        "shader_full_clear_diameter_px_spherical_estimate": wake.shader_full_clear_diameter_px_spherical_estimate,
+        "shader_soft_edge_diameter_px_spherical_estimate": wake.shader_soft_edge_diameter_px_spherical_estimate,
         "shader_slot_selected": wake.shader_slot_selected,
         "high_motion_suppression": {
             "evaluated": wake.high_motion_suppression_evaluated,

@@ -9,6 +9,8 @@ pub(in crate::presentation::scene) const RING_PHASE_SAMPLE_COUNT: usize = 1024;
 const RING_PHASE_PACK_COUNT: usize = RING_PHASE_SAMPLE_COUNT / 4;
 pub(in crate::presentation::scene) const RING_GRAIN_SPACING_SCALE: f32 = 0.42;
 pub(in crate::presentation::scene) const RING_PARTICLE_DIAMETER_SCALE: f32 = 0.90;
+/// Mirror of the shader edge feather, exposed in wake diagnostics.
+pub(in crate::presentation) const RING_MOON_OVALOID_CLEAR_SOFT_EDGE: f32 = 0.35;
 /// Per-ring GPU work budget. All moon candidates are evaluated on the CPU; each frame, the
 /// candidates with the most relevant visible wake support fill these shader slots.
 pub(in crate::presentation) const RING_MOON_WAKE_SHADER_SLOTS: usize = 8;
@@ -67,6 +69,8 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     /// Camera-ranked per-moon descriptors for this frame's close-particle shader pass.
     pub(in crate::presentation::scene) moon_wakes:
         [RingMoonWakeUniform; RING_MOON_WAKE_SHADER_SLOTS],
+    /// Number of leading descriptors selected for this frame.
+    pub(in crate::presentation::scene) moon_wake_count: UVec4,
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
     pub(in crate::presentation::scene) phase_offsets: [Vec4; RING_PHASE_PACK_COUNT],
     pub(in crate::presentation::scene) lighting: RingLightingUniform,
@@ -100,6 +104,7 @@ impl Default for RingDisplayUniform {
             closeup_camera: Vec4::ZERO,
             closeup_particle: Vec4::ZERO,
             moon_wakes: [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS],
+            moon_wake_count: UVec4::ZERO,
             gaps: [Vec4::ZERO; 4],
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),
@@ -155,6 +160,7 @@ impl RingDisplayUniform {
                 0.0,
             ),
             moon_wakes: [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS],
+            moon_wake_count: UVec4::ZERO,
             gaps,
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),

@@ -7,14 +7,15 @@ use super::super::scene::{
     ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_PROGRADE_TOLERANCE_RAD,
     HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
     MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE,
-    RING_MOON_WAKE_SHADER_SLOTS,
+    RING_MOON_OVALOID_CLEAR_SOFT_EDGE, RING_MOON_WAKE_SHADER_SLOTS,
 };
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
     let minor_moon_ring_wake_schema = json!({
-        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, each with eligibility and reason, camera distance to its wake support, whether it won a shader slot, local orbital and visual-radius scale factors/deviation, ring-local center, proxy axes and spin axis, relative velocity, effective reach, wake weight, and high-motion suppression state",
-        "units": "scale factors and weights are dimensionless; center is ring-local display units; proxy semiaxes and effective reach are host radii; relative velocity is meters per second",
+        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and proxy, relative velocity and reach, exact packed shader center/axes, full-clear and soft-edge diameters in display units, projected spherical diameter estimates in physical pixels, wake weight, and high-motion suppression state",
+        "units": "scale factors and weights are dimensionless; shader center/axes/diameters use display units; projected diameters are centered spherical estimates in physical pixels, not the exact foreshortened ring-plane projection; proxy semiaxes and effective reach are also reported in host radii; relative velocity is meters per second",
+        "oval_clear_soft_edge_factor": RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
         "evaluation_model": "every moon candidate is evaluated each frame; the eight shader slots go to eligible wakes whose support is nearest the active camera-local close-particle field, while diagnostics retain all candidates. Eight is a per-frame rendering budget, not a limit on moons in the system",
         "per_ring_visible_wake_shader_slots": RING_MOON_WAKE_SHADER_SLOTS,
         "inclined_and_retrograde_cases": "reported per candidate; interaction remains deferred until the later relative-flow and 3D-passage steps",

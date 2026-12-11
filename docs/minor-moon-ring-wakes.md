@@ -6,6 +6,8 @@
 
 **Step 3 progress (2026-12-11):** Each generated ring collects and evaluates every minor moon orbiting its host. Coplanar prograde moons can pass the physical-scale and camera-local close-particle gates; inclined and retrograde candidates remain visible in diagnostics but are deferred to later interaction steps. For shader work, the eight fixed slots are refilled each frame with the eligible wakes whose support is closest to the active close-particle patch. This is a rendering budget, not a limit on wake-producing moons in the system. `game.inspect` retains diagnostics for every candidate, including its camera-support distance and whether it won a slot. Diagnostics also include the ring-local center, proxy axes/spin axis, analytic relative velocity, provisional reach (`max proxy axis + min(2 Hill radii, 25% of ring width)`), and the still-unevaluated high-motion suppression state. This step does not apply wake shading.
 
+**Step 4 progress (2026-12-11):** The close-particle shader now evaluates each selected spin-invariant ovaloid against the ring-plane fragment after particle-detail tiers blend. It clears particle coverage and opacity inside the fitted envelope, with a provisional feather extending 0.35 normalized ovaloid radii beyond it. Multiple clearings combine multiplicatively. The broad annulus is unchanged; Hill-scaled extension and directional wake structure remain for later iterations.
+
 **Purpose:** Define a bounded, render-only model for wakes produced when irregular minor moons interact with a host planet's dense ring. The model uses a compact rotation-safe shape proxy and analytic ring-density/height fields. It does not simulate individual ring particles or add runtime N-body forces.
 
 This document develops the deferred wake work in [moons and rings](moons-and-rings-implementation.md) and follows the project rules in [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), and [technical architecture](design/technical-architecture.md).
@@ -129,16 +131,17 @@ To keep fast motion legible, fade or suppress wakes when their projected motion 
 - Evaluate every current ring-host minor-moon candidate, then pack the eight eligible descriptors whose wake supports are closest to the active camera-local close-particle patch. Keep diagnostics for all candidates, including the distance score and whether each candidate is packed. The shader evaluates each packed descriptor independently; the eight slots limit per-frame rendering work, not the number of wake-capable moons in a system.
 - Add read-only wake diagnostics to `game.inspect`: eligibility/reason, proxy dimensions, ring-local position, relative velocity, effective reach, wake weight and high-motion suppression state.
 
-**Gate:** wakes have no contribution in the broad annulus or when scale deviation exceeds the configured tolerance; at the initial zero tolerance, only exact physical scale mapping qualifies. Zoom/LOD fades leave no boundary seam.
+**Gate:** descriptors are populated for eligible candidates, with no wake contribution in the broad annulus or when scale deviation exceeds the configured tolerance; at the initial zero tolerance, only exact physical scale mapping qualifies.
 
 ### Step 4 — Implement the coplanar prograde field
 
-- Add a softened ovaloid clearing plus bounded Hill-scaled reach.
+- **Initial iteration:** evaluate the ring-plane fragment against each selected spin-invariant ovaloid after particle-detail tiers blend. Fade particle coverage and opacity outside its fitted surface; keep the clearing inside the close-particle field. The current edge feather is 0.35 normalized ovaloid radii.
+- Add bounded Hill-scaled reach around the fitted ovaloid.
 - Add paired radial/along-track propeller wings using local Keplerian shear.
 - Blend density/opacity depletion and edge enhancement into the close particle shader only.
 - Evaluate the field from current sandbox-time moon state; do not retain per-frame particle or wake history.
 
-**Gate:** at paused time, the wake is stable and registered to the mesh; while time advances, it follows the moon without discontinuities. The ring remains unchanged outside the local particle field.
+**Gate:** the ovaloid clearing appears only in the close-particle field for eligible candidates, matches the spin-invariant proxy, fades smoothly across its edge, and remains continuous across particle-detail tiers. Later propeller and Hill-scale components must remain stable at paused time, follow the moon without discontinuities, and leave the ring unchanged outside the local particle field.
 
 ### Step 5 — Relative-velocity and ring-response tuning
 

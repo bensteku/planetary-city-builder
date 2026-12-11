@@ -1,7 +1,7 @@
 use super::super::actions::GameAction;
 use super::appearance::{RingDisplayMaterial, SolarMappedMaterial, SurfaceAppearance};
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
-use super::ring_wakes::RingWakeDiagnostics;
+use super::ring_wake_diagnostics::RingWakeDiagnostics;
 use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
