@@ -66,6 +66,14 @@ struct RingMoonWakeUniform {
     shape_reach: vec4<f32>,
     spin_axis: vec4<f32>,
     relative_velocity: vec4<f32>,
+    clearance_geometry: vec4<f32>,
+    clearance_profile: vec4<f32>,
+    motion_axis: vec4<f32>,
+    wing_basis: vec4<f32>,
+    wing_geometry: vec4<f32>,
+    wing_flow: vec4<f32>,
+    wing_strength: vec4<f32>,
+    wing_profile: vec4<f32>,
 }
 
 struct RingDisplayUniform {
@@ -572,24 +580,148 @@ fn ring_moon_ovaloid_clearing(
         dot(relative_position, relative_position) - axial_offset * axial_offset,
         0.0,
     );
-    let equatorial_axis = max(
+    let proxy_equatorial_axis = max(
         wake.shape_reach.x,
         RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
     );
-    let polar_axis = max(
+    let proxy_polar_axis = max(
         wake.shape_reach.y,
         RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
     );
     let ovaloid_radius = sqrt(
-        radial_offset_squared / (equatorial_axis * equatorial_axis)
-            + axial_offset * axial_offset / (polar_axis * polar_axis),
+        radial_offset_squared / (proxy_equatorial_axis * proxy_equatorial_axis)
+            + axial_offset * axial_offset / (proxy_polar_axis * proxy_polar_axis),
     );
-    let edge = 1.0 - smoothstep(
+    let proxy_edge = 1.0 - smoothstep(
         1.0,
         1.0 + RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
         ovaloid_radius,
     );
-    return edge * clamp(wake.center_weight.w, 0.0, 1.0);
+
+    let relative_plane_position = particle_position - wake.center_weight.xyz;
+    let motion_axis = normalize(wake.motion_axis.xy);
+    let cross_axis = vec2<f32>(-motion_axis.y, motion_axis.x);
+    let along_track = dot(relative_plane_position.xy, motion_axis);
+    let cross_track = dot(relative_plane_position.xy, cross_axis);
+    let along_extent = select(
+        wake.clearance_geometry.y,
+        wake.clearance_geometry.x,
+        along_track >= 0.0,
+    );
+    let along_fraction = clamp(
+        along_track / max(along_extent, RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS),
+        -1.0,
+        1.0,
+    );
+    let taper = pow(
+        max(1.0 - abs(along_fraction), 0.0),
+        wake.clearance_profile.x,
+    );
+    let trailing_shoulder = 1.0
+        + wake.clearance_profile.y
+            * smoothstep(0.0, 1.0, -along_fraction)
+            * (1.0 - abs(along_fraction));
+    let local_cross_extent = max(
+        wake.clearance_geometry.z * taper * trailing_shoulder,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let local_vertical_extent = max(
+        wake.clearance_geometry.w * taper * trailing_shoulder,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let teardrop_distance = length(vec3<f32>(
+        along_fraction,
+        cross_track / local_cross_extent,
+        relative_plane_position.z / local_vertical_extent,
+    ));
+    let teardrop_edge = 1.0 - smoothstep(
+        1.0,
+        1.0 + RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
+        teardrop_distance,
+    );
+    return max(proxy_edge, teardrop_edge) * clamp(wake.center_weight.w, 0.0, 1.0);
+}
+
+fn ring_moon_propeller_response(
+    particle_position: vec3<f32>,
+    wake: RingMoonWakeUniform,
+) -> vec2<f32> {
+    let radial_start = wake.wing_geometry.x;
+    let radial_end = wake.wing_geometry.y;
+    let half_width = max(
+        wake.wing_geometry.z,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let wing_length = wake.wing_geometry.w;
+    let radial_span = radial_end - radial_start;
+    if radial_span <= RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS
+        || wing_length <= RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS
+    {
+        return vec2<f32>(0.0, 0.0);
+    }
+
+    let radial_axis = wake.wing_basis.xy;
+    let along_track_axis = wake.wing_basis.zw;
+    let relative_position = particle_position.xy - wake.center_weight.xy;
+    let radial_offset = dot(relative_position, radial_axis);
+    let along_track_offset = dot(relative_position, along_track_axis);
+    let radial_distance = abs(radial_offset);
+    let radial_progress = clamp((radial_distance - radial_start) / radial_span, 0.0, 1.0);
+    let radial_fade_fraction = clamp(half_width / radial_span, 0.05, 0.5);
+    let radial_gate = smoothstep(0.0, radial_fade_fraction, radial_progress)
+        * (1.0 - smoothstep(1.0 - radial_fade_fraction, 1.0, radial_progress));
+
+    // Integrate exact local circular Kepler rates over the response interval.
+    // The inner branch advances while the outer branch trails the moon.
+    let moon_orbit_radius = max(
+        length(wake.center_weight.xy),
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let radial_direction = sign(radial_offset);
+    let launch_radius = max(
+        moon_orbit_radius + radial_direction * radial_start,
+        moon_orbit_radius * 0.25,
+    );
+    let current_radius = max(
+        moon_orbit_radius + radial_offset,
+        moon_orbit_radius * 0.25,
+    );
+    let launch_rate_ratio = pow(launch_radius / moon_orbit_radius, -1.5);
+    let current_rate_ratio = pow(current_radius / moon_orbit_radius, -1.5);
+    let response_angle = 6.28318530718 * max(wake.wing_flow.x, 0.0);
+    let centerline_y = moon_orbit_radius * response_angle
+        * (current_rate_ratio - launch_rate_ratio);
+    let downstream_distance = sign(centerline_y) * along_track_offset;
+    let forward_gate = smoothstep(0.0, half_width * 0.25, downstream_distance);
+    let recovery_start = clamp(wake.wing_flow.y, 0.0, 0.99);
+    let recovery = 1.0 - smoothstep(
+        recovery_start * wing_length,
+        wing_length,
+        downstream_distance,
+    );
+    let local_half_width = half_width * mix(
+        wake.wing_profile.x,
+        1.0,
+        smoothstep(0.0, wake.wing_profile.y, radial_progress),
+    );
+    let cross_track = (along_track_offset - centerline_y) / local_half_width;
+    let cross_track_distance = abs(cross_track);
+    let cross_track_gate = 1.0 - smoothstep(
+        max(wake.wing_flow.z - 0.5, 0.5),
+        max(wake.wing_flow.z, 1.0),
+        cross_track_distance,
+    );
+    let field_gate = radial_gate * forward_gate * recovery * cross_track_gate
+        * clamp(wake.center_weight.w, 0.0, 1.0);
+    let depletion_profile = exp(-0.5 * cross_track * cross_track);
+    let depletion = depletion_profile
+        * field_gate
+        * clamp(wake.wing_strength.x, 0.0, 1.0);
+    let edge_distance = (cross_track_distance - wake.wing_profile.w)
+        / wake.wing_profile.z;
+    let edge_band = exp(-0.5 * edge_distance * edge_distance);
+    let edge_density = edge_band * field_gate * max(wake.wing_strength.y, 0.0);
+    return vec2<f32>(clamp(depletion, 0.0, 1.0), max(edge_density, 0.0));
 }
 
 fn phase_offset_sample(sample_index: u32) -> f32 {
@@ -841,6 +973,7 @@ fn fragment(
             0.0,
         );
         var remaining_particle_density = 1.0;
+        var wing_edge_density_boost = 0.0;
         for (
             var wake_index = 0u;
             wake_index < ring_display.moon_wake_count.x;
@@ -853,10 +986,28 @@ fn fragment(
                     wake,
                 );
                 remaining_particle_density *= 1.0 - clearing;
+                let wing_response = ring_moon_propeller_response(
+                    particle_position_display,
+                    wake,
+                );
+                remaining_particle_density *= 1.0 - wing_response.x;
+                wing_edge_density_boost = min(
+                    wing_edge_density_boost + wing_response.y,
+                    max(wake.wing_strength.z, 0.0),
+                );
             }
         }
-        particle_coverage = particles.coverage * remaining_particle_density;
-        particle_opacity_coverage = particles.opacity_coverage * remaining_particle_density;
+        let particle_density_scale = 1.0 + wing_edge_density_boost;
+        particle_coverage = clamp(
+            particles.coverage * remaining_particle_density * particle_density_scale,
+            0.0,
+            1.0,
+        );
+        particle_opacity_coverage = clamp(
+            particles.opacity_coverage * remaining_particle_density * particle_density_scale,
+            0.0,
+            1.0,
+        );
         particle_tint = particles.tint;
         particle_normal = particles.normal;
         particle_transition_seed = particles.transition_seed;

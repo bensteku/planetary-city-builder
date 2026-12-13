@@ -1,14 +1,21 @@
 use super::{
     appearance::{RING_MOON_WAKE_SHADER_SLOTS, RingMoonWakeUniform},
     ring_wake_diagnostics::RingWakeDiagnostics,
+    ring_wake_field::{
+        WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
+        WAKE_EDGE_CENTER_WIDTHS, WAKE_MAX_OVERLAP_EDGE_BOOST, WAKE_RECOVERY_START_FRACTION,
+        WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_WING_DEPLETION_STRENGTH,
+        WAKE_WING_EDGE_BAND_WIDTH, WAKE_WING_EDGE_DENSITY_GAIN, WAKE_WING_ROOT_WIDTH_FRACTION,
+        WAKE_WING_WIDTH_GROWTH_END_PROGRESS, derive_ring_wake_field,
+    },
     state::{PresentationBody, PresentationRing, PresentationState},
 };
 use crate::presentation::DisplayScale;
 use crate::universe::{
     BodyKind, BodyRecord, GRAVITATIONAL_CONSTANT, RingGenerationOutcome, SandboxClock,
 };
-use bevy::math::{DQuat, DVec3};
-use bevy::prelude::{Query, Vec3};
+use bevy::math::{DQuat, DVec2, DVec3};
+use bevy::prelude::{Query, Vec3, Vec4};
 
 pub(in crate::presentation) const COPLANAR_PROGRADE_TOLERANCE_RAD: f64 = 0.1_f64.to_radians();
 pub(in crate::presentation) const PHYSICAL_SCALE_TOLERANCE: f64 = 0.0;
@@ -16,8 +23,6 @@ pub(in crate::presentation) const SCALE_MEASUREMENT_ROUNDOFF: f64 = f32::EPSILON
 const CLOSE_DETAIL_START_HOST_RADII: f64 = 0.45;
 const CLOSE_DETAIL_END_HOST_RADII: f64 = 2.25;
 const ACTIVE_WAKE_WEIGHT_EPSILON: f32 = 0.001;
-pub(in crate::presentation) const HILL_EXTENSION_MULTIPLIER: f64 = 2.0;
-pub(in crate::presentation) const MAX_HILL_EXTENSION_RING_WIDTH_FRACTION: f64 = 0.25;
 
 /// Cache every minor moon orbiting each ring host. The camera-local shader budget is selected
 /// independently at runtime, so system complexity does not limit candidate discovery.
@@ -259,7 +264,7 @@ fn evaluate_one_wake(
     diagnostics.proxy_equatorial_semiaxis_host_radii = Some(proxy_equatorial_semiaxis_host_radii);
     diagnostics.proxy_polar_semiaxis_host_radii = Some(proxy_polar_semiaxis_host_radii);
 
-    let relative_velocity = match orbit
+    let velocity_pair = match orbit
         .velocity_at_seconds_with_total_mass(host.mass_kg + moon.mass_kg, clock.elapsed_seconds())
     {
         Ok(velocity_system) => {
@@ -276,15 +281,18 @@ fn evaluate_one_wake(
             } else {
                 DVec3::ZERO
             };
-            Some(moon_velocity_ring_local - ring_velocity_ring_local)
+            Some((
+                moon_velocity_ring_local,
+                moon_velocity_ring_local - ring_velocity_ring_local,
+            ))
         }
         Err(_) => None,
     };
-    let Some(relative_velocity) = relative_velocity else {
+    let Some((moon_velocity_ring_local, relative_velocity)) = velocity_pair else {
         diagnostics.reason = "orbital_velocity_unavailable";
         return (RingMoonWakeUniform::default(), diagnostics);
     };
-    if !relative_velocity.is_finite() {
+    if !relative_velocity.is_finite() || !moon_velocity_ring_local.is_finite() {
         diagnostics.reason = "relative_velocity_invalid";
         return (RingMoonWakeUniform::default(), diagnostics);
     }
@@ -292,12 +300,29 @@ fn evaluate_one_wake(
     diagnostics.relative_speed_m_s = Some(relative_velocity.length());
 
     let ring_width_m = profile.outer_radius_m - profile.inner_radius_m;
-    let hill_radius_m = orbit.semi_major_axis_m * (moon.mass_kg / (3.0 * host.mass_kg)).cbrt();
     let proxy_radius_m =
         proxy_equatorial_semiaxis_host_radii.max(proxy_polar_semiaxis_host_radii) * host.radius_m;
-    let hill_extension_m = (HILL_EXTENSION_MULTIPLIER * hill_radius_m)
-        .min(MAX_HILL_EXTENSION_RING_WIDTH_FRACTION * ring_width_m);
-    let effective_reach_host_radii = (proxy_radius_m + hill_extension_m.max(0.0)) / host.radius_m;
+    let Some(field) = derive_ring_wake_field(
+        proxy_radius_m,
+        orbit.semi_major_axis_m,
+        moon.mass_kg,
+        host.mass_kg,
+        ring_width_m,
+    ) else {
+        diagnostics.reason = "wake_field_parameters_invalid";
+        return (RingMoonWakeUniform::default(), diagnostics);
+    };
+    let effective_reach_host_radii = field.support_radius_m / host.radius_m;
+    diagnostics.hill_radius_host_radii = Some(field.hill_radius_m / host.radius_m);
+    diagnostics.hill_extension_host_radii = Some(field.hill_extension_m / host.radius_m);
+    diagnostics.leading_clearance_host_radii = Some(field.leading_clearance_m / host.radius_m);
+    diagnostics.trailing_clearance_host_radii = Some(field.trailing_clearance_m / host.radius_m);
+    diagnostics.cross_track_clearance_host_radii =
+        Some(field.cross_track_clearance_m / host.radius_m);
+    diagnostics.wing_radial_start_host_radii = Some(field.wing_radial_start_m / host.radius_m);
+    diagnostics.wing_radial_end_host_radii = Some(field.wing_radial_end_m / host.radius_m);
+    diagnostics.wing_half_width_host_radii = Some(field.wing_half_width_m / host.radius_m);
+    diagnostics.wing_length_host_radii = Some(field.wing_length_m / host.radius_m);
     diagnostics.effective_reach_host_radii = Some(effective_reach_host_radii);
 
     let local_offset_display = ring_local_position_display - camera_ring_local.as_dvec3();
@@ -334,13 +359,17 @@ fn evaluate_one_wake(
     diagnostics.eligible = true;
     diagnostics.reason = "eligible";
     diagnostics.wake_weight = close_particle_weight;
+    let display_per_host_radius = f64::from(host_display_radius) / host.radius_m;
     let proxy_equatorial_semiaxis_display =
         proxy_equatorial_semiaxis_host_radii * f64::from(host_display_radius);
     let proxy_polar_semiaxis_display =
         proxy_polar_semiaxis_host_radii * f64::from(host_display_radius);
-    let hill_extension_display =
-        (hill_extension_m.max(0.0) / host.radius_m) * f64::from(host_display_radius);
-    let effective_reach_display = effective_reach_host_radii * f64::from(host_display_radius);
+    let hill_extension_display = field.hill_extension_m * display_per_host_radius;
+    let effective_reach_display = field.support_radius_m * display_per_host_radius;
+    let radial_axis = ring_local_position_display
+        .truncate()
+        .try_normalize()
+        .unwrap_or(DVec2::X);
     let uniform = RingMoonWakeUniform {
         center_weight: ring_local_position_display
             .as_vec3()
@@ -355,6 +384,58 @@ fn evaluate_one_wake(
         relative_velocity: relative_velocity
             .as_vec3()
             .extend(relative_velocity.length() as f32),
+        clearance_geometry: Vec4::new(
+            (field.leading_clearance_m * display_per_host_radius) as f32,
+            (field.trailing_clearance_m * display_per_host_radius) as f32,
+            (field.cross_track_clearance_m * display_per_host_radius) as f32,
+            ((proxy_polar_semiaxis_host_radii * host.radius_m
+                + WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION * field.hill_extension_m)
+                * display_per_host_radius) as f32,
+        ),
+        clearance_profile: Vec4::new(
+            WAKE_TEAR_TAPER_EXPONENT,
+            WAKE_TEAR_TRAILING_SHOULDER_GAIN,
+            0.0,
+            0.0,
+        ),
+        motion_axis: {
+            let tangent_fallback = DVec2::new(-radial_axis.y, radial_axis.x);
+            let axis = moon_velocity_ring_local
+                .truncate()
+                .try_normalize()
+                .unwrap_or(tangent_fallback);
+            Vec4::new(axis.x as f32, axis.y as f32, 0.0, 0.0)
+        },
+        wing_basis: Vec4::new(
+            radial_axis.x as f32,
+            radial_axis.y as f32,
+            -radial_axis.y as f32,
+            radial_axis.x as f32,
+        ),
+        wing_geometry: Vec4::new(
+            (field.wing_radial_start_m * display_per_host_radius) as f32,
+            (field.wing_radial_end_m * display_per_host_radius) as f32,
+            (field.wing_half_width_m * display_per_host_radius) as f32,
+            (field.wing_length_m * display_per_host_radius) as f32,
+        ),
+        wing_flow: Vec4::new(
+            field.response_orbits as f32,
+            WAKE_RECOVERY_START_FRACTION,
+            WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
+            0.0,
+        ),
+        wing_profile: Vec4::new(
+            WAKE_WING_ROOT_WIDTH_FRACTION,
+            WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
+            WAKE_WING_EDGE_BAND_WIDTH,
+            WAKE_EDGE_CENTER_WIDTHS,
+        ),
+        wing_strength: Vec4::new(
+            WAKE_WING_DEPLETION_STRENGTH,
+            WAKE_WING_EDGE_DENSITY_GAIN,
+            WAKE_MAX_OVERLAP_EDGE_BOOST,
+            0.0,
+        ),
     };
     diagnostics.record_shader_uniform(
         uniform,

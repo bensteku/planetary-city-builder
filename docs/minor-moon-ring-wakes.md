@@ -8,6 +8,10 @@
 
 **Step 4 progress (2026-12-11):** The close-particle shader now evaluates each selected spin-invariant ovaloid against the ring-plane fragment after particle-detail tiers blend. It clears particle coverage and opacity inside the fitted envelope, with a provisional feather extending 0.35 normalized ovaloid radii beyond it. Multiple clearings combine multiplicatively. The broad annulus is unchanged; Hill-scaled extension and directional wake structure remain for later iterations.
 
+**Step 4 completion (2026-12-13):** The ovaloid clearing now extends by `min(2 R_H, 0.25 ring width)`, retaining the existing 0.35-radius soft edge. Each coplanar prograde moon adds paired inner/outer wings: radial span starts outside the extended head and is bounded by the Hill extension, the ring band, and a 0.25-ring-width maximum along-track length. The half-width is `min(0.25 R_H, 0.05 ring width)`. An explicit 0.5-orbit response integrates local Keplerian shear (`1.5 × 2π × response_orbits`) with a 0.25 curve factor; the wing fades from 75% of its length. Both particle coverage and opacity receive 0.45 wing depletion, while a 0.30 edge-density gain is bounded to a 0.60 overlap boost. These fields are evaluated from the current moon position after particle tiers blend, and remain restricted to close-particle fragments. They add no per-frame history and do not affect the broad annulus. `game.describe` reports the tuning and units; `game.inspect` reports the derived Hill/wing geometry in host radii and packed shader field values in display units. Four deterministic field tests cover input validation, band/length caps, opposite inner/outer shear signs, and support bounds. `cargo fmt --all --check` and `cargo check --all-targets --features dev-control --locked` pass. Clippy completes with the same 14 existing warnings outside wake code. `cargo test --features dev-control --locked` passes all four new wake-field tests but has one unrelated failure in `storm_motion::core_and_collar_use_distinct_signed_rates_and_seed_offsets`, including on an isolated rerun; the other 52 tests pass. A release Cargo launch on `WinSta0\Default` produced a visible window titled `Planetary City-Builder | M1.3 System Navigation`; the live `game.describe` reports the field tuning and `game.inspect` reports a selected shader slot with packed wake geometry. The launch log contains no shader errors. No screenshot was taken; rendering parameters remain provisional pending owner visual review. Retrograde/high-speed response and inclined/3D passages remain Steps 5 and 6.
+
+**Step 4 visual-legibility follow-up (2026-12-13):** The owner's next image still read as only the central ovaloid. The original wing depletion and edge-density strengths were too subtle against the high-contrast particle field. Increased wing half-width to `min(0.5 R_H, 0.075 ring width)`, depletion strength to 0.85, edge-density gain to 0.65 and overlap cap to 0.80. Hill extension, shear, radial span and along-track length are unchanged; the head and wing tip positions stay fixed while the support width grows. The updated tuning remains provisional until visual review.
+
 **Purpose:** Define a bounded, render-only model for wakes produced when irregular minor moons interact with a host planet's dense ring. The model uses a compact rotation-safe shape proxy and analytic ring-density/height fields. It does not simulate individual ring particles or add runtime N-body forces.
 
 This document develops the deferred wake work in [moons and rings](moons-and-rings-implementation.md) and follows the project rules in [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), and [technical architecture](design/technical-architecture.md).
@@ -61,6 +65,10 @@ Keep the proxy distinct from the authoritative volume-equivalent radius and the 
 
 ## 4. Coplanar wake field
 
+**Step 4 momentum and morphology follow-up (2026-12-13):** The owner reported that the visible wings looked detached and the clearing had no leading/trailing sense. The proxy-sized central hole is now unioned with a bounded asymmetric Hill-scale envelope aligned to the moon's instantaneous motion: leading, trailing and cross-track extents add 0.15, 1.0 and 0.4 of the Hill extension to the proxy radius. The axis comes from the current analytic orbital velocity. The wings start at the taper's radial shoulder, and their centerlines integrate the exact local circular Kepler-rate difference over the 0.5-orbit response; the arbitrary quadratic curve was removed. The radial separation and along-track length remain bounded and inspectable. Five deterministic model tests cover asymmetric reach, shear direction, support containment, input validation and caps. The field remains coplanar/prograde-only; high-speed relative-flow and inclined passages remain deferred.
+
+**Step 4 visual integration follow-up (2026-12-13):** The owner reported that the wake still looked oval and that the paired wings looked like fixtures. Replaced the joined-ellipse head with a longitudinally tapered profile: it has a narrower leading nose and a slightly fuller shoulder before the longer trailing tip. The head now adds 0.10, 1.25 and 0.30 of the bounded Hill extension ahead, behind and across track. Replaced the wing's flat cross-track depletion profile with a soft Gaussian shoulder, widened the edge feather, reduced edge-density gain from 0.65 to 0.18 and capped overlapping gain at 0.22. The paired inner/outer shear remains derived from local Kepler rates and now broadens gently from the head. The shader receives the taper and wing profile values in its wake uniform; `game.describe` and `game.inspect` expose them. This keeps the ring-particle response continuous while making forward/rear clearance visibly different. Five deterministic field tests pass; the full suite still has the unrelated storm-motion phase assertion failure recorded in the milestone report. The updated release shader loaded without errors and the visible game window is open for owner review. No capture was taken; GPU cost remains unprofiled.
+
 Evaluate the first wake in a local ring-plane frame:
 
 - `x`: radial offset from the moon's ring-plane position;
@@ -69,8 +77,8 @@ Evaluate the first wake in a local ring-plane frame:
 
 The field combines:
 
-- A softened, rounded clearing around the projected ovaloid, extended by a bounded gravitational influence radius.
-- A pair of radially separated, S-shaped propeller wings. Inner and outer ring material shear in opposite along-track directions around a prograde embedded moon.
+- The spin-invariant proxy clearing plus a bounded asymmetric Hill-scale envelope aligned to the moon's instantaneous motion. The leading reach is short; a tapered tail extends farther behind.
+- A pair of radially separated propeller wings that grow from the tail's radial shoulder. Their centerlines come from the exact local circular Kepler-rate difference over the response interval; inner and outer branches shear in opposite along-track directions.
 - A density or opacity response on the wing edges, which can read as material compressed beside the cleared path.
 - A tapering recovery toward the unperturbed ring appearance.
 
@@ -82,7 +90,7 @@ then bound the added clearing reach by the ring band, proxy size and encounter c
 
 For an embedded prograde moon, a single center-relative velocity is insufficient because it approaches zero at the same circular radius. Use the local differential ring flow across radial offset `x` (approximately `Δv_t ≈ -3/2 Ω x` for a Keplerian ring) to orient the two wings. For retrograde or eccentric cases, evaluate the signed moon velocity from its analytic orbit and compare it with local ring flow. This makes wake direction follow the relative flow and naturally handles the larger encounter speed of a retrograde moon.
 
-The rounded near-field head and taper express the proposed raindrop-like clearing. The coplanar embedded case gains the paired propeller wings; a one-sided tail is more appropriate when the encounter has a clear high-speed relative-flow direction.
+The motion-aligned head and longer downstream taper express the requested raindrop-like clearing. For the embedded prograde case, use the moon's analytic orbital velocity to orient that asymmetry and local Keplerian shear for the paired propeller branches. This render-only field is a visual approximation and does not model collisional refilling or individual particle trajectories.
 
 Apply the density/visibility response inside the existing close-particle field in `assets/shaders/ring_material.wesl`. Evaluate each selected moon's ring-local wake mask after adjacent particle-detail tiers have been blended, so the same physical clearing crosses every tier without changing apparent density at a detail transition. The CPU evaluates every candidate and fills the eight GPU slots with the eligible wake supports closest to the active camera-local close-particle patch. This is a per-frame rendering budget, not a limit on how many moons may produce wakes. Candidates outside the camera-local close-particle support carry zero weight.
 
@@ -136,12 +144,12 @@ To keep fast motion legible, fade or suppress wakes when their projected motion 
 ### Step 4 — Implement the coplanar prograde field
 
 - **Initial iteration:** evaluate the ring-plane fragment against each selected spin-invariant ovaloid after particle-detail tiers blend. Fade particle coverage and opacity outside its fitted surface; keep the clearing inside the close-particle field. The current edge feather is 0.35 normalized ovaloid radii.
-- Add bounded Hill-scaled reach around the fitted ovaloid.
-- Add paired radial/along-track propeller wings using local Keplerian shear.
+- Extend the proxy clearing asymmetrically along the instantaneous moon-motion axis: a short leading shoulder, a longer trailing taper and a bounded cross-track width.
+- Add paired radial/along-track propeller wings from the clearing shoulder, using the exact local circular Kepler-rate difference over the named response interval.
 - Blend density/opacity depletion and edge enhancement into the close particle shader only.
 - Evaluate the field from current sandbox-time moon state; do not retain per-frame particle or wake history.
 
-**Gate:** the ovaloid clearing appears only in the close-particle field for eligible candidates, matches the spin-invariant proxy, fades smoothly across its edge, and remains continuous across particle-detail tiers. Later propeller and Hill-scale components must remain stable at paused time, follow the moon without discontinuities, and leave the ring unchanged outside the local particle field.
+**Gate:** the proxy remains cleared, the leading clearance is shorter than its trailing taper in the moon's current direction of motion, and paired wings blend continuously from that head. All components appear only in the close-particle field for eligible candidates, fade smoothly and remain continuous across particle-detail tiers; paused evaluation follows the same current moon state and leaves the ring unchanged outside the local field.
 
 ### Step 5 — Relative-velocity and ring-response tuning
 

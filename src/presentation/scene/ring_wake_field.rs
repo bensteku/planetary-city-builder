@@ -1,0 +1,249 @@
+use super::appearance::RING_MOON_OVALOID_CLEAR_SOFT_EDGE;
+
+pub(in crate::presentation) const HILL_EXTENSION_MULTIPLIER: f64 = 2.0;
+pub(in crate::presentation) const MAX_HILL_EXTENSION_RING_WIDTH_FRACTION: f64 = 0.25;
+pub(in crate::presentation) const WAKE_RESPONSE_ORBITS: f64 = 0.5;
+pub(in crate::presentation) const WAKE_LEADING_CLEARANCE_HILL_FRACTION: f64 = 0.10;
+pub(in crate::presentation) const WAKE_TRAILING_CLEARANCE_HILL_FRACTION: f64 = 1.25;
+pub(in crate::presentation) const WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION: f64 = 0.30;
+pub(in crate::presentation) const WAKE_WING_HALF_WIDTH_HILL_RADII: f64 = 0.5;
+pub(in crate::presentation) const WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION: f64 = 0.075;
+pub(in crate::presentation) const MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION: f64 = 0.25;
+pub(in crate::presentation) const WAKE_RECOVERY_START_FRACTION: f32 = 0.75;
+pub(in crate::presentation) const WAKE_CROSS_TRACK_SUPPORT_WIDTHS: f32 = 3.0;
+pub(in crate::presentation) const WAKE_EDGE_CENTER_WIDTHS: f32 = 1.4;
+pub(in crate::presentation) const WAKE_WING_DEPLETION_STRENGTH: f32 = 0.85;
+pub(in crate::presentation) const WAKE_WING_EDGE_DENSITY_GAIN: f32 = 0.18;
+pub(in crate::presentation) const WAKE_MAX_OVERLAP_EDGE_BOOST: f32 = 0.22;
+pub(in crate::presentation) const WAKE_TEAR_TAPER_EXPONENT: f32 = 0.65;
+pub(in crate::presentation) const WAKE_TEAR_TRAILING_SHOULDER_GAIN: f32 = 0.35;
+pub(in crate::presentation) const WAKE_WING_ROOT_WIDTH_FRACTION: f32 = 0.75;
+pub(in crate::presentation) const WAKE_WING_WIDTH_GROWTH_END_PROGRESS: f32 = 0.35;
+pub(in crate::presentation) const WAKE_WING_EDGE_BAND_WIDTH: f32 = 0.85;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct RingWakeFieldParameters {
+    pub(super) orbital_radius_m: f64,
+    pub(super) hill_radius_m: f64,
+    pub(super) hill_extension_m: f64,
+    pub(super) leading_clearance_m: f64,
+    pub(super) trailing_clearance_m: f64,
+    pub(super) cross_track_clearance_m: f64,
+    pub(super) wing_radial_start_m: f64,
+    pub(super) wing_radial_end_m: f64,
+    pub(super) wing_half_width_m: f64,
+    pub(super) wing_length_m: f64,
+    pub(super) support_radius_m: f64,
+    pub(super) response_orbits: f64,
+}
+
+pub(super) fn derive_ring_wake_field(
+    proxy_radius_m: f64,
+    orbital_radius_m: f64,
+    moon_mass_kg: f64,
+    host_mass_kg: f64,
+    ring_width_m: f64,
+) -> Option<RingWakeFieldParameters> {
+    if !proxy_radius_m.is_finite()
+        || proxy_radius_m <= 0.0
+        || !orbital_radius_m.is_finite()
+        || orbital_radius_m <= 0.0
+        || !moon_mass_kg.is_finite()
+        || moon_mass_kg <= 0.0
+        || !host_mass_kg.is_finite()
+        || host_mass_kg <= 0.0
+        || !ring_width_m.is_finite()
+        || ring_width_m <= 0.0
+    {
+        return None;
+    }
+
+    let hill_radius_m = orbital_radius_m * (moon_mass_kg / (3.0 * host_mass_kg)).cbrt();
+    let ring_width_cap_m = MAX_HILL_EXTENSION_RING_WIDTH_FRACTION * ring_width_m;
+    let hill_extension_m = (HILL_EXTENSION_MULTIPLIER * hill_radius_m).min(ring_width_cap_m);
+    let leading_clearance_m =
+        proxy_radius_m + WAKE_LEADING_CLEARANCE_HILL_FRACTION * hill_extension_m;
+    let trailing_clearance_m =
+        proxy_radius_m + WAKE_TRAILING_CLEARANCE_HILL_FRACTION * hill_extension_m;
+    let cross_track_clearance_m =
+        proxy_radius_m + WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION * hill_extension_m;
+
+    // Let the shear wings emerge from the asymmetric head's radial shoulder.
+    let wing_radial_start_m = cross_track_clearance_m;
+    let requested_wing_span_m = hill_extension_m;
+    let maximum_wing_length_m = MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION * ring_width_m;
+    let inner_start_ratio = 1.0 - wing_radial_start_m / orbital_radius_m;
+    if inner_start_ratio <= 0.0 || WAKE_RESPONSE_ORBITS <= 0.0 {
+        return None;
+    }
+
+    // The inner branch has the larger Kepler shear. Invert that exact
+    // displacement to cap radial span without an iterative solve each frame.
+    let response_angle = std::f64::consts::TAU * WAKE_RESPONSE_ORBITS;
+    let maximum_inner_power =
+        inner_start_ratio.powf(-1.5) + maximum_wing_length_m / (orbital_radius_m * response_angle);
+    let maximum_inner_end_ratio = maximum_inner_power.powf(-2.0 / 3.0);
+    let maximum_wing_span_m =
+        (orbital_radius_m * (1.0 - maximum_inner_end_ratio) - wing_radial_start_m).max(0.0);
+    let wing_span_m = requested_wing_span_m.min(maximum_wing_span_m);
+    let wing_radial_end_m = wing_radial_start_m + wing_span_m;
+    let wing_length_m = keplerian_shear_wing_length_m(
+        wing_radial_start_m,
+        wing_span_m,
+        orbital_radius_m,
+        WAKE_RESPONSE_ORBITS,
+    );
+    let wing_half_width_m = (WAKE_WING_HALF_WIDTH_HILL_RADII * hill_radius_m)
+        .min(WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION * ring_width_m);
+
+    let soft_edge_scale = 1.0 + f64::from(RING_MOON_OVALOID_CLEAR_SOFT_EDGE);
+    let proxy_support_radius_m = proxy_radius_m * soft_edge_scale;
+    let teardrop_support_radius_m =
+        trailing_clearance_m.hypot(cross_track_clearance_m) * soft_edge_scale;
+    let wing_support_radius_m = wing_radial_end_m
+        .hypot(wing_length_m + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * wing_half_width_m);
+    let support_radius_m = proxy_support_radius_m
+        .max(teardrop_support_radius_m)
+        .max(wing_support_radius_m);
+
+    let values = [
+        hill_radius_m,
+        hill_extension_m,
+        leading_clearance_m,
+        trailing_clearance_m,
+        cross_track_clearance_m,
+        wing_radial_start_m,
+        wing_radial_end_m,
+        wing_half_width_m,
+        wing_length_m,
+        support_radius_m,
+    ];
+    if values.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+
+    Some(RingWakeFieldParameters {
+        orbital_radius_m,
+        hill_radius_m,
+        hill_extension_m,
+        leading_clearance_m,
+        trailing_clearance_m,
+        cross_track_clearance_m,
+        wing_radial_start_m,
+        wing_radial_end_m,
+        wing_half_width_m,
+        wing_length_m,
+        support_radius_m,
+        response_orbits: WAKE_RESPONSE_ORBITS,
+    })
+}
+
+fn keplerian_shear_displacement_m(radial_offset_m: f64, orbital_radius_m: f64, orbits: f64) -> f64 {
+    let local_orbit_ratio = (1.0 + radial_offset_m / orbital_radius_m).max(0.001);
+    orbital_radius_m * std::f64::consts::TAU * orbits * (local_orbit_ratio.powf(-1.5) - 1.0)
+}
+
+fn keplerian_shear_wing_length_m(
+    radial_start_m: f64,
+    radial_span_m: f64,
+    orbital_radius_m: f64,
+    orbits: f64,
+) -> f64 {
+    [-1.0_f64, 1.0]
+        .into_iter()
+        .map(|side| {
+            let start = side * radial_start_m;
+            let end = side * (radial_start_m + radial_span_m);
+            (keplerian_shear_displacement_m(end, orbital_radius_m, orbits)
+                - keplerian_shear_displacement_m(start, orbital_radius_m, orbits))
+            .abs()
+        })
+        .fold(0.0, f64::max)
+}
+
+#[cfg(test)]
+fn propeller_centerline_y(radial_offset_m: f64, field: RingWakeFieldParameters) -> f64 {
+    let radial_distance_m = radial_offset_m.abs();
+    if radial_distance_m < field.wing_radial_start_m || radial_distance_m > field.wing_radial_end_m
+    {
+        return 0.0;
+    }
+
+    let side = radial_offset_m.signum();
+    let launch_offset = side * field.wing_radial_start_m;
+    keplerian_shear_displacement_m(
+        radial_offset_m,
+        field.orbital_radius_m,
+        field.response_orbits,
+    ) - keplerian_shear_displacement_m(launch_offset, field.orbital_radius_m, field.response_orbits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_field() -> RingWakeFieldParameters {
+        derive_ring_wake_field(1_000.0, 100_000.0, 1.0e18, 1.0e26, 40_000.0).unwrap()
+    }
+
+    #[test]
+    fn hill_extension_and_wing_dimensions_obey_ring_width_caps() {
+        let field = derive_ring_wake_field(1.0, 100.0, 0.3, 1.0, 20.0).unwrap();
+
+        assert_eq!(field.hill_extension_m, 0.25 * 20.0);
+        assert!(field.wing_length_m <= MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION * 20.0);
+        assert_eq!(
+            field.wing_half_width_m,
+            WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION * 20.0
+        );
+        assert_eq!(field.wing_radial_start_m, field.cross_track_clearance_m);
+    }
+
+    #[test]
+    fn keplerian_shear_carries_inner_and_outer_wings_in_opposite_directions() {
+        let field = sample_field();
+        let radial_offset =
+            field.wing_radial_start_m + (field.wing_radial_end_m - field.wing_radial_start_m) * 0.5;
+
+        assert!(propeller_centerline_y(radial_offset, field) < 0.0);
+        assert!(propeller_centerline_y(-radial_offset, field) > 0.0);
+        assert_eq!(
+            propeller_centerline_y(field.wing_radial_start_m, field),
+            0.0
+        );
+    }
+
+    #[test]
+    fn momentum_clearance_is_shorter_ahead_than_behind() {
+        let field = sample_field();
+
+        assert!(field.leading_clearance_m < field.trailing_clearance_m);
+        assert!(field.leading_clearance_m < field.cross_track_clearance_m);
+        assert!(field.cross_track_clearance_m < field.trailing_clearance_m);
+    }
+
+    #[test]
+    fn support_radius_contains_proxy_teardrop_and_shear_wings() {
+        let field = sample_field();
+        let proxy_support = 1_000.0 * (1.0 + f64::from(RING_MOON_OVALOID_CLEAR_SOFT_EDGE));
+        let teardrop_support = field
+            .trailing_clearance_m
+            .hypot(field.cross_track_clearance_m)
+            * (1.0 + f64::from(RING_MOON_OVALOID_CLEAR_SOFT_EDGE));
+        let wing_support = field.wing_radial_end_m.hypot(
+            field.wing_length_m
+                + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * field.wing_half_width_m,
+        );
+
+        assert!(field.support_radius_m >= proxy_support);
+        assert!(field.support_radius_m >= teardrop_support);
+        assert!(field.support_radius_m >= wing_support);
+    }
+
+    #[test]
+    fn invalid_physical_inputs_do_not_create_a_wake_field() {
+        assert!(derive_ring_wake_field(0.0, 1.0, 1.0, 1.0, 1.0).is_none());
+        assert!(derive_ring_wake_field(1.0, 1.0, 1.0, 0.0, 1.0).is_none());
+        assert!(derive_ring_wake_field(1.0, 1.0, 1.0, 1.0, f64::NAN).is_none());
+    }
+}

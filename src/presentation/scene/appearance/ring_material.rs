@@ -82,12 +82,28 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
 pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     /// Ring-local moon center in display units; W is the close-detail wake weight.
     pub(in crate::presentation::scene) center_weight: Vec4,
-    /// Equatorial/polar proxy axes and effective reach, all in display units.
+    /// Equatorial/polar proxy axes, Hill extension and full wake support radius in display units.
     pub(in crate::presentation::scene) shape_reach: Vec4,
     /// Spin-invariant proxy axis in ring-local coordinates.
     pub(in crate::presentation::scene) spin_axis: Vec4,
     /// Relative ring-local velocity in meters per second; W repeats its magnitude.
     pub(in crate::presentation::scene) relative_velocity: Vec4,
+    /// Leading, trailing, cross-track and vertical half-extents of the asymmetric clearing.
+    pub(in crate::presentation::scene) clearance_geometry: Vec4,
+    /// Longitudinal taper exponent and fullness of the trailing shoulder.
+    pub(in crate::presentation::scene) clearance_profile: Vec4,
+    /// Unit vector in the moon's instantaneous ring-plane direction of motion.
+    pub(in crate::presentation::scene) motion_axis: Vec4,
+    /// Ring-local radial X/Y and prograde along-track X/Y axes.
+    pub(in crate::presentation::scene) wing_basis: Vec4,
+    /// Radial start/end, half-width and along-track length of the two sheared wings.
+    pub(in crate::presentation::scene) wing_geometry: Vec4,
+    /// Kepler response orbits, recovery start and cross-track support widths.
+    pub(in crate::presentation::scene) wing_flow: Vec4,
+    /// Depletion strength, edge-density gain and overlap cap.
+    pub(in crate::presentation::scene) wing_strength: Vec4,
+    /// Root width, radial growth interval, edge-band width and edge-band center.
+    pub(in crate::presentation::scene) wing_profile: Vec4,
 }
 
 impl Default for RingDisplayUniform {
