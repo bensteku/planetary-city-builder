@@ -1,9 +1,9 @@
 pub(in crate::presentation) const HILL_EXTENSION_MULTIPLIER: f64 = 2.0;
 pub(in crate::presentation) const MAX_HILL_EXTENSION_RING_WIDTH_FRACTION: f64 = 0.25;
 pub(in crate::presentation) const WAKE_RESPONSE_ORBITS: f64 = 0.5;
-pub(in crate::presentation) const WAKE_LEADING_CLEARANCE_HILL_FRACTION: f64 = 0.10;
+pub(in crate::presentation) const WAKE_LEADING_CLEARANCE_HILL_FRACTION: f64 = 0.35;
 pub(in crate::presentation) const WAKE_TRAILING_CLEARANCE_HILL_FRACTION: f64 = 1.25;
-pub(in crate::presentation) const WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION: f64 = 0.30;
+pub(in crate::presentation) const WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION: f64 = 0.45;
 pub(in crate::presentation) const WAKE_WING_HALF_WIDTH_HILL_RADII: f64 = 0.5;
 pub(in crate::presentation) const WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION: f64 = 0.075;
 pub(in crate::presentation) const MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION: f64 = 0.25;
@@ -21,16 +21,20 @@ pub(in crate::presentation) const WAKE_WING_SITE_DENSITY_GAIN: f32 = 0.15;
 /// Maximum expected seeded-site count relative to the ordinary field (1.0 = unchanged).
 pub(in crate::presentation) const WAKE_MAX_SITE_DENSITY: f32 = 1.5;
 /// Strength of the stateless forward site-flow map around the moon.
-pub(in crate::presentation) const WAKE_FLOW_MAP_STRENGTH: f32 = 0.35;
+pub(in crate::presentation) const WAKE_FLOW_MAP_STRENGTH: f32 = 0.45;
 /// Radial expansion that scatters grains away from the head and compresses its shoulder.
-pub(in crate::presentation) const WAKE_FLOW_RADIAL_PUSH_GAIN: f32 = 1.5;
-/// Bound forward movement of a seeded site to a fraction of its local cell spacing.
-pub(in crate::presentation) const WAKE_SITE_DISPLACEMENT_MAX_CELL_SPACING_FRACTION: f32 = 0.45;
-pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_FLOOR: f32 = 0.035;
-pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_START_RADII: f32 = 0.70;
-pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_END_RADII: f32 = 1.05;
+pub(in crate::presentation) const WAKE_FLOW_RADIAL_PUSH_GAIN: f32 = 4.0;
+/// Adds longitudinal expansion so sites on the moon's track also move continuously.
+pub(in crate::presentation) const WAKE_FLOW_LONGITUDINAL_PUSH_GAIN: f32 = 2.5;
+/// Saturation scale for displacement relative to the wake, independent of grain size.
+pub(in crate::presentation) const WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION: f32 = 1.5;
+/// Keep strong core expansion compact while the surrounding Kepler-shear turn recovers farther out.
+pub(in crate::presentation) const WAKE_EXPANSION_RECOVERY_RADII: f32 = 2.0;
+/// Smoothly restore optional site additions outside the sparse wake interior.
+pub(in crate::presentation) const WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII: f32 = 0.70;
+pub(in crate::presentation) const WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII: f32 = 1.05;
 /// Flow streamlines recover to the ordinary Kepler shear by this head radius.
-pub(in crate::presentation) const WAKE_FLOW_RECOVERY_RADII: f32 = 1.5;
+pub(in crate::presentation) const WAKE_FLOW_RECOVERY_RADII: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RingWakeFieldParameters {
@@ -109,10 +113,16 @@ pub(super) fn derive_ring_wake_field(
     let proxy_support_radius_m = proxy_radius_m;
     let teardrop_support_radius_m = trailing_clearance_m.hypot(cross_track_clearance_m)
         * f64::from(WAKE_DENSITY_ENVELOPE_RADII);
+    let flow_support_radius_m = leading_clearance_m
+        .max(trailing_clearance_m)
+        .max(cross_track_clearance_m)
+        * (f64::from(WAKE_FLOW_RECOVERY_RADII)
+            + f64::from(WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION));
     let wing_support_radius_m = wing_radial_end_m
         .hypot(wing_length_m + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * wing_half_width_m);
     let support_radius_m = proxy_support_radius_m
         .max(teardrop_support_radius_m)
+        .max(flow_support_radius_m)
         .max(wing_support_radius_m);
 
     let values = [
@@ -126,6 +136,7 @@ pub(super) fn derive_ring_wake_field(
         wing_half_width_m,
         wing_length_m,
         support_radius_m,
+        flow_support_radius_m,
     ];
     if values.iter().any(|value| !value.is_finite()) {
         return None;

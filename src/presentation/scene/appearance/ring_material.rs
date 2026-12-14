@@ -64,7 +64,7 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) basis_n: Vec4,
     /// Camera position relative to the ring center in ring-local display units; W is host display radius.
     pub(in crate::presentation::scene) closeup_camera: Vec4,
-    /// Close-particle radius scale, minimum gap-center occupancy, and minimum particle visibility in gaps.
+    /// Close-particle radius scale, gap occupancy/visibility floors, and ring-wake debug mode (0 off, 1 flow, 2 Jacobian, 3 inverse residual).
     pub(in crate::presentation::scene) closeup_particle: Vec4,
     /// Camera-ranked per-moon descriptors for this frame's close-particle shader pass.
     pub(in crate::presentation::scene) moon_wakes:
@@ -86,7 +86,7 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) relative_velocity: Vec4,
     /// Leading, trailing, cross-track and vertical half-extents of the asymmetric wake head.
     pub(in crate::presentation::scene) clearance_geometry: Vec4,
-    /// Head taper, trailing fullness, radial expansion gain and core-retention boundary.
+    /// Head taper, trailing fullness, radial expansion gain and longitudinal expansion gain.
     pub(in crate::presentation::scene) clearance_profile: Vec4,
     /// Unit vector in the moon's instantaneous ring-plane direction of motion.
     pub(in crate::presentation::scene) motion_axis: Vec4,
@@ -96,9 +96,9 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) wing_geometry: Vec4,
     /// Kepler response orbits, recovery start and cross-track support widths.
     pub(in crate::presentation::scene) wing_flow: Vec4,
-    /// Wing root/growth profile followed by site-flow strength and cell-spacing displacement cap.
+    /// Wing root/growth profile followed by site-flow strength and wake-scale displacement cap.
     pub(in crate::presentation::scene) response_profile: Vec4,
-    /// Head-shoulder site gain/width, maximum relative site density and core survival floor.
+    /// Head-shoulder site gain/width, maximum relative site density and core-addition recovery start.
     pub(in crate::presentation::scene) site_profile: Vec4,
 }
 

@@ -196,6 +196,7 @@ pub(super) fn update_ring_proxies(
             &body_records,
         );
         let mut uniform = RingDisplayUniform::from_profile(profile);
+        uniform.closeup_particle.w = presentation.ring_wake_debug_mode.shader_value();
         let mut moon_wake_diagnostics =
             std::mem::take(&mut presentation.rings[ring_index].telemetry.moon_wakes);
         moon_wake_diagnostics.clear();

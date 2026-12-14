@@ -70,6 +70,10 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         actions.push_local(GameAction::CycleCloudWindSpeedMultiplier);
     }
 
+    if keyboard.just_pressed(KeyCode::F8) {
+        actions.push_local(GameAction::CycleRingWakeDebugMode);
+    }
+
     if keyboard.just_pressed(KeyCode::KeyJ)
         && navigation.mode == NavigationMode::Focused
         && let Some(body_id) = navigation.selected_body

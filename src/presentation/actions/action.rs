@@ -7,6 +7,45 @@ use crate::universe::{
 
 use super::super::ScaleMode;
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RingWakeDebugMode {
+    #[default]
+    Off,
+    Flow,
+    Jacobian,
+    InverseResidual,
+}
+
+impl RingWakeDebugMode {
+    pub(crate) fn cycle(self) -> Self {
+        match self {
+            Self::Off => Self::Flow,
+            Self::Flow => Self::Jacobian,
+            Self::Jacobian => Self::InverseResidual,
+            Self::InverseResidual => Self::Off,
+        }
+    }
+
+    pub(crate) fn shader_value(self) -> f32 {
+        match self {
+            Self::Off => 0.0,
+            Self::Flow => 1.0,
+            Self::Jacobian => 2.0,
+            Self::InverseResidual => 3.0,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Flow => "flow",
+            Self::Jacobian => "jacobian",
+            Self::InverseResidual => "inverse_residual",
+        }
+    }
+}
+
 #[cfg(feature = "dev-control")]
 pub(crate) const ACTION_SCHEMA_VERSION: u32 = 2;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
@@ -63,8 +102,12 @@ pub(crate) enum GameAction {
     CycleScaleMode,
     CycleSimulationSpeed,
     CycleCloudWindSpeedMultiplier,
+    CycleRingWakeDebugMode,
     SetScaleMode {
         mode: ScaleMode,
+    },
+    SetRingWakeDebugMode {
+        mode: RingWakeDebugMode,
     },
     PauseTime,
     ResumeTime,
@@ -138,7 +181,9 @@ impl GameAction {
             | Self::CycleScaleMode
             | Self::CycleSimulationSpeed
             | Self::CycleCloudWindSpeedMultiplier
+            | Self::CycleRingWakeDebugMode
             | Self::SetScaleMode { .. }
+            | Self::SetRingWakeDebugMode { .. }
             | Self::PauseTime
             | Self::ResumeTime => Ok(()),
             Self::SetAmbientLight {

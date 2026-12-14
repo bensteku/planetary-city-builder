@@ -1,4 +1,4 @@
-use super::super::actions::GameAction;
+use super::super::actions::{GameAction, RingWakeDebugMode};
 use super::appearance::{RingDisplayMaterial, SolarMappedMaterial, SurfaceAppearance};
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use super::ring_wake_diagnostics::RingWakeDiagnostics;
@@ -179,6 +179,7 @@ pub(in crate::presentation) struct PresentationFrame {
 
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct PresentationState {
+    pub(in crate::presentation) ring_wake_debug_mode: RingWakeDebugMode,
     pub(in crate::presentation) bodies: Vec<PresentationBody>,
     pub(in crate::presentation) rings: Vec<PresentationRing>,
     pub(in crate::presentation) frames: Vec<PresentationFrame>,

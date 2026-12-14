@@ -149,7 +149,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 projection,
                 logical_viewport,
                 physical_viewport.as_vec2(),
-                &presentation,
+                &mut presentation,
                 &body_records,
             )
         };

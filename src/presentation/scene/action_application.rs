@@ -62,7 +62,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
     projection: &Projection,
     logical_viewport: Vec2,
     physical_viewport: Vec2,
-    presentation: &PresentationState,
+    presentation: &mut PresentationState,
     body_records: &Query<&BodyRecord>,
 ) -> Result<(), String> {
     action.validate()?;
@@ -220,6 +220,17 @@ pub(in crate::presentation::scene) fn apply_game_action(
         GameAction::CycleCloudWindSpeedMultiplier => {
             let multiplier = cloud_wind_speed_multiplier.cycle(clock.elapsed_seconds())?;
             info!("gas giant cloud wind speed multiplier: {multiplier}x");
+        }
+        GameAction::CycleRingWakeDebugMode => {
+            presentation.ring_wake_debug_mode = presentation.ring_wake_debug_mode.cycle();
+            info!(
+                "ring wake debug mode: {}",
+                presentation.ring_wake_debug_mode.as_str()
+            );
+        }
+        GameAction::SetRingWakeDebugMode { mode } => {
+            presentation.ring_wake_debug_mode = mode;
+            info!("ring wake debug mode: {}", mode.as_str());
         }
         GameAction::SetScaleMode { mode } => {
             if navigation.minor_closeup_restore_scale().is_some() {

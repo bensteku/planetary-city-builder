@@ -8,13 +8,13 @@ use super::super::scene::{
     HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
     MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION, MINOR_BODY_SHAPE_GENERATOR_VERSION,
     MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE, RING_MOON_WAKE_SHADER_SLOTS,
-    WAKE_CORE_SITE_RETENTION_END_RADII, WAKE_CORE_SITE_RETENTION_FLOOR,
-    WAKE_CORE_SITE_RETENTION_START_RADII, WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION,
-    WAKE_CROSS_TRACK_SUPPORT_WIDTHS, WAKE_DENSITY_ENVELOPE_RADII, WAKE_FLOW_MAP_STRENGTH,
-    WAKE_FLOW_RADIAL_PUSH_GAIN, WAKE_FLOW_RECOVERY_RADII, WAKE_HEAD_SHOULDER_DENSITY_GAIN,
-    WAKE_HEAD_SHOULDER_WIDTH_RADII, WAKE_LEADING_CLEARANCE_HILL_FRACTION, WAKE_MAX_SITE_DENSITY,
-    WAKE_RECOVERY_START_FRACTION, WAKE_RESPONSE_ORBITS,
-    WAKE_SITE_DISPLACEMENT_MAX_CELL_SPACING_FRACTION, WAKE_TEAR_TAPER_EXPONENT,
+    WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII, WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII,
+    WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
+    WAKE_DENSITY_ENVELOPE_RADII, WAKE_EXPANSION_RECOVERY_RADII, WAKE_FLOW_LONGITUDINAL_PUSH_GAIN,
+    WAKE_FLOW_MAP_STRENGTH, WAKE_FLOW_RADIAL_PUSH_GAIN, WAKE_FLOW_RECOVERY_RADII,
+    WAKE_HEAD_SHOULDER_DENSITY_GAIN, WAKE_HEAD_SHOULDER_WIDTH_RADII,
+    WAKE_LEADING_CLEARANCE_HILL_FRACTION, WAKE_MAX_SITE_DENSITY, WAKE_RECOVERY_START_FRACTION,
+    WAKE_RESPONSE_ORBITS, WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION, WAKE_TEAR_TAPER_EXPONENT,
     WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_TRAILING_CLEARANCE_HILL_FRACTION,
     WAKE_WING_HALF_WIDTH_HILL_RADII, WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION,
     WAKE_WING_ROOT_WIDTH_FRACTION, WAKE_WING_SITE_DENSITY_GAIN,
@@ -34,19 +34,21 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         "hill_extension_multiplier": HILL_EXTENSION_MULTIPLIER,
         "maximum_hill_extension_ring_width_fraction": MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
         "coplanar_prograde_field": {
-            "particle_response": "a stateless forward map moves deterministic site centers with a midpoint integration of the local streamfunction and radial-expansion velocity. Grain coverage is evaluated around each displaced center, preserving grain silhouettes. Stable site hashes reduce survival probability within the asymmetric head to a low floor and add sites along the shoulder and Kepler-sheared branches; fragment coordinates and alpha are not warped or masked",
+            "particle_response": "a stateless forward map moves every deterministic base-site center with a midpoint integration of the local streamfunction and two-axis expansion velocity. A four-step damped Newton inverse uses scale-relative finite-difference Jacobians and destination-scaled correction bounds to recenter the fixed nearest-site search around source coordinates without increasing its 12 displacement evaluations per pixel. Grain coverage is evaluated around each displaced center, preserving grain silhouettes. Base sites are never probabilistically culled; the interior becomes sparse through expanded site spacing. Supplemental shoulder/Kepler-sheared sites recover only outside the expanded core. Fragment coordinates and alpha are not warped or masked",
             "density_envelope_radii": WAKE_DENSITY_ENVELOPE_RADII,
             "flow_map": {
                 "strength": WAKE_FLOW_MAP_STRENGTH,
                 "radial_push_gain": WAKE_FLOW_RADIAL_PUSH_GAIN,
-                "maximum_site_displacement_cell_spacing_fraction": WAKE_SITE_DISPLACEMENT_MAX_CELL_SPACING_FRACTION,
+                "longitudinal_push_gain": WAKE_FLOW_LONGITUDINAL_PUSH_GAIN,
+                "maximum_site_displacement_flow_scale_fraction": WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION,
                 "recovery_radii": WAKE_FLOW_RECOVERY_RADII,
-                "integration": "one midpoint step with two velocity samples per candidate site, over a streamfunction shear-turning term plus smooth radial expansion; displacement returns to zero over finite support"
+                "expansion_recovery_radii": WAKE_EXPANSION_RECOVERY_RADII,
+                "integration": "one midpoint step with two velocity samples per candidate site; the local Kepler-shear turn recovers over the wider flow radius, while strong radial and longitudinal core expansion recovers over its narrower radius; displacement uses smooth wake-scale saturation and returns to zero over finite support"
             },
-            "core_site_retention_floor": WAKE_CORE_SITE_RETENTION_FLOOR,
-            "core_site_retention_transition_radii": [
-                WAKE_CORE_SITE_RETENTION_START_RADII,
-                WAKE_CORE_SITE_RETENTION_END_RADII
+            "base_site_probability": 1.0,
+            "core_supplemental_site_recovery_radii": [
+                WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII,
+                WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII
             ],
             "head_shoulder_density_gain": WAKE_HEAD_SHOULDER_DENSITY_GAIN,
             "head_shoulder_width_radii": WAKE_HEAD_SHOULDER_WIDTH_RADII,
@@ -72,7 +74,16 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
                 "width_growth_end_radial_progress": WAKE_WING_WIDTH_GROWTH_END_PROGRESS
             }
         },
-        "high_motion_suppression": "reported as unevaluated until implementation step 5"
+        "high_motion_suppression": "reported as unevaluated until implementation step 5",
+        "debug_views": {
+            "keyboard_shortcut": "F8 cycles off -> flow -> jacobian -> inverse_residual -> off",
+            "available_modes": ["off", "flow", "jacobian", "inverse_residual"],
+            "mode_action": "game.action with action { type: set_ring_wake_debug_mode, mode: off|flow|jacobian|inverse_residual }",
+            "flow": "direction hue and magnitude brightness visualize the forward site displacement sampled directly at each ring-local coordinate; red points along +X; the view is independent of the inverse search and appears only where displacement is materially nonzero",
+            "jacobian": "central finite differences estimate det(I + grad(displacement)) directly at each ring-local coordinate, independent of the inverse search; cyan means local expansion and lower site density, orange means compression and higher site density, magenta means a folded map; neutral means near-baseline density",
+            "inverse_residual": "shows the normalized residual after the same four damped Newton inverse steps used to center the fixed candidate search; green is low error, yellow is intermediate, and magenta is high error",
+            "finite_difference_step": "1% of the nearby wake flow scale, holding the current close-detail weight fixed"
+        }
     });
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
@@ -119,6 +130,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "regenerate_minor_body_appearance",
             "return_to_overview", "clear_selection", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
+            "cycle_ring_wake_debug_mode", "set_ring_wake_debug_mode",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
             "set_star_luminosity", "set_body_spin", "set_body_orbit",
@@ -128,6 +140,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "S": "cycle visual scale mode",
             "T": "cycle simulation speed: stopped, real time, 2x real time, 1/32 default, 1/16 default, 1/8 default, 1/4 default, half default, default",
             "W": "cycle gas giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000",
+            "F8": "cycle ring-wake diagnostics: off, displacement flow, site-map Jacobian",
             "J": "regenerate the focused minor body's seeded shape and surface appearance",
             "Space": "pause or resume without changing the selected speed"
         },
