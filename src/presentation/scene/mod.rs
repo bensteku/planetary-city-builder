@@ -32,7 +32,7 @@ use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::Naviga
 use crate::universe::SandboxClock;
 use appearance::{
     DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, SolarMappedMaterial,
-    StarSurfaceMaterial,
+    StarAtmosphereMaterial, StarSurfaceMaterial,
 };
 use bevy::prelude::*;
 use state::PendingSystemReplacement;
@@ -111,6 +111,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<RegenerationDiagnostics>()
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
         .add_plugins(MaterialPlugin::<StarSurfaceMaterial>::default())
+        .add_plugins(MaterialPlugin::<StarAtmosphereMaterial>::default())
         .add_plugins(MaterialPlugin::<appearance::RingDisplayMaterial>::default())
         .add_systems(Startup, setup::spawn_system_scene)
         .add_systems(

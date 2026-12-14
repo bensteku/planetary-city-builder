@@ -9,6 +9,8 @@ use bevy::shader::ShaderRef;
 const STAR_SURFACE_SHADER_PATH: &str = "shaders/star_surface.wesl";
 const STAR_ACTIVE_REGION_COUNT: usize = 5;
 const STAR_ACTIVE_REGION_SEED_SALT: u64 = 0x7f4a_7c15_d1b5_4a32;
+const STAR_SURFACE_TEXTURE_RATE_MULTIPLIER: f64 = 1.5625;
+const STAR_HULL_MOTION_RATE_RAD_PER_DAY: f64 = 0.55;
 const TAU: f64 = std::f64::consts::TAU;
 
 pub(in crate::presentation::scene) type StarSurfaceMaterial =
@@ -26,9 +28,9 @@ pub(in crate::presentation::scene) struct StarSurfaceUniform {
     pub(in crate::presentation::scene) color: Vec4,
     /// Wrapped broad convection, cell and granulation phases, then active-region phase.
     pub(in crate::presentation::scene) animation: Vec4,
-    /// Maximum radial displacement and reserved shader tuning values.
+    /// Convection relief, integrated hull displacement, hull phase, and one reserved value.
     pub(in crate::presentation::scene) surface: Vec4,
-    /// Current sphere LOD morph weight and reserved values.
+    /// Sphere LOD morph, close and ultra-close detail weights, and one reserved value.
     pub(in crate::presentation::scene) lod: Vec4,
     /// Stable star seed words.
     pub(in crate::presentation::scene) identity: UVec4,
@@ -43,7 +45,7 @@ impl Default for StarSurfaceUniform {
         Self {
             color: Vec4::ONE,
             animation: Vec4::ZERO,
-            surface: Vec4::new(0.0045, 0.0, 0.0, 0.0),
+            surface: Vec4::new(0.0045, 0.02, 0.0, 0.0),
             lod: Vec4::ZERO,
             identity: UVec4::ZERO,
             active_centers: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
@@ -109,7 +111,17 @@ impl StarSurfaceUniform {
             let angle = (elapsed_days * rate).rem_euclid(TAU);
             if angle.is_finite() { angle as f32 } else { 0.0 }
         };
-        Vec4::new(phase(0.55), phase(3.2), phase(18.0), phase(0.06))
+        Vec4::new(
+            phase(0.55 * STAR_SURFACE_TEXTURE_RATE_MULTIPLIER),
+            phase(3.2 * STAR_SURFACE_TEXTURE_RATE_MULTIPLIER),
+            phase(18.0 * STAR_SURFACE_TEXTURE_RATE_MULTIPLIER),
+            phase(0.06),
+        )
+    }
+
+    pub(in crate::presentation::scene) fn hull_phase_for_elapsed_days(elapsed_days: f64) -> f32 {
+        let angle = (elapsed_days * STAR_HULL_MOTION_RATE_RAD_PER_DAY).rem_euclid(TAU);
+        if angle.is_finite() { angle as f32 } else { 0.0 }
     }
 
     pub(in crate::presentation::scene) fn update_active_region_phases(

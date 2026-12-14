@@ -1,6 +1,7 @@
 use super::super::actions::GameAction;
 use super::appearance::{
-    RingDisplayMaterial, SolarMappedMaterial, StarSurfaceMaterial, SurfaceAppearance,
+    RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial,
+    SurfaceAppearance,
 };
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use super::ring_wake_diagnostics::RingWakeDiagnostics;
@@ -34,6 +35,7 @@ pub(in crate::presentation::scene) struct StarLight {
 #[derive(Clone, Resource)]
 pub(in crate::presentation::scene) struct SharedSphereMeshes {
     pub(in crate::presentation::scene) levels: [Handle<Mesh>; SPHERE_LOD_LEVEL_COUNT],
+    pub(in crate::presentation::scene) prominence_topology: Handle<Mesh>,
 }
 
 #[derive(Resource, Default)]
@@ -118,8 +120,15 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) lighting_gain: f32,
     pub(in crate::presentation::scene) material: Option<Handle<SolarMappedMaterial>>,
     pub(in crate::presentation::scene) star_surface_material: Option<Handle<StarSurfaceMaterial>>,
+    pub(in crate::presentation) star_atmosphere: Option<StarAtmospherePresentation>,
 }
 
+#[derive(Clone)]
+pub(in crate::presentation) struct StarAtmospherePresentation {
+    pub(in crate::presentation::scene) prominence_material: Handle<StarAtmosphereMaterial>,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) prominence_loop_count: usize,
+}
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
 pub(in crate::presentation) struct RingPresentationTelemetry {

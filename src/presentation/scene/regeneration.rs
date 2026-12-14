@@ -1,5 +1,7 @@
 use super::{
-    appearance::{RingDisplayMaterial, SolarMappedMaterial, StarSurfaceMaterial},
+    appearance::{
+        RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial,
+    },
     geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
     setup::populate_presentation,
     state::{
@@ -9,6 +11,7 @@ use super::{
 };
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
 use crate::universe::GeneratedSystemMetadata;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::time::Instant;
 
@@ -26,19 +29,32 @@ pub(super) fn apply_pending_regeneration(
     mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
-    mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
+    star_materials: StarPresentationAssets,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     star_lights: Query<Entity, With<StarLight>>,
     #[cfg(feature = "dev-control")] mut actions: ResMut<ActionQueue>,
     #[cfg(not(feature = "dev-control"))] _actions: ResMut<ActionQueue>,
 ) {
+    let StarPresentationAssets {
+        surface: mut star_materials,
+        atmosphere: mut star_atmosphere_materials,
+    } = star_materials;
     let Some(replacement) = pending.0.take() else {
         return;
     };
     let replacement_start = Instant::now();
     diagnostics.previous_body_count = presentation.bodies.len();
     diagnostics.previous_frame_count = presentation.frames.len();
-    diagnostics.reclaimed_material_count = presentation.bodies.len() + presentation.rings.len();
+    diagnostics.reclaimed_material_count = presentation.rings.len()
+        + presentation
+            .bodies
+            .iter()
+            .map(|body| {
+                usize::from(body.material.is_some())
+                    + usize::from(body.star_surface_material.is_some())
+                    + body.star_atmosphere.as_ref().map_or(0, |_| 1)
+            })
+            .sum::<usize>();
 
     for body in &presentation.bodies {
         commands.entity(body.domain_entity).despawn();
@@ -48,6 +64,9 @@ pub(super) fn apply_pending_regeneration(
         }
         if let Some(material) = &body.star_surface_material {
             star_materials.remove(material.id());
+        }
+        if let Some(effects) = &body.star_atmosphere {
+            star_atmosphere_materials.remove(effects.prominence_material.id());
         }
     }
     for ring in &presentation.rings {
@@ -98,6 +117,7 @@ pub(super) fn apply_pending_regeneration(
         metadata.resolved_config.gas_giant_appearance,
         &mut materials,
         &mut star_materials,
+        &mut star_atmosphere_materials,
         &mut ring_materials,
         &mut presentation,
     );
@@ -120,4 +140,10 @@ pub(super) fn apply_pending_regeneration(
 
     #[cfg(not(feature = "dev-control"))]
     let _ = replacement.action;
+}
+
+#[derive(SystemParam)]
+pub(super) struct StarPresentationAssets<'w> {
+    surface: ResMut<'w, Assets<StarSurfaceMaterial>>,
+    atmosphere: ResMut<'w, Assets<StarAtmosphereMaterial>>,
 }

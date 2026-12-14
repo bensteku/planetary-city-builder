@@ -96,6 +96,12 @@ pub(super) fn inspect_scene(
                     "blackbody_color_srgb": star.blackbody_color_srgb
                 })
             });
+            let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| json!({
+                "corona_layer": true,
+                "corona_representation": "integrated_surface_hull",
+                "prominence_loop_count": effects.prominence_loop_count,
+                "eruption_layer": false
+            }));
             let parent_shadow_enabled = matches!(
                 body.kind,
                 BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
@@ -297,6 +303,7 @@ pub(super) fn inspect_scene(
                 "luminosity_w": record.luminosity_w,
                 "luminosity_is_override": record.luminosity_is_override,
                 "star_presentation": star_presentation,
+                "star_visual_effects": star_visual_effects,
                 "appearance": appearance,
                 "presentation_illumination_gain": body.lighting_gain,
                 "parent_shadow_enabled": parent_shadow_enabled,

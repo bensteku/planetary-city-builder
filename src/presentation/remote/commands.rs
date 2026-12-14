@@ -106,17 +106,17 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "regenerate_minor_body_appearance",
             "return_to_overview", "clear_selection", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
-            "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
+            "set_scale_mode", "toggle_pause", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
             "set_star_luminosity", "set_body_spin", "set_body_orbit",
             "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system"
         ],
         "keyboard_shortcuts": {
             "S": "cycle visual scale mode",
-            "T": "cycle simulation speed: stopped, real time, 2x real time, 1/32 default, 1/16 default, 1/8 default, 1/4 default, half default, default",
+            "T": "cycle simulation speed: 1 second, 3 seconds, 1 minute, 1 hour, 6 hours, 12 hours, 1 day, 1 week per real second",
             "W": "cycle gas giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000",
             "J": "regenerate the focused minor body's seeded shape and surface appearance",
-            "Space": "pause or resume without changing the selected speed"
+            "Space": "toggle pause or resume without changing the selected speed"
         },
         "physical_units": {
             "mass_kg": "kilograms",

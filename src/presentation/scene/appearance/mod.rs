@@ -6,6 +6,7 @@ mod lighting;
 mod ring_material;
 mod seed;
 mod star;
+mod star_atmosphere;
 mod star_surface;
 mod storm_motion;
 mod surface;
@@ -30,6 +31,9 @@ pub(in crate::presentation::scene) use ring_material::{
     RingMoonWakeUniform,
 };
 pub(in crate::presentation) use star::{StarPresentationInput, star_presentation_input};
+pub(in crate::presentation::scene) use star_atmosphere::{
+    StarAtmosphereMaterial, star_atmosphere_material, update_star_atmosphere_material,
+};
 pub(in crate::presentation::scene) use star_surface::{
     StarSurfaceMaterial, StarSurfaceUniform, star_surface_material,
 };

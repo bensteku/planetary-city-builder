@@ -2,8 +2,8 @@ use std::fmt;
 
 use bevy::prelude::Resource;
 
-/// One simulation day advances for each real second by default in the M1.2 sandbox.
-pub const DEFAULT_SANDBOX_TIME_SCALE: f64 = 86_400.0;
+/// One simulation second advances for each real second by default.
+pub const DEFAULT_SANDBOX_TIME_SCALE: f64 = 1.0;
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct SandboxClock {

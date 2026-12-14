@@ -1,4 +1,5 @@
 use super::super::state::SharedSphereMeshes;
+use super::star_prominences::create_star_prominence_mesh;
 use bevy::asset::RenderAssetUsages;
 use bevy::math::Vec3;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -115,7 +116,10 @@ pub(in crate::presentation::scene) fn create_sphere_lod_meshes(
     let levels: [Handle<Mesh>; SPHERE_LOD_LEVEL_COUNT] = levels
         .try_into()
         .unwrap_or_else(|_| panic!("sphere LOD generator produced the wrong level count"));
-    SharedSphereMeshes { levels }
+    SharedSphereMeshes {
+        levels,
+        prominence_topology: meshes.add(create_star_prominence_mesh()),
+    }
 }
 
 fn sphere_midpoint(

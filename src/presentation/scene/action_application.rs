@@ -16,6 +16,25 @@ use crate::presentation::{
 use crate::universe::{BodyRecord, DEFAULT_SANDBOX_TIME_SCALE, OrbitalFrameRecord, SandboxClock};
 use bevy::prelude::*;
 
+const SIMULATION_TIME_PRESETS: [(f64, &str); 8] = [
+    (DEFAULT_SANDBOX_TIME_SCALE, "1 second per real second"),
+    (3.0, "3 seconds per real second"),
+    (60.0, "1 minute per real second"),
+    (3_600.0, "1 hour per real second"),
+    (21_600.0, "6 hours per real second"),
+    (43_200.0, "12 hours per real second"),
+    (86_400.0, "1 day per real second"),
+    (604_800.0, "1 week per real second"),
+];
+
+fn next_simulation_time_preset(current_time_scale: f64) -> (f64, &'static str) {
+    let next_index = SIMULATION_TIME_PRESETS
+        .iter()
+        .position(|(time_scale, _)| *time_scale == current_time_scale)
+        .map_or(0, |index| (index + 1) % SIMULATION_TIME_PRESETS.len());
+    SIMULATION_TIME_PRESETS[next_index]
+}
+
 pub(in crate::presentation::scene) fn is_physical_edit_action(action: GameAction) -> bool {
     matches!(
         action,
@@ -192,29 +211,10 @@ pub(in crate::presentation::scene) fn apply_game_action(
             }
         }
         GameAction::CycleSimulationSpeed => {
-            let (label, time_scale, paused) = if clock.is_paused() || clock.time_scale() == 0.0 {
-                ("real time", 1.0, false)
-            } else if clock.time_scale() == 1.0 {
-                ("2x real time", 2.0, false)
-            } else if clock.time_scale() == 2.0 {
-                ("1/32 default", DEFAULT_SANDBOX_TIME_SCALE / 32.0, false)
-            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 32.0 {
-                ("1/16 default", DEFAULT_SANDBOX_TIME_SCALE / 16.0, false)
-            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 16.0 {
-                ("1/8 default", DEFAULT_SANDBOX_TIME_SCALE / 8.0, false)
-            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 8.0 {
-                ("1/4 default", DEFAULT_SANDBOX_TIME_SCALE / 4.0, false)
-            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE / 4.0 {
-                ("half default", DEFAULT_SANDBOX_TIME_SCALE * 0.5, false)
-            } else if clock.time_scale() == DEFAULT_SANDBOX_TIME_SCALE * 0.5 {
-                ("default", DEFAULT_SANDBOX_TIME_SCALE, false)
-            } else {
-                ("stopped", clock.time_scale(), true)
-            };
+            let (time_scale, label) = next_simulation_time_preset(clock.time_scale());
             clock
                 .set_time_scale(time_scale)
                 .map_err(|error| error.to_string())?;
-            clock.set_paused(paused);
             info!("simulation speed: {label}");
         }
         GameAction::CycleCloudWindSpeedMultiplier => {
@@ -239,6 +239,11 @@ pub(in crate::presentation::scene) fn apply_game_action(
                     },
                 );
             }
+        }
+        GameAction::TogglePause => {
+            let paused = !clock.is_paused();
+            clock.set_paused(paused);
+            info!("simulation {}", if paused { "paused" } else { "resumed" });
         }
         GameAction::PauseTime => clock.set_paused(true),
         GameAction::ResumeTime => clock.set_paused(false),

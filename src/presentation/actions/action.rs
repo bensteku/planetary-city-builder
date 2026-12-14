@@ -66,6 +66,7 @@ pub(crate) enum GameAction {
     SetScaleMode {
         mode: ScaleMode,
     },
+    TogglePause,
     PauseTime,
     ResumeTime,
     SetSimulationTime {
@@ -139,6 +140,7 @@ impl GameAction {
             | Self::CycleSimulationSpeed
             | Self::CycleCloudWindSpeedMultiplier
             | Self::SetScaleMode { .. }
+            | Self::TogglePause
             | Self::PauseTime
             | Self::ResumeTime => Ok(()),
             Self::SetAmbientLight {

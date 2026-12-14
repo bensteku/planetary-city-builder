@@ -45,8 +45,8 @@ impl Default for DisplayScale {
 impl DisplayScale {
     pub const METERS_PER_DISPLAY_UNIT: f64 = 10_000_000_000.0;
     pub const PHYSICAL_RADIUS_MULTIPLIER: f64 = 1.05;
-    /// Frames a close star so its photosphere can fill about one viewport height.
-    pub const STAR_MAX_VIEW_FRACTION: f32 = 1.0;
+    /// Matches the gas-giant close-up crop for detailed stellar surface views.
+    pub const STAR_MAX_VIEW_FRACTION: f32 = 2.0;
     pub const MAJOR_PLANET_MAX_VIEW_FRACTION: f32 = 0.75;
     /// Gas-giant close views crop the opaque cloud-top sphere while keeping the camera outside it.
     pub const GAS_GIANT_MAX_VIEW_FRACTION: f32 = 2.0;

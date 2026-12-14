@@ -1,17 +1,19 @@
 use super::{
     appearance::{
         RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension, SolarMappedLighting,
-        SolarMappedMaterial, SolarMappedUniform, StarPresentationInput, StarSurfaceMaterial,
-        body_material_for_kind, solar_luminous_power_lm, star_presentation_input,
-        star_surface_material, surface_appearance,
+        SolarMappedMaterial, SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput,
+        StarSurfaceMaterial, body_material_for_kind, solar_luminous_power_lm,
+        star_atmosphere_material, star_presentation_input, star_surface_material,
+        surface_appearance,
     },
     geometry::{
-        MinorBodyShapeMeshCache, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
+        MinorBodyShapeMeshCache, STAR_PROMINENCE_LOOP_COUNT, SharedRingMesh, create_ring_mesh,
+        create_sphere_lod_meshes,
     },
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
-        RingPresentationTelemetry, RingProxy, SelectionIndicator, SharedSphereMeshes, StarLight,
-        SystemCamera,
+        RingPresentationTelemetry, RingProxy, SelectionIndicator, SharedSphereMeshes,
+        StarAtmospherePresentation, StarLight, SystemCamera,
     },
 };
 use crate::presentation::{DisplayScale, navigation::CameraPose};
@@ -28,6 +30,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
+    mut star_atmosphere_materials: ResMut<Assets<StarAtmosphereMaterial>>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
     body_records: Query<(Entity, &BodyRecord)>,
@@ -62,6 +65,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         metadata.resolved_config.gas_giant_appearance,
         &mut materials,
         &mut star_materials,
+        &mut star_atmosphere_materials,
         &mut ring_materials,
         &mut presentation,
     );
@@ -111,6 +115,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
     gas_giant_appearance: GasGiantAppearanceSettings,
     materials: &mut Assets<SolarMappedMaterial>,
     star_materials: &mut Assets<StarSurfaceMaterial>,
+    star_atmosphere_materials: &mut Assets<StarAtmosphereMaterial>,
     ring_materials: &mut Assets<RingDisplayMaterial>,
     presentation: &mut PresentationState,
 ) {
@@ -212,6 +217,24 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 .entity(proxy_entity)
                 .insert(MeshMaterial3d(material.clone()));
         }
+        let star_atmosphere = if let Some(input) = star_presentation {
+            let prominence_material =
+                star_atmosphere_materials.add(star_atmosphere_material(input));
+            commands.spawn((
+                Name::new(format!("prominence proxy for {}", record.id)),
+                Mesh3d(sphere_meshes.prominence_topology.clone()),
+                MeshMaterial3d(prominence_material.clone()),
+                Transform::default(),
+                ChildOf(proxy_entity),
+            ));
+            Some(StarAtmospherePresentation {
+                prominence_material,
+                prominence_loop_count: STAR_PROMINENCE_LOOP_COUNT,
+            })
+        } else {
+            None
+        };
+
         presentation.bodies.push(PresentationBody {
             body_id: record.id,
             kind: record.kind,
@@ -228,6 +251,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             lighting_gain: 1.0,
             material,
             star_surface_material,
+            star_atmosphere,
         });
         if let Some(crate::universe::RingGenerationOutcome::Generated { profile, .. }) =
             &record.ring_generation

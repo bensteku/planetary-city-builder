@@ -1,9 +1,10 @@
 use super::{
     appearance::{
         CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE,
-        GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial, StarSurfaceMaterial,
-        StarSurfaceUniform, StormMotionUniforms, evaluate_jet_phases, evaluate_storm_motion,
-        star_presentation_input,
+        GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial,
+        StarAtmosphereMaterial, StarSurfaceMaterial, StarSurfaceUniform, StormMotionUniforms,
+        evaluate_jet_phases, evaluate_storm_motion, star_presentation_input,
+        update_star_atmosphere_material,
     },
     geometry::{
         MINOR_BODY_LOD_LEVEL_COUNT, MinorBodyShapeMeshCache, smoothstep01,
@@ -35,6 +36,7 @@ pub(super) fn update_body_proxies(
     presentation: Res<PresentationState>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
+    mut star_atmosphere_materials: ResMut<Assets<StarAtmosphereMaterial>>,
     metadata: Res<GeneratedSystemMetadata>,
     body_records: Query<&BodyRecord>,
     mut render_proxies: MutableBodyRenderProxies,
@@ -93,10 +95,17 @@ pub(super) fn update_body_proxies(
             &presentation,
             &body_records,
         );
-        let orientation = body
-            .spin
-            .orientation_at_seconds(clock.elapsed_seconds())
-            .unwrap_or(bevy::math::DQuat::IDENTITY);
+        let orientation = if body_link.kind == BodyKind::Star {
+            // Temporarily keep stars fixed while reviewing the surface and loop shaders.
+            // Re-enable stellar spin by restoring the query below:
+            // body.spin.orientation_at_seconds(clock.elapsed_seconds())
+            //     .unwrap_or(bevy::math::DQuat::IDENTITY)
+            bevy::math::DQuat::IDENTITY
+        } else {
+            body.spin
+                .orientation_at_seconds(clock.elapsed_seconds())
+                .unwrap_or(bevy::math::DQuat::IDENTITY)
+        };
         let camera_depth = (display_position - camera_position).dot(view_direction);
         let projected_diameter_px = if camera_depth > 0.0 && viewport_height > 0.0 {
             (2.0 * (display_radius / camera_depth).atan() / vertical_fov_rad * viewport_height)
@@ -137,6 +146,16 @@ pub(super) fn update_body_proxies(
         let projected_view_fraction = projected_diameter_px / viewport_height.max(1.0);
         let relief_detail = if body_link.kind == BodyKind::GasGiant {
             smoothstep01((projected_view_fraction - 1.2) / (1.8 - 1.2))
+        } else {
+            0.0
+        };
+        let star_close_detail = if body_link.kind == BodyKind::Star {
+            smoothstep01((projected_diameter_px - 180.0) / (480.0 - 180.0))
+        } else {
+            0.0
+        };
+        let star_ultra_close_detail = if body_link.kind == BodyKind::Star {
+            smoothstep01((projected_diameter_px - 360.0) / (820.0 - 360.0))
         } else {
             0.0
         };
@@ -241,11 +260,23 @@ pub(super) fn update_body_proxies(
                 *params = StarSurfaceUniform::from_input(input);
                 params.lod = current_lod;
             }
-            // At the default time scale, one simulation day advances per real second.
+            // Surface and hull phases follow elapsed simulation days at every time scale.
             let elapsed_days = clock.elapsed_seconds() / SIMULATION_SECONDS_PER_DAY;
             params.animation = params.animation_for_elapsed_days(elapsed_days);
+            params.surface.z = StarSurfaceUniform::hull_phase_for_elapsed_days(elapsed_days);
             params.update_active_region_phases(elapsed_days);
-            params.lod.x = mesh_morph;
+            params.lod = Vec4::new(mesh_morph, star_close_detail, star_ultra_close_detail, 0.0);
+        }
+        if let Some(effects) = &body_link.star_atmosphere
+            && let Some(input) = star_presentation_input(metadata.seed, body)
+        {
+            let elapsed_days = clock.elapsed_seconds() / SIMULATION_SECONDS_PER_DAY;
+            update_star_atmosphere_material(
+                &mut star_atmosphere_materials,
+                &effects.prominence_material,
+                input,
+                elapsed_days,
+            );
         }
         if let Ok((mut proxy, mut transform, mut mesh, mut visibility)) =
             render_proxies.get_mut(body_link.proxy_entity)
