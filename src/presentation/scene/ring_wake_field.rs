@@ -15,13 +15,22 @@ pub(in crate::presentation) const WAKE_TEAR_TAPER_EXPONENT: f32 = 0.65;
 pub(in crate::presentation) const WAKE_TEAR_TRAILING_SHOULDER_GAIN: f32 = 0.35;
 pub(in crate::presentation) const WAKE_WING_ROOT_WIDTH_FRACTION: f32 = 0.75;
 pub(in crate::presentation) const WAKE_WING_WIDTH_GROWTH_END_PROGRESS: f32 = 0.35;
-pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_FLOOR: f32 = 0.04;
 pub(in crate::presentation) const WAKE_HEAD_SHOULDER_DENSITY_GAIN: f32 = 0.45;
 pub(in crate::presentation) const WAKE_HEAD_SHOULDER_WIDTH_RADII: f32 = 0.35;
-pub(in crate::presentation) const WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION: f32 = 0.65;
 pub(in crate::presentation) const WAKE_WING_SITE_DENSITY_GAIN: f32 = 0.15;
 /// Maximum expected seeded-site count relative to the ordinary field (1.0 = unchanged).
 pub(in crate::presentation) const WAKE_MAX_SITE_DENSITY: f32 = 1.5;
+/// Strength of the stateless forward site-flow map around the moon.
+pub(in crate::presentation) const WAKE_FLOW_MAP_STRENGTH: f32 = 0.35;
+/// Radial expansion that scatters grains away from the head and compresses its shoulder.
+pub(in crate::presentation) const WAKE_FLOW_RADIAL_PUSH_GAIN: f32 = 1.5;
+/// Bound forward movement of a seeded site to a fraction of its local cell spacing.
+pub(in crate::presentation) const WAKE_SITE_DISPLACEMENT_MAX_CELL_SPACING_FRACTION: f32 = 0.45;
+pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_FLOOR: f32 = 0.035;
+pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_START_RADII: f32 = 0.70;
+pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_END_RADII: f32 = 1.05;
+/// Flow streamlines recover to the ordinary Kepler shear by this head radius.
+pub(in crate::presentation) const WAKE_FLOW_RECOVERY_RADII: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RingWakeFieldParameters {

@@ -113,8 +113,8 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
             "wing_basis": wake.shader_uniform_wing_basis,
             "wing_geometry": wake.shader_uniform_wing_geometry_display_units,
             "wing_flow": wake.shader_uniform_wing_flow,
-            "wing_profile": wake.shader_uniform_wing_profile,
-            "density_profile": wake.shader_uniform_density_profile,
+            "response_profile": wake.shader_uniform_response_profile,
+            "site_profile": wake.shader_uniform_site_profile,
             "wake_support_radius": wake.shader_wake_support_radius_display_units
         },
         "shader_proxy_diameter_display_units": wake.shader_proxy_diameter_display_units,

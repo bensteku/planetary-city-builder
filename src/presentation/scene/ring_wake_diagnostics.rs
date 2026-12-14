@@ -42,8 +42,8 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) shader_uniform_wing_basis: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_geometry_display_units: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_flow: Option<[f32; 4]>,
-    pub(in crate::presentation) shader_uniform_wing_profile: Option<[f32; 4]>,
-    pub(in crate::presentation) shader_uniform_density_profile: Option<[f32; 4]>,
+    pub(in crate::presentation) shader_uniform_response_profile: Option<[f32; 4]>,
+    pub(in crate::presentation) shader_uniform_site_profile: Option<[f32; 4]>,
     pub(in crate::presentation) shader_wake_support_radius_display_units: Option<f32>,
     pub(in crate::presentation) shader_proxy_diameter_display_units: Option<f32>,
     pub(in crate::presentation) shader_proxy_diameter_px_spherical_estimate: Option<f32>,
@@ -93,8 +93,8 @@ impl Default for RingWakeDiagnostics {
             shader_uniform_wing_basis: None,
             shader_uniform_wing_geometry_display_units: None,
             shader_uniform_wing_flow: None,
-            shader_uniform_wing_profile: None,
-            shader_uniform_density_profile: None,
+            shader_uniform_response_profile: None,
+            shader_uniform_site_profile: None,
             shader_wake_support_radius_display_units: None,
             shader_proxy_diameter_display_units: None,
             shader_proxy_diameter_px_spherical_estimate: None,
@@ -135,8 +135,8 @@ impl RingWakeDiagnostics {
         self.shader_uniform_wing_basis = Some(uniform.wing_basis.to_array());
         self.shader_uniform_wing_geometry_display_units = Some(uniform.wing_geometry.to_array());
         self.shader_uniform_wing_flow = Some(uniform.wing_flow.to_array());
-        self.shader_uniform_wing_profile = Some(uniform.wing_profile.to_array());
-        self.shader_uniform_density_profile = Some(uniform.density_profile.to_array());
+        self.shader_uniform_response_profile = Some(uniform.response_profile.to_array());
+        self.shader_uniform_site_profile = Some(uniform.site_profile.to_array());
         self.shader_wake_support_radius_display_units = Some(support_radius_display);
         self.shader_proxy_diameter_display_units = Some(proxy_radius_display * 2.0);
         self.shader_proxy_diameter_px_spherical_estimate = spherical_diameter_pixels_estimate(

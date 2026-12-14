@@ -86,7 +86,7 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) relative_velocity: Vec4,
     /// Leading, trailing, cross-track and vertical half-extents of the asymmetric wake head.
     pub(in crate::presentation::scene) clearance_geometry: Vec4,
-    /// Longitudinal taper exponent and fullness of the trailing shoulder.
+    /// Head taper, trailing fullness, radial expansion gain and core-retention boundary.
     pub(in crate::presentation::scene) clearance_profile: Vec4,
     /// Unit vector in the moon's instantaneous ring-plane direction of motion.
     pub(in crate::presentation::scene) motion_axis: Vec4,
@@ -96,10 +96,10 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) wing_geometry: Vec4,
     /// Kepler response orbits, recovery start and cross-track support widths.
     pub(in crate::presentation::scene) wing_flow: Vec4,
-    /// Root width and radial growth interval for the sheared wake branches.
-    pub(in crate::presentation::scene) wing_profile: Vec4,
-    /// Core site retention, shoulder density gain/width and core radius fraction.
-    pub(in crate::presentation::scene) density_profile: Vec4,
+    /// Wing root/growth profile followed by site-flow strength and cell-spacing displacement cap.
+    pub(in crate::presentation::scene) response_profile: Vec4,
+    /// Head-shoulder site gain/width, maximum relative site density and core survival floor.
+    pub(in crate::presentation::scene) site_profile: Vec4,
 }
 
 impl Default for RingDisplayUniform {

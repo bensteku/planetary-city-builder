@@ -2,12 +2,13 @@ use super::{
     appearance::{RING_MOON_WAKE_SHADER_SLOTS, RingMoonWakeUniform},
     ring_wake_diagnostics::RingWakeDiagnostics,
     ring_wake_field::{
-        WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION, WAKE_CORE_SITE_RETENTION_FLOOR,
+        WAKE_CORE_SITE_RETENTION_END_RADII, WAKE_CORE_SITE_RETENTION_FLOOR,
         WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
-        WAKE_HEAD_SHOULDER_DENSITY_GAIN, WAKE_HEAD_SHOULDER_WIDTH_RADII,
-        WAKE_RECOVERY_START_FRACTION, WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN,
-        WAKE_WING_ROOT_WIDTH_FRACTION, WAKE_WING_SITE_DENSITY_GAIN,
-        WAKE_WING_WIDTH_GROWTH_END_PROGRESS, derive_ring_wake_field,
+        WAKE_FLOW_MAP_STRENGTH, WAKE_FLOW_RADIAL_PUSH_GAIN, WAKE_HEAD_SHOULDER_DENSITY_GAIN,
+        WAKE_HEAD_SHOULDER_WIDTH_RADII, WAKE_MAX_SITE_DENSITY, WAKE_RECOVERY_START_FRACTION,
+        WAKE_SITE_DISPLACEMENT_MAX_CELL_SPACING_FRACTION, WAKE_TEAR_TAPER_EXPONENT,
+        WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_WING_ROOT_WIDTH_FRACTION,
+        WAKE_WING_SITE_DENSITY_GAIN, WAKE_WING_WIDTH_GROWTH_END_PROGRESS, derive_ring_wake_field,
     },
     state::{PresentationBody, PresentationRing, PresentationState},
 };
@@ -395,8 +396,8 @@ fn evaluate_one_wake(
         clearance_profile: Vec4::new(
             WAKE_TEAR_TAPER_EXPONENT,
             WAKE_TEAR_TRAILING_SHOULDER_GAIN,
-            0.0,
-            0.0,
+            WAKE_FLOW_RADIAL_PUSH_GAIN,
+            WAKE_CORE_SITE_RETENTION_END_RADII,
         ),
         motion_axis: {
             let tangent_fallback = DVec2::new(-radial_axis.y, radial_axis.x);
@@ -424,17 +425,17 @@ fn evaluate_one_wake(
             WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
             WAKE_WING_SITE_DENSITY_GAIN,
         ),
-        wing_profile: Vec4::new(
+        response_profile: Vec4::new(
             WAKE_WING_ROOT_WIDTH_FRACTION,
             WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
-            0.0,
-            0.0,
+            WAKE_FLOW_MAP_STRENGTH,
+            WAKE_SITE_DISPLACEMENT_MAX_CELL_SPACING_FRACTION,
         ),
-        density_profile: Vec4::new(
-            WAKE_CORE_SITE_RETENTION_FLOOR,
+        site_profile: Vec4::new(
             WAKE_HEAD_SHOULDER_DENSITY_GAIN,
             WAKE_HEAD_SHOULDER_WIDTH_RADII,
-            WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION,
+            WAKE_MAX_SITE_DENSITY,
+            WAKE_CORE_SITE_RETENTION_FLOOR,
         ),
     };
     diagnostics.record_shader_uniform(
