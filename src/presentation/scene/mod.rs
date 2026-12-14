@@ -30,13 +30,18 @@ mod tests;
 
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
 use crate::universe::SandboxClock;
-use appearance::{DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, SolarMappedMaterial};
+use appearance::{
+    DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, SolarMappedMaterial,
+    StarSurfaceMaterial,
+};
 use bevy::prelude::*;
 use state::PendingSystemReplacement;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
+#[cfg(feature = "dev-control")]
+pub(super) use appearance::star_presentation_input;
 #[cfg(feature = "dev-control")]
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
@@ -105,6 +110,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<PendingSystemReplacement>()
         .init_resource::<RegenerationDiagnostics>()
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
+        .add_plugins(MaterialPlugin::<StarSurfaceMaterial>::default())
         .add_plugins(MaterialPlugin::<appearance::RingDisplayMaterial>::default())
         .add_systems(Startup, setup::spawn_system_scene)
         .add_systems(

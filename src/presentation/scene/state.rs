@@ -1,5 +1,7 @@
 use super::super::actions::GameAction;
-use super::appearance::{RingDisplayMaterial, SolarMappedMaterial, SurfaceAppearance};
+use super::appearance::{
+    RingDisplayMaterial, SolarMappedMaterial, StarSurfaceMaterial, SurfaceAppearance,
+};
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use super::ring_wake_diagnostics::RingWakeDiagnostics;
 use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
@@ -114,7 +116,8 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) interaction_envelope: Option<MinorBodyInteractionEnvelope>,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) lighting_gain: f32,
-    pub(in crate::presentation::scene) material: Handle<SolarMappedMaterial>,
+    pub(in crate::presentation::scene) material: Option<Handle<SolarMappedMaterial>>,
+    pub(in crate::presentation::scene) star_surface_material: Option<Handle<StarSurfaceMaterial>>,
 }
 
 #[derive(Clone, Debug, Default)]

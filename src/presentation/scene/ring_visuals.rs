@@ -72,7 +72,9 @@ pub(super) fn update_ring_proxies(
             continue;
         }
         let lighting_gain = body_link.lighting_gain;
-        let body_material_handle = body_link.material.clone();
+        let Some(body_material_handle) = body_link.material.clone() else {
+            continue;
+        };
         let Ok(body) = body_records.get(domain_entity) else {
             continue;
         };

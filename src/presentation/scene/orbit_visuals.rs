@@ -8,6 +8,7 @@ use crate::presentation::{
     DisplayScale, ScaleMode,
     navigation::{NavigationMode, NavigationState},
 };
+use crate::universe::GeneratedSystemMetadata;
 use crate::universe::{BodyKind, BodyRecord};
 use bevy::prelude::*;
 
@@ -18,6 +19,7 @@ pub(super) fn update_orbit_visuals(
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
     presentation: Res<PresentationState>,
+    metadata: Res<GeneratedSystemMetadata>,
     body_records: Query<&BodyRecord>,
     mut star_lights: Query<(&StarLight, &mut Transform, &mut PointLight)>,
     mut gizmos: Gizmos,
@@ -140,9 +142,10 @@ pub(super) fn update_orbit_visuals(
             .bodies
             .get(body_index)
             .and_then(|body| body_records.get(body.domain_entity).ok())
-            && let Some(luminosity_w) = record.luminosity_w
+            && let Some(star) = super::appearance::star_presentation_input(metadata.seed, record)
         {
-            light.intensity = solar_luminous_power_lm(luminosity_w);
+            light.intensity = solar_luminous_power_lm(star.luminosity_w);
+            light.color = star.scene_light_color();
         }
     }
 }

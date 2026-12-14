@@ -1,8 +1,9 @@
 use super::{
     appearance::{
         RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension, SolarMappedLighting,
-        SolarMappedMaterial, SolarMappedUniform, body_material_for_kind, solar_luminous_power_lm,
-        surface_appearance,
+        SolarMappedMaterial, SolarMappedUniform, StarPresentationInput, StarSurfaceMaterial,
+        body_material_for_kind, solar_luminous_power_lm, star_presentation_input,
+        star_surface_material, surface_appearance,
     },
     geometry::{
         MinorBodyShapeMeshCache, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
@@ -26,6 +27,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
+    mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
     body_records: Query<(Entity, &BodyRecord)>,
@@ -59,6 +61,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         *display_scale,
         metadata.resolved_config.gas_giant_appearance,
         &mut materials,
+        &mut star_materials,
         &mut ring_materials,
         &mut presentation,
     );
@@ -107,6 +110,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
     display_scale: DisplayScale,
     gas_giant_appearance: GasGiantAppearanceSettings,
     materials: &mut Assets<SolarMappedMaterial>,
+    star_materials: &mut Assets<StarSurfaceMaterial>,
     ring_materials: &mut Assets<RingDisplayMaterial>,
     presentation: &mut PresentationState,
 ) {
@@ -162,12 +166,21 @@ pub(in crate::presentation::scene) fn populate_presentation(
             stellar_luminosity_w,
             gas_giant_appearance,
         );
-        let material = materials.add(SolarMappedMaterial {
-            base: body_material_for_kind(record.kind, appearance),
-            extension: SolarMappedLighting {
-                params: SolarMappedUniform::from_appearance(appearance),
-            },
-        });
+        let star_presentation: Option<StarPresentationInput> =
+            star_presentation_input(system_seed, record);
+        let (material, star_surface_material) = if let Some(input) = star_presentation {
+            (None, Some(star_materials.add(star_surface_material(input))))
+        } else {
+            (
+                Some(materials.add(SolarMappedMaterial {
+                    base: body_material_for_kind(record.kind, appearance),
+                    extension: SolarMappedLighting {
+                        params: SolarMappedUniform::from_appearance(appearance),
+                    },
+                })),
+                None,
+            )
+        };
         let minor_shape = (record.kind == BodyKind::MinorMoon)
             .then_some(record.minor_body_shape)
             .flatten();
@@ -187,10 +200,18 @@ pub(in crate::presentation::scene) fn populate_presentation(
                     mesh_lod_index: 0,
                 },
                 Mesh3d(initial_mesh),
-                MeshMaterial3d(material.clone()),
                 Transform::from_scale(Vec3::splat(presentation_radius)),
             ))
             .id();
+        if let Some(material) = &material {
+            commands
+                .entity(proxy_entity)
+                .insert(MeshMaterial3d(material.clone()));
+        } else if let Some(material) = &star_surface_material {
+            commands
+                .entity(proxy_entity)
+                .insert(MeshMaterial3d(material.clone()));
+        }
         presentation.bodies.push(PresentationBody {
             body_id: record.id,
             kind: record.kind,
@@ -206,6 +227,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             interaction_envelope,
             lighting_gain: 1.0,
             material,
+            star_surface_material,
         });
         if let Some(crate::universe::RingGenerationOutcome::Generated { profile, .. }) =
             &record.ring_generation
@@ -244,7 +266,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
             commands.spawn((
                 StarLight { body_id: record.id },
                 PointLight {
-                    color: Color::WHITE,
+                    color: star_presentation
+                        .map_or(Color::WHITE, |input| input.scene_light_color()),
                     intensity: solar_luminous_power_lm(
                         record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W),
                     ),

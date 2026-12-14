@@ -1,5 +1,5 @@
 use super::{
-    appearance::{RingDisplayMaterial, SolarMappedMaterial},
+    appearance::{RingDisplayMaterial, SolarMappedMaterial, StarSurfaceMaterial},
     geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
     setup::populate_presentation,
     state::{
@@ -26,6 +26,7 @@ pub(super) fn apply_pending_regeneration(
     mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
+    mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     star_lights: Query<Entity, With<StarLight>>,
     #[cfg(feature = "dev-control")] mut actions: ResMut<ActionQueue>,
@@ -42,7 +43,12 @@ pub(super) fn apply_pending_regeneration(
     for body in &presentation.bodies {
         commands.entity(body.domain_entity).despawn();
         commands.entity(body.proxy_entity).despawn();
-        materials.remove(body.material.id());
+        if let Some(material) = &body.material {
+            materials.remove(material.id());
+        }
+        if let Some(material) = &body.star_surface_material {
+            star_materials.remove(material.id());
+        }
     }
     for ring in &presentation.rings {
         commands.entity(ring.proxy_entity).despawn();
@@ -91,6 +97,7 @@ pub(super) fn apply_pending_regeneration(
         *display_scale,
         metadata.resolved_config.gas_giant_appearance,
         &mut materials,
+        &mut star_materials,
         &mut ring_materials,
         &mut presentation,
     );

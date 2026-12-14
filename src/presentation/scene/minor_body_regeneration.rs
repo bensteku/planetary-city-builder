@@ -44,7 +44,12 @@ pub(super) fn regenerate_focused_minor_body_appearance(
     if body_link.kind != BodyKind::MinorMoon {
         return Err(format!("body {body_id} is not a minor moon"));
     }
-    if materials.get(&body_link.material).is_none() {
+    let Some(material_handle) = body_link.material.as_ref() else {
+        return Err(format!(
+            "body {body_id} has no solar-mapped presentation material"
+        ));
+    };
+    if materials.get(material_handle).is_none() {
         return Err(format!("body {body_id} has no live presentation material"));
     }
 
@@ -92,7 +97,7 @@ pub(super) fn regenerate_focused_minor_body_appearance(
         metadata.resolved_config.gas_giant_appearance,
     );
     let mut material = materials
-        .get_mut(&body_link.material)
+        .get_mut(material_handle)
         .expect("the live material was checked before changing the shape descriptor");
     material.base = body_material_for_kind(BodyKind::MinorMoon, appearance);
     material.extension.params = SolarMappedUniform::from_appearance(appearance);

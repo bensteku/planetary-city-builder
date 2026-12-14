@@ -1,8 +1,9 @@
 use super::{
     appearance::{
         CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE,
-        GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial, StormMotionUniforms,
-        evaluate_jet_phases, evaluate_storm_motion,
+        GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial, StarSurfaceMaterial,
+        StarSurfaceUniform, StormMotionUniforms, evaluate_jet_phases, evaluate_storm_motion,
+        star_presentation_input,
     },
     geometry::{
         MINOR_BODY_LOD_LEVEL_COUNT, MinorBodyShapeMeshCache, smoothstep01,
@@ -16,8 +17,10 @@ use super::{
     },
 };
 use crate::presentation::{DisplayScale, navigation::NavigationState};
-use crate::universe::{BodyKind, BodyRecord, SandboxClock};
+use crate::universe::{BodyKind, BodyRecord, GeneratedSystemMetadata, SandboxClock};
 use bevy::prelude::*;
+
+const SIMULATION_SECONDS_PER_DAY: f64 = 86_400.0;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_body_proxies(
@@ -31,6 +34,8 @@ pub(super) fn update_body_proxies(
     minor_body_mesh_cache: Res<MinorBodyShapeMeshCache>,
     presentation: Res<PresentationState>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
+    mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
+    metadata: Res<GeneratedSystemMetadata>,
     body_records: Query<&BodyRecord>,
     mut render_proxies: MutableBodyRenderProxies,
 ) {
@@ -179,19 +184,21 @@ pub(super) fn update_body_proxies(
             StormMotionUniforms::default()
         };
         let lod = Vec4::new(mesh_morph, close_detail, relief_detail, ultra_close_detail);
-        if materials.get(&body_link.material).is_some_and(|material| {
-            let params = &material.extension.params;
-            params.position_transform != position_transform
-                || params.illumination.x != body_link.lighting_gain
-                || params.parent_shadow != parent_shadow
-                || params.gas_flow != gas_flow
-                || params.gas_motion != gas_motion
-                || params.jet_speed_profiles != jet_phases.profiles
-                || params.storm_runtime_centers != storm_motion.centers
-                || params.storm_runtime_winds != storm_motion.winds
-                || params.storm_runtime_phases != storm_motion.phases
-                || params.lod != lod
-        }) && let Some(mut material) = materials.get_mut(&body_link.material)
+        if let Some(material_handle) = &body_link.material
+            && materials.get(material_handle).is_some_and(|material| {
+                let params = &material.extension.params;
+                params.position_transform != position_transform
+                    || params.illumination.x != body_link.lighting_gain
+                    || params.parent_shadow != parent_shadow
+                    || params.gas_flow != gas_flow
+                    || params.gas_motion != gas_motion
+                    || params.jet_speed_profiles != jet_phases.profiles
+                    || params.storm_runtime_centers != storm_motion.centers
+                    || params.storm_runtime_winds != storm_motion.winds
+                    || params.storm_runtime_phases != storm_motion.phases
+                    || params.lod != lod
+            })
+            && let Some(mut material) = materials.get_mut(material_handle)
         {
             let params = &mut material.extension.params;
             params.position_transform = position_transform;
@@ -206,6 +213,40 @@ pub(super) fn update_body_proxies(
             params.lod = lod;
         }
 
+        if let Some(material_handle) = &body_link.star_surface_material
+            && let Some(input) = star_presentation_input(metadata.seed, body)
+            && let Some(mut material) = star_materials.get_mut(material_handle)
+        {
+            let params = &mut material.extension.params;
+            let identity = UVec4::new(
+                input.appearance_seed as u32,
+                (input.appearance_seed >> 32) as u32,
+                0,
+                0,
+            );
+            let temperature_color = Color::srgb(
+                input.blackbody_color_srgb[0],
+                input.blackbody_color_srgb[1],
+                input.blackbody_color_srgb[2],
+            )
+            .to_linear();
+            let color = Vec4::new(
+                temperature_color.red,
+                temperature_color.green,
+                temperature_color.blue,
+                1.0,
+            );
+            if params.identity != identity || params.color != color {
+                let current_lod = params.lod;
+                *params = StarSurfaceUniform::from_input(input);
+                params.lod = current_lod;
+            }
+            // At the default time scale, one simulation day advances per real second.
+            let elapsed_days = clock.elapsed_seconds() / SIMULATION_SECONDS_PER_DAY;
+            params.animation = params.animation_for_elapsed_days(elapsed_days);
+            params.update_active_region_phases(elapsed_days);
+            params.lod.x = mesh_morph;
+        }
         if let Ok((mut proxy, mut transform, mut mesh, mut visibility)) =
             render_proxies.get_mut(body_link.proxy_entity)
         {

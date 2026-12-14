@@ -1,0 +1,167 @@
+use super::seed::AppearanceRandom;
+use super::star::StarPresentationInput;
+use bevy::material::OpaqueRendererMethod;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::shader::ShaderRef;
+
+const STAR_SURFACE_SHADER_PATH: &str = "shaders/star_surface.wesl";
+const STAR_ACTIVE_REGION_COUNT: usize = 5;
+const STAR_ACTIVE_REGION_SEED_SALT: u64 = 0x7f4a_7c15_d1b5_4a32;
+const TAU: f64 = std::f64::consts::TAU;
+
+pub(in crate::presentation::scene) type StarSurfaceMaterial =
+    ExtendedMaterial<StandardMaterial, StarSurfaceExtension>;
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub(in crate::presentation::scene) struct StarSurfaceExtension {
+    #[uniform(100)]
+    pub(in crate::presentation::scene) params: StarSurfaceUniform,
+}
+
+#[derive(ShaderType, Reflect, Debug, Clone, PartialEq)]
+pub(in crate::presentation::scene) struct StarSurfaceUniform {
+    /// Linear temperature-derived photosphere color.
+    pub(in crate::presentation::scene) color: Vec4,
+    /// Wrapped broad convection, cell and granulation phases, then active-region phase.
+    pub(in crate::presentation::scene) animation: Vec4,
+    /// Maximum radial displacement and reserved shader tuning values.
+    pub(in crate::presentation::scene) surface: Vec4,
+    /// Current sphere LOD morph weight and reserved values.
+    pub(in crate::presentation::scene) lod: Vec4,
+    /// Stable star seed words.
+    pub(in crate::presentation::scene) identity: UVec4,
+    /// Unit body-local active-region centers; W stores angular radius in radians.
+    pub(in crate::presentation::scene) active_centers: [Vec4; STAR_ACTIVE_REGION_COUNT],
+    /// Spot strength, stable phase, phase rate and current wrapped phase.
+    pub(in crate::presentation::scene) active_profiles: [Vec4; STAR_ACTIVE_REGION_COUNT],
+}
+
+impl Default for StarSurfaceUniform {
+    fn default() -> Self {
+        Self {
+            color: Vec4::ONE,
+            animation: Vec4::ZERO,
+            surface: Vec4::new(0.0045, 0.0, 0.0, 0.0),
+            lod: Vec4::ZERO,
+            identity: UVec4::ZERO,
+            active_centers: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
+            active_profiles: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
+        }
+    }
+}
+
+impl StarSurfaceUniform {
+    pub(in crate::presentation::scene) fn from_input(input: StarPresentationInput) -> Self {
+        let temperature_color = Color::srgb(
+            input.blackbody_color_srgb[0],
+            input.blackbody_color_srgb[1],
+            input.blackbody_color_srgb[2],
+        )
+        .to_linear();
+        let mut random = AppearanceRandom(input.appearance_seed ^ STAR_ACTIVE_REGION_SEED_SALT);
+        let mut active_centers = [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT];
+        let mut active_profiles = [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT];
+        for index in 0..STAR_ACTIVE_REGION_COUNT {
+            let z = random.range_f32(-0.9, 0.9);
+            let longitude = random.range_f32(0.0, std::f32::consts::TAU);
+            let planar_radius = (1.0 - z * z).sqrt();
+            let radius = random.range_f32(0.045, 0.105);
+            active_centers[index] = Vec4::new(
+                planar_radius * longitude.cos(),
+                z,
+                planar_radius * longitude.sin(),
+                radius,
+            );
+            active_profiles[index] = Vec4::new(
+                random.range_f32(0.18, 0.38),
+                random.range_f32(0.0, std::f32::consts::TAU),
+                random.range_f32(0.012, 0.04),
+                0.0,
+            );
+        }
+
+        Self {
+            color: Vec4::new(
+                temperature_color.red,
+                temperature_color.green,
+                temperature_color.blue,
+                1.0,
+            ),
+            identity: UVec4::new(
+                input.appearance_seed as u32,
+                (input.appearance_seed >> 32) as u32,
+                0,
+                0,
+            ),
+            active_centers,
+            active_profiles,
+            ..default()
+        }
+    }
+
+    pub(in crate::presentation::scene) fn animation_for_elapsed_days(
+        &self,
+        elapsed_days: f64,
+    ) -> Vec4 {
+        let phase = |rate: f64| {
+            let angle = (elapsed_days * rate).rem_euclid(TAU);
+            if angle.is_finite() { angle as f32 } else { 0.0 }
+        };
+        Vec4::new(phase(0.55), phase(3.2), phase(18.0), phase(0.06))
+    }
+
+    pub(in crate::presentation::scene) fn update_active_region_phases(
+        &mut self,
+        elapsed_days: f64,
+    ) {
+        for profile in &mut self.active_profiles {
+            let angle =
+                (elapsed_days.mul_add(f64::from(profile.z), f64::from(profile.y))).rem_euclid(TAU);
+            profile.w = if angle.is_finite() {
+                angle as f32
+            } else {
+                profile.y
+            };
+        }
+    }
+}
+
+impl MaterialExtension for StarSurfaceExtension {
+    fn vertex_shader() -> ShaderRef {
+        STAR_SURFACE_SHADER_PATH.into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        STAR_SURFACE_SHADER_PATH.into()
+    }
+
+    fn prepass_vertex_shader() -> ShaderRef {
+        STAR_SURFACE_SHADER_PATH.into()
+    }
+
+    fn deferred_vertex_shader() -> ShaderRef {
+        STAR_SURFACE_SHADER_PATH.into()
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
+pub(in crate::presentation::scene) fn star_surface_material(
+    input: StarPresentationInput,
+) -> StarSurfaceMaterial {
+    StarSurfaceMaterial {
+        base: StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            opaque_render_method: OpaqueRendererMethod::Forward,
+            ..default()
+        },
+        extension: StarSurfaceExtension {
+            params: StarSurfaceUniform::from_input(input),
+        },
+    }
+}
