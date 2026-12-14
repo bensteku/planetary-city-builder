@@ -1,0 +1,193 @@
+# Visual star design
+
+**Status:** The visual direction and system boundaries below are agreed. Rendering details and exact tuning remain provisional until a visual prototype is reviewed.
+
+This document records the star-rendering discussion and a broad implementation path. It covers the star’s visible surface and surrounding activity, plus the related population and multiple-star goals discussed alongside it. The renderer is presentation; it does not simulate stellar plasma or create gameplay effects.
+
+## 1. Agreed design
+
+### 1.1 Visual target
+
+**DECIDED.** A close star should read as a living, turbulent object. Its visible surface continually boils and changes, and its atmosphere can extend beyond the photospheric disk through corona, prominences, loops and occasional eruptions. Animated color patterns on a perfectly smooth sphere alone do not meet this target.
+
+The overall stellar body remains legible as a star. Broad surface motion, irregular limb activity and a few clear off-limb structures provide depth and energy. The exact amount of silhouette disruption is an art-tuning choice for the prototype.
+
+Gas giants retain their own appearance goals. Their calmer-looking sphere presentation does not set the visual target for stars.
+
+### 1.2 Rendering and gameplay boundary
+
+**DECIDED.** Stars use a dedicated rendering path and star-specific shaders, materials, parameters and visual layers. The rocky-planet and gas-giant appearance shaders are separate systems. Their appearance code and feature models are not reused for star rendering.
+
+Granulation, spots, flares, loops, corona and related motion are decorative. They do not model stellar weather, alter orbits, change gameplay state or modulate a planet’s illumination based on individual visible events. The authoritative star record determines its position, luminosity and other physical properties. Those properties determine where scene lighting originates and its physical color and intensity. The rendered surface is not the source of truth for lighting.
+
+The star’s visible RGB appearance and the light delivered to other scene objects may need separate display treatments. Exposure, tone mapping and deliberate emissive presentation must not silently change the authoritative luminosity or spectrum.
+
+### 1.3 First prototype
+
+**PROVISIONAL.** Begin with a Sun-like star based on the visible photosphere and high-resolution granulation references. The prototype should show moving convection, limb shading, a few dark active regions and a corona with visible structures beyond the limb. Keep the disk recognizable while making its activity unmistakable.
+
+There is no urgent art decision blocking the prototype. Start with moderate silhouette disruption and tune it after review. Exact loop density, prominence size, animation speed, palette grading and amount of flare activity remain open.
+
+## 2. Current repository context
+
+The authoritative star model already records mass, radius, luminosity and spin. M1.4 added single, binary and hierarchical triple-star systems, barycentric orbital frames, and mass-based default radius and luminosity relationships. Generation profiles and overrides already bias distributions; see [M1.4](milestones/M1.4.md) and [world generation](design/world-generation.md).
+
+The current visible star is an amber emissive material. Its separate point light is white, with intensity derived from stellar luminosity. There is no dedicated photosphere, corona or prominence shader yet. See [lighting.rs](../src/presentation/scene/appearance/lighting.rs) and [setup.rs](../src/presentation/scene/setup.rs).
+
+The current stellar body record has no explicit effective temperature or stellar spectral/evolutionary classification. Those values will need an explicit source or a documented derivation before the shader can map scientifically grounded stellar colors and visual profiles. An initial effective temperature can be derived from luminosity and radius using the Stefan-Boltzmann relation, T_eff = (L / (4πR²σ_SB))^(1/4); a catalog-backed or generated temperature should take precedence when available.
+
+The planetary surface renderer is in [solar_mapped_material.wesl](../assets/shaders/solar_mapped_material.wesl). It has gas-specific advection, multi-scale noise, domain warping and projected-footprint filtering. These are useful technique references. The star renderer remains a separate feature and visual model.
+
+## 3. Image and shader references
+
+References guide morphology and motion. They do not require copying code or treating every instrument color as visible-light color.
+
+| Reference | Useful observation | Design use |
+|---|---|---|
+| [NASA SDO visible-light 4500 Å imagery](https://science.nasa.gov/svs/three-years-of-sdo-images/) | This wavelength shows the photosphere and sunspots in a visible-light view. | Full-disk palette, spots and limb appearance. |
+| [NASA Hinode granulation sequence](https://svs.gsfc.nasa.gov/3412), including [frame 0060](https://svs.gsfc.nasa.gov/vis/a000000/a003400/a003412/HinodeGbandClose_stand.HRstills.0060.jpg) and [frame 0311](https://svs.gsfc.nasa.gov/vis/a000000/a003400/a003412/HinodeGbandClose_stand.HRstills.0311.jpg) | Close-up G-band images show dense, irregular granulation, with visible change between observations hours apart. | Cell shapes, bright centers, dark lanes and the surface’s continuous change. |
+| [NASA SDO multi-wavelength imagery](https://science.nasa.gov/svs/three-years-of-sdo-images/) | EUV wavelengths reveal hotter coronal material and flares, while other bands reveal different solar layers. | Coronal structure and eruption references. Instrument palettes are wavelength-specific, not literal visible-light colors. |
+| [Procedural star rendering tutorial](https://www.reddit.com/r/gamedev/comments/33xuyj/procedural_star_rendering/) | Builds from procedural granules and spots to a noise-shaped corona, then adds glow and lens effects. | Useful layer-by-layer precedent. The billboard corona and screen-space optics do not provide close-up 3D plasma by themselves. |
+| [Exoplanets star surface vertex shader](https://github.com/guinetik/exoplanets/blob/master/public/shaders/v2/star/surface.vert), [surface fragment shader](https://github.com/guinetik/exoplanets/blob/master/public/shaders/v2/star/surface.frag), [corona shader](https://github.com/guinetik/exoplanets/blob/master/public/shaders/v2/star/corona.frag), and [flame-tongue shader](https://github.com/guinetik/exoplanets/blob/master/public/shaders/v2/star/flameTongues.frag) | Demonstrates vertex displacement, layered surface noise, separate outer layers and seed-driven prominence effects. The [scene setup](https://github.com/guinetik/exoplanets/blob/master/src/components/StarSystem/CelestialBody.tsx) combines spheres, billboards, rays and flare effects. | Strong visual prototype reference. Much of its corona and prominence appearance is still heuristic and view-dependent; use it as an artistic recipe, not as true volumetric structure or a stellar simulation. |
+| [Gas-storm implementation guide](gas-storm-implementation.md) and [current gas shader](../assets/shaders/solar_mapped_material.wesl) | The gas presentation has advected, multi-scale procedural fields, explicit phases, stable seeds and screen-footprint filtering. | Reapply the general ideas of convection-like flow and bounded animated noise in new star-specific equations. Do not carry over gas bands, jet lanes, storm shapes or palette logic. |
+
+## 4. Star visual layers
+
+### 4.1 Distance and detail
+
+**PROVISIONAL.** Use a low-cost star representation at system and interstellar scales. Activate the full surface and corona treatment as the camera approaches. A distant star may use a compact emissive representation and restrained glow; that representation must still use the star’s physical display color and luminosity mapping.
+
+Keep the authoritative light active independently of visual detail level. Switching to a simpler visible representation must not move, recolor or change the physical source strength.
+
+### 4.2 Photosphere
+
+The visible surface should combine structures with different sizes and lifetimes:
+
+- Granulation: bright irregular cells separated by darker lanes, with rapid local evolution.
+- Broad convection: slower, larger-scale rising and falling brightness and color.
+- Active regions: slower persistent areas with stronger surface variation, potentially including dark spots and brighter surrounding regions.
+- Fine boiling detail: filtered high-frequency motion that remains readable at close range and does not shimmer at distance.
+
+Use body-local, seam-free coordinates and seeded variation. Advected and warped multi-scale fields can borrow the gas shader’s numerical approach, while star-specific flow patterns define the appearance. Avoid making all motion a rigid rotation of one noise texture.
+
+### 4.3 Surface relief and limb
+
+Use broad, bounded displacement to make the limb and surface feel unsettled. Keep fine granulation in shading rather than displacing every fine detail geometrically. Relief should be appropriate to the available mesh detail and close-up level.
+
+Use limb darkening and HDR-aware brightness so the photosphere remains spherical in overall form while showing detail. Avoid clipping the surface to flat white at the exposure needed for the corona. The visible color grade can be art-directed within the temperature-derived palette.
+
+### 4.4 Corona, loops and eruptions
+
+Corona should extend beyond the photospheric edge and change over time. A uniform transparent halo is insufficient at close range.
+
+**PROVISIONAL.** Prototype a layered atmosphere around the surface, then add a small number of readable prominence or loop structures. Candidate approaches include emissive ribbon or tube geometry and a procedural shell or volume. Loops can be seeded, anchored near active surface regions and animated with changing brightness and shape. A few coherent structures should provide stronger depth cues than a dense radial noise field.
+
+Coronal motion, loops and flares are visual effects. They do not need magnetic-field simulation. Camera movement should reveal their spatial placement through parallax and natural occlusion by the photosphere. Screen-space glow and rays may support the distant presentation, with restrained use in close-up views.
+
+### 4.5 Stellar color and light
+
+**DECIDED.** Visual color should follow stellar physical properties rather than assigning every star the same orange skin. Effective temperature or a stellar class should provide the basis for the photosphere palette. Radius and luminosity remain distinct physical quantities; luminosity controls light output rather than being replaced by shader brightness.
+
+**PROVISIONAL.** Compute an initial effective temperature from the stored luminosity and radius when no catalog or generated temperature is available. Use a blackbody-inspired mapping as a starting palette, then tune the rendered surface through exposure and color grading. Distinguish the display palette from the engine’s physically meaningful light color.
+
+## 5. Stable visual parameters
+
+Visual variation should remain reproducible while animation continues:
+
+- Derive a stable appearance seed from the system seed and stable star ID, isolated from unrelated physical generation draws.
+- Keep each star’s base palette, surface pattern, active regions and prominence layout stable for the same generation inputs.
+- Animate from explicit time/phase inputs and wrap large phase values before narrowing them for GPU use.
+- Use a star-local coordinate frame aligned with its spin orientation where rotation is part of the presentation.
+- Keep all visual parameters bounded and inspectable. Avoid hidden frame-history dependence for features that should reproduce after a pause or time seek.
+
+The animation clock is still open: a later implementation should decide whether decorative plasma advances with sandbox time, presentation time, or a separately controllable visual clock. That choice must not turn visual activity into authoritative gameplay state.
+
+## 6. Stellar population and multiple systems
+
+These goals are part of the wider star design, separate from the first surface-shader prototype.
+
+**DECIDED.** General generation should support a varied, scientifically informed population rather than only main-sequence stars. The Sun-like development fixture remains Sun-like. For ordinary generated systems, use data-informed distributions and correlated properties such as mass, radius, luminosity, temperature/color and stellar sequence or evolutionary class.
+
+Users should be able to bias generation parameters independently or through blendable profiles. Examples include increasing the share of Sun-like stars and changing the frequency of binary or ternary systems. These weights are generation preferences; they should blend the underlying distributions rather than averaging finished systems. Preserve deterministic generation and provenance as required by [world-generation design](design/world-generation.md).
+
+Single stars, binaries and hierarchical triples are already represented in the physical model. Each visible star should render as an independently seeded component at its analytic position, and each contributes scene lighting from its own physical properties. A combined glow may be a presentation effect, but it does not merge their authoritative identities or light sources.
+
+Black holes and neutron stars are **DEFERRED** until ordinary star generation and system presentation are established. They may become weighted center-object choices in a later generation model. Their accretion disks, jets, lensing or other presentation require separate design; this document does not specify those renderers.
+
+## 7. Broad implementation guide
+
+The order below isolates the appearance work from the active planet, moon and ring systems.
+
+### Step 0 — Establish the baseline
+
+1. Record the current star rendering, authoritative star data and per-star light behavior.
+2. Select a Sun-like fixture and a multi-star fixture. Preserve the existing Sun-like hardcoded development scenario.
+3. Keep the visual reference images and viewport/camera positions fixed for before-and-after review.
+4. Confirm the star work remains in its own rendering module/material and does not alter planet or ring appearance code.
+
+### Step 1 — Define the star render contract
+
+1. Add a dedicated star presentation input containing only the physical values and seeded visual parameters needed by the renderer.
+2. Determine how effective temperature or spectral/evolutionary class is supplied or derived. Record units and fallback behavior.
+3. Keep the physical light source derived from authoritative star position, color/spectrum and luminosity. Separate it from the visible surface’s exposure and emissive treatment.
+4. Make generated or user-adjustable star parameters use the shared typed action/query contract and development inspection interface when they are feature-level settings.
+
+### Step 2 — Build the close photosphere
+
+1. Establish a dedicated star surface material and body-local procedural coordinate system.
+2. Implement broad convection, medium cells, fast granulation and temperature-based color.
+3. Add seeded spots and active regions with lifetimes distinct from the fast convection detail.
+4. Add limb treatment and bounded broad displacement. Keep fine details in filtered shading.
+5. Review the surface first without corona, lens glow or extra flare layers so its motion and color can be judged independently.
+
+### Step 3 — Make the star read as a 3D active object
+
+1. Add a separate corona layer with an irregular, animated boundary and depth-aware fading.
+2. Prototype a few off-limb loops or prominences using explicit 3D placement and motion.
+3. Add occasional eruptions only after continuous surface and corona motion read clearly.
+4. Review the effects while orbiting the camera. Reject implementations that only look spatial from one fixed view.
+
+### Step 4 — Add distant and multi-star presentation
+
+1. Create a simpler distant representation and transition it to the full close-up treatment by projected size or zoom.
+2. Keep light-source position, color and intensity independent of the visible LOD.
+3. Verify binary and ternary components keep separate IDs, seeds, orbits, visual profiles and light contributions.
+
+### Step 5 — Expand visual profiles
+
+1. Keep the Sun-like appearance as the first approved reference.
+2. Map additional supported stellar classes to temperature-derived palettes and tuned surface/corona parameter ranges.
+3. Add visual differences only when supported by data or clearly identified as art direction; avoid assigning all stars the same activity level and scale.
+4. Keep appearance draws isolated so adding a shader variation does not perturb physical generation.
+
+### Step 6 — Review and tune
+
+1. Review full-disk, intermediate and close-up views for a Sun-like star, then add cooler and hotter examples.
+2. Review single, binary and hierarchical triple systems with their actual positions and light contributions.
+3. Check surface readability, silhouette motion, loop depth, occlusion, color, exposure and transitions across LOD.
+4. Profile representative release workloads at close range and system overview if the layered shader or geometry causes a noticeable cost. Record hardware, settings, star count and view distance.
+5. Record the accepted appearance, unresolved limitations and owner visual feedback in the applicable milestone notes.
+
+## 8. Acceptance criteria
+
+A first accepted star renderer should satisfy these visual and engineering checks:
+
+- Close views show continuously changing convection and coherent structures rather than a static ball with a rotating texture.
+- Surface detail stays readable without destroying the photosphere’s overall shape or clipping to white.
+- Corona and several prominences visibly extend beyond the limb and retain spatial placement as the camera moves.
+- Different seeds produce distinct but stable appearance layouts; the same seed and star ID reproduce them.
+- Temperature or class changes produce a meaningful palette and profile change.
+- A star’s presentation effects never alter its physical record, orbit, gameplay state or lighting contribution.
+- Every star in a multiple system retains its own physical light source and visual identity.
+- Distant and close-up representations transition cleanly, and performance is measured where the layered implementation makes cost material.
+
+## 9. Open decisions
+
+These decisions can be settled during the prototype; none blocks the initial Sun-like surface pass:
+
+- How much the stellar limb should break under ordinary activity, and how rare large eruptions should be.
+- Whether prominence loops use ribbon/tube geometry, a procedural shell, a volume, or a combination.
+- The animation clock’s pause and time-seek behavior.
+- The final temperature-to-display palette, exposure treatment and visual class profiles.
+- The projected-size thresholds and cost budget for surface and corona layers.
+- The scientific catalogs, population distributions and user-facing weighting controls for later generation work.

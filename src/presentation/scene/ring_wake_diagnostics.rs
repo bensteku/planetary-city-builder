@@ -1,7 +1,4 @@
-use super::appearance::{
-    RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS, RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
-    RingMoonWakeUniform,
-};
+use super::appearance::{RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS, RingMoonWakeUniform};
 use crate::universe::BodyId;
 use bevy::prelude::Vec3;
 
@@ -39,20 +36,17 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) wake_weight: f32,
     pub(in crate::presentation) shader_uniform_center_display_units: Option<[f32; 3]>,
     pub(in crate::presentation) shader_uniform_semiaxes_display_units: Option<[f32; 2]>,
-    pub(in crate::presentation) shader_uniform_clearing_semiaxes_display_units: Option<[f32; 2]>,
     pub(in crate::presentation) shader_uniform_clearance_geometry_display_units: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_clearance_profile: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_motion_axis: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_basis: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_geometry_display_units: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_flow: Option<[f32; 4]>,
-    pub(in crate::presentation) shader_uniform_wing_strength: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_profile: Option<[f32; 4]>,
+    pub(in crate::presentation) shader_uniform_density_profile: Option<[f32; 4]>,
     pub(in crate::presentation) shader_wake_support_radius_display_units: Option<f32>,
-    pub(in crate::presentation) shader_full_clear_diameter_display_units: Option<f32>,
-    pub(in crate::presentation) shader_soft_edge_diameter_display_units: Option<f32>,
-    pub(in crate::presentation) shader_full_clear_diameter_px_spherical_estimate: Option<f32>,
-    pub(in crate::presentation) shader_soft_edge_diameter_px_spherical_estimate: Option<f32>,
+    pub(in crate::presentation) shader_proxy_diameter_display_units: Option<f32>,
+    pub(in crate::presentation) shader_proxy_diameter_px_spherical_estimate: Option<f32>,
     pub(in crate::presentation) shader_wake_support_diameter_px_spherical_estimate: Option<f32>,
     pub(in crate::presentation) shader_slot_selected: bool,
     pub(in crate::presentation) high_motion_suppression_evaluated: bool,
@@ -93,20 +87,17 @@ impl Default for RingWakeDiagnostics {
             wake_weight: 0.0,
             shader_uniform_center_display_units: None,
             shader_uniform_semiaxes_display_units: None,
-            shader_uniform_clearing_semiaxes_display_units: None,
             shader_uniform_clearance_geometry_display_units: None,
             shader_uniform_clearance_profile: None,
             shader_uniform_motion_axis: None,
             shader_uniform_wing_basis: None,
             shader_uniform_wing_geometry_display_units: None,
             shader_uniform_wing_flow: None,
-            shader_uniform_wing_strength: None,
             shader_uniform_wing_profile: None,
+            shader_uniform_density_profile: None,
             shader_wake_support_radius_display_units: None,
-            shader_full_clear_diameter_display_units: None,
-            shader_soft_edge_diameter_display_units: None,
-            shader_full_clear_diameter_px_spherical_estimate: None,
-            shader_soft_edge_diameter_px_spherical_estimate: None,
+            shader_proxy_diameter_display_units: None,
+            shader_proxy_diameter_px_spherical_estimate: None,
             shader_wake_support_diameter_px_spherical_estimate: None,
             shader_slot_selected: false,
             high_motion_suppression_evaluated: false,
@@ -132,14 +123,11 @@ impl RingWakeDiagnostics {
             .shape_reach
             .y
             .max(RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS);
-        let head_radius_display = equatorial_axis.max(polar_axis);
-        let soft_edge_radius_display =
-            head_radius_display * (1.0 + RING_MOON_OVALOID_CLEAR_SOFT_EDGE);
-        let support_radius_display = uniform.shape_reach.w.max(head_radius_display);
+        let proxy_radius_display = equatorial_axis.max(polar_axis);
+        let support_radius_display = uniform.shape_reach.w.max(proxy_radius_display);
         self.shader_uniform_center_display_units =
             Some(uniform.center_weight.truncate().to_array());
         self.shader_uniform_semiaxes_display_units = Some([equatorial_axis, polar_axis]);
-        self.shader_uniform_clearing_semiaxes_display_units = Some([equatorial_axis, polar_axis]);
         self.shader_uniform_clearance_geometry_display_units =
             Some(uniform.clearance_geometry.to_array());
         self.shader_uniform_clearance_profile = Some(uniform.clearance_profile.to_array());
@@ -147,20 +135,12 @@ impl RingWakeDiagnostics {
         self.shader_uniform_wing_basis = Some(uniform.wing_basis.to_array());
         self.shader_uniform_wing_geometry_display_units = Some(uniform.wing_geometry.to_array());
         self.shader_uniform_wing_flow = Some(uniform.wing_flow.to_array());
-        self.shader_uniform_wing_strength = Some(uniform.wing_strength.to_array());
         self.shader_uniform_wing_profile = Some(uniform.wing_profile.to_array());
+        self.shader_uniform_density_profile = Some(uniform.density_profile.to_array());
         self.shader_wake_support_radius_display_units = Some(support_radius_display);
-        self.shader_full_clear_diameter_display_units = Some(head_radius_display * 2.0);
-        self.shader_soft_edge_diameter_display_units = Some(soft_edge_radius_display * 2.0);
-        self.shader_full_clear_diameter_px_spherical_estimate = spherical_diameter_pixels_estimate(
-            head_radius_display,
-            center_display,
-            camera_display_position,
-            camera_view_direction,
-            focal_pixels,
-        );
-        self.shader_soft_edge_diameter_px_spherical_estimate = spherical_diameter_pixels_estimate(
-            soft_edge_radius_display,
+        self.shader_proxy_diameter_display_units = Some(proxy_radius_display * 2.0);
+        self.shader_proxy_diameter_px_spherical_estimate = spherical_diameter_pixels_estimate(
+            proxy_radius_display,
             center_display,
             camera_display_position,
             camera_view_direction,

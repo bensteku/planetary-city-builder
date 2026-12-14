@@ -9,8 +9,6 @@ pub(in crate::presentation::scene) const RING_PHASE_SAMPLE_COUNT: usize = 1024;
 const RING_PHASE_PACK_COUNT: usize = RING_PHASE_SAMPLE_COUNT / 4;
 pub(in crate::presentation::scene) const RING_GRAIN_SPACING_SCALE: f32 = 0.42;
 pub(in crate::presentation::scene) const RING_PARTICLE_DIAMETER_SCALE: f32 = 0.90;
-/// Mirror of the shader edge feather, exposed in wake diagnostics.
-pub(in crate::presentation) const RING_MOON_OVALOID_CLEAR_SOFT_EDGE: f32 = 0.35;
 /// Numerical divide-by-zero guard in display units, mirrored in `ring_material.wesl`.
 pub(in crate::presentation::scene) const RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS: f32 = 1.0e-12;
 /// Per-ring GPU work budget. All moon candidates are evaluated on the CPU; each frame, the
@@ -84,11 +82,9 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) center_weight: Vec4,
     /// Equatorial/polar proxy axes, Hill extension and full wake support radius in display units.
     pub(in crate::presentation::scene) shape_reach: Vec4,
-    /// Spin-invariant proxy axis in ring-local coordinates.
-    pub(in crate::presentation::scene) spin_axis: Vec4,
     /// Relative ring-local velocity in meters per second; W repeats its magnitude.
     pub(in crate::presentation::scene) relative_velocity: Vec4,
-    /// Leading, trailing, cross-track and vertical half-extents of the asymmetric clearing.
+    /// Leading, trailing, cross-track and vertical half-extents of the asymmetric wake head.
     pub(in crate::presentation::scene) clearance_geometry: Vec4,
     /// Longitudinal taper exponent and fullness of the trailing shoulder.
     pub(in crate::presentation::scene) clearance_profile: Vec4,
@@ -100,10 +96,10 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) wing_geometry: Vec4,
     /// Kepler response orbits, recovery start and cross-track support widths.
     pub(in crate::presentation::scene) wing_flow: Vec4,
-    /// Depletion strength, edge-density gain and overlap cap.
-    pub(in crate::presentation::scene) wing_strength: Vec4,
-    /// Root width, radial growth interval, edge-band width and edge-band center.
+    /// Root width and radial growth interval for the sheared wake branches.
     pub(in crate::presentation::scene) wing_profile: Vec4,
+    /// Core site retention, shoulder density gain/width and core radius fraction.
+    pub(in crate::presentation::scene) density_profile: Vec4,
 }
 
 impl Default for RingDisplayUniform {

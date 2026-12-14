@@ -1,5 +1,3 @@
-use super::appearance::RING_MOON_OVALOID_CLEAR_SOFT_EDGE;
-
 pub(in crate::presentation) const HILL_EXTENSION_MULTIPLIER: f64 = 2.0;
 pub(in crate::presentation) const MAX_HILL_EXTENSION_RING_WIDTH_FRACTION: f64 = 0.25;
 pub(in crate::presentation) const WAKE_RESPONSE_ORBITS: f64 = 0.5;
@@ -11,15 +9,19 @@ pub(in crate::presentation) const WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION: f64 
 pub(in crate::presentation) const MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION: f64 = 0.25;
 pub(in crate::presentation) const WAKE_RECOVERY_START_FRACTION: f32 = 0.75;
 pub(in crate::presentation) const WAKE_CROSS_TRACK_SUPPORT_WIDTHS: f32 = 3.0;
-pub(in crate::presentation) const WAKE_EDGE_CENTER_WIDTHS: f32 = 1.4;
-pub(in crate::presentation) const WAKE_WING_DEPLETION_STRENGTH: f32 = 0.85;
-pub(in crate::presentation) const WAKE_WING_EDGE_DENSITY_GAIN: f32 = 0.18;
-pub(in crate::presentation) const WAKE_MAX_OVERLAP_EDGE_BOOST: f32 = 0.22;
+/// Bound the local statistical wake field beyond the asymmetric head.
+pub(in crate::presentation) const WAKE_DENSITY_ENVELOPE_RADII: f32 = 1.75;
 pub(in crate::presentation) const WAKE_TEAR_TAPER_EXPONENT: f32 = 0.65;
 pub(in crate::presentation) const WAKE_TEAR_TRAILING_SHOULDER_GAIN: f32 = 0.35;
 pub(in crate::presentation) const WAKE_WING_ROOT_WIDTH_FRACTION: f32 = 0.75;
 pub(in crate::presentation) const WAKE_WING_WIDTH_GROWTH_END_PROGRESS: f32 = 0.35;
-pub(in crate::presentation) const WAKE_WING_EDGE_BAND_WIDTH: f32 = 0.85;
+pub(in crate::presentation) const WAKE_CORE_SITE_RETENTION_FLOOR: f32 = 0.04;
+pub(in crate::presentation) const WAKE_HEAD_SHOULDER_DENSITY_GAIN: f32 = 0.45;
+pub(in crate::presentation) const WAKE_HEAD_SHOULDER_WIDTH_RADII: f32 = 0.35;
+pub(in crate::presentation) const WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION: f32 = 0.65;
+pub(in crate::presentation) const WAKE_WING_SITE_DENSITY_GAIN: f32 = 0.15;
+/// Maximum expected seeded-site count relative to the ordinary field (1.0 = unchanged).
+pub(in crate::presentation) const WAKE_MAX_SITE_DENSITY: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RingWakeFieldParameters {
@@ -95,11 +97,9 @@ pub(super) fn derive_ring_wake_field(
     );
     let wing_half_width_m = (WAKE_WING_HALF_WIDTH_HILL_RADII * hill_radius_m)
         .min(WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION * ring_width_m);
-
-    let soft_edge_scale = 1.0 + f64::from(RING_MOON_OVALOID_CLEAR_SOFT_EDGE);
-    let proxy_support_radius_m = proxy_radius_m * soft_edge_scale;
-    let teardrop_support_radius_m =
-        trailing_clearance_m.hypot(cross_track_clearance_m) * soft_edge_scale;
+    let proxy_support_radius_m = proxy_radius_m;
+    let teardrop_support_radius_m = trailing_clearance_m.hypot(cross_track_clearance_m)
+        * f64::from(WAKE_DENSITY_ENVELOPE_RADII);
     let wing_support_radius_m = wing_radial_end_m
         .hypot(wing_length_m + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * wing_half_width_m);
     let support_radius_m = proxy_support_radius_m
@@ -225,11 +225,11 @@ mod tests {
     #[test]
     fn support_radius_contains_proxy_teardrop_and_shear_wings() {
         let field = sample_field();
-        let proxy_support = 1_000.0 * (1.0 + f64::from(RING_MOON_OVALOID_CLEAR_SOFT_EDGE));
+        let proxy_support = 1_000.0;
         let teardrop_support = field
             .trailing_clearance_m
             .hypot(field.cross_track_clearance_m)
-            * (1.0 + f64::from(RING_MOON_OVALOID_CLEAR_SOFT_EDGE));
+            * f64::from(WAKE_DENSITY_ENVELOPE_RADII);
         let wing_support = field.wing_radial_end_m.hypot(
             field.wing_length_m
                 + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * field.wing_half_width_m,

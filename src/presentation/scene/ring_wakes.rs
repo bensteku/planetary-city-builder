@@ -2,10 +2,11 @@ use super::{
     appearance::{RING_MOON_WAKE_SHADER_SLOTS, RingMoonWakeUniform},
     ring_wake_diagnostics::RingWakeDiagnostics,
     ring_wake_field::{
+        WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION, WAKE_CORE_SITE_RETENTION_FLOOR,
         WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
-        WAKE_EDGE_CENTER_WIDTHS, WAKE_MAX_OVERLAP_EDGE_BOOST, WAKE_RECOVERY_START_FRACTION,
-        WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_WING_DEPLETION_STRENGTH,
-        WAKE_WING_EDGE_BAND_WIDTH, WAKE_WING_EDGE_DENSITY_GAIN, WAKE_WING_ROOT_WIDTH_FRACTION,
+        WAKE_HEAD_SHOULDER_DENSITY_GAIN, WAKE_HEAD_SHOULDER_WIDTH_RADII,
+        WAKE_RECOVERY_START_FRACTION, WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN,
+        WAKE_WING_ROOT_WIDTH_FRACTION, WAKE_WING_SITE_DENSITY_GAIN,
         WAKE_WING_WIDTH_GROWTH_END_PROGRESS, derive_ring_wake_field,
     },
     state::{PresentationBody, PresentationRing, PresentationState},
@@ -380,7 +381,6 @@ fn evaluate_one_wake(
             hill_extension_display as f32,
         )
         .extend(effective_reach_display as f32),
-        spin_axis: spin_axis_ring_local.as_vec3().extend(0.0),
         relative_velocity: relative_velocity
             .as_vec3()
             .extend(relative_velocity.length() as f32),
@@ -422,19 +422,19 @@ fn evaluate_one_wake(
             field.response_orbits as f32,
             WAKE_RECOVERY_START_FRACTION,
             WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
-            0.0,
+            WAKE_WING_SITE_DENSITY_GAIN,
         ),
         wing_profile: Vec4::new(
             WAKE_WING_ROOT_WIDTH_FRACTION,
             WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
-            WAKE_WING_EDGE_BAND_WIDTH,
-            WAKE_EDGE_CENTER_WIDTHS,
-        ),
-        wing_strength: Vec4::new(
-            WAKE_WING_DEPLETION_STRENGTH,
-            WAKE_WING_EDGE_DENSITY_GAIN,
-            WAKE_MAX_OVERLAP_EDGE_BOOST,
             0.0,
+            0.0,
+        ),
+        density_profile: Vec4::new(
+            WAKE_CORE_SITE_RETENTION_FLOOR,
+            WAKE_HEAD_SHOULDER_DENSITY_GAIN,
+            WAKE_HEAD_SHOULDER_WIDTH_RADII,
+            WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION,
         ),
     };
     diagnostics.record_shader_uniform(

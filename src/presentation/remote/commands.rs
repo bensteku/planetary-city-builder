@@ -7,23 +7,22 @@ use super::super::scene::{
     ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_PROGRADE_TOLERANCE_RAD,
     HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
     MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION, MINOR_BODY_SHAPE_GENERATOR_VERSION,
-    MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE, RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
-    RING_MOON_WAKE_SHADER_SLOTS, WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION,
-    WAKE_CROSS_TRACK_SUPPORT_WIDTHS, WAKE_EDGE_CENTER_WIDTHS, WAKE_LEADING_CLEARANCE_HILL_FRACTION,
-    WAKE_MAX_OVERLAP_EDGE_BOOST, WAKE_RECOVERY_START_FRACTION, WAKE_RESPONSE_ORBITS,
-    WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN,
-    WAKE_TRAILING_CLEARANCE_HILL_FRACTION, WAKE_WING_DEPLETION_STRENGTH, WAKE_WING_EDGE_BAND_WIDTH,
-    WAKE_WING_EDGE_DENSITY_GAIN, WAKE_WING_HALF_WIDTH_HILL_RADII,
+    MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE, RING_MOON_WAKE_SHADER_SLOTS,
+    WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION, WAKE_CORE_SITE_RETENTION_FLOOR,
+    WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
+    WAKE_DENSITY_ENVELOPE_RADII, WAKE_HEAD_SHOULDER_DENSITY_GAIN, WAKE_HEAD_SHOULDER_WIDTH_RADII,
+    WAKE_LEADING_CLEARANCE_HILL_FRACTION, WAKE_MAX_SITE_DENSITY, WAKE_RECOVERY_START_FRACTION,
+    WAKE_RESPONSE_ORBITS, WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN,
+    WAKE_TRAILING_CLEARANCE_HILL_FRACTION, WAKE_WING_HALF_WIDTH_HILL_RADII,
     WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION, WAKE_WING_ROOT_WIDTH_FRACTION,
-    WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
+    WAKE_WING_SITE_DENSITY_GAIN, WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
 };
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
     let minor_moon_ring_wake_schema = json!({
-        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and proxy, instantaneous motion direction, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity, packed shader geometry and field parameters, proxy-clear/soft-edge/support diameters in display units, projected spherical diameter estimates in physical pixels, wake weight, and high-motion suppression state",
-        "units": "scale factors, response orbits, tuning fractions and weights are dimensionless; physical proxy, Hill and wing geometry use host radii; shader positions, axes, reach and diameters use display units; projected diameters are centered spherical estimates in physical pixels, not exact foreshortened ring-plane projections; relative velocity is meters per second",
-        "oval_clear_soft_edge_factor": RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
+        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and interaction proxy, instantaneous motion direction, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity, packed density-field parameters, proxy and support diameters in display units, projected spherical diameter estimates in physical pixels, wake weight, and high-motion suppression state",
+        "units": "scale factors, response orbits, density probabilities, tuning fractions and weights are dimensionless; physical proxy, Hill and wing geometry use host radii; shader positions, axes and reach use display units; projected diameters are centered spherical estimates in physical pixels, not exact foreshortened ring-plane projections; relative velocity is meters per second",
         "evaluation_model": "every moon candidate is evaluated each frame; the eight shader slots go to eligible wakes whose support is nearest the active camera-local close-particle field, while diagnostics retain all candidates. Eight is a per-frame rendering budget, not a limit on moons in the system",
         "per_ring_visible_wake_shader_slots": RING_MOON_WAKE_SHADER_SLOTS,
         "inclined_and_retrograde_cases": "reported per candidate; interaction remains deferred until the later relative-flow and 3D-passage steps",
@@ -32,6 +31,14 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         "hill_extension_multiplier": HILL_EXTENSION_MULTIPLIER,
         "maximum_hill_extension_ring_width_fraction": MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
         "coplanar_prograde_field": {
+            "particle_response": "a stateless local density field changes deterministic seeded site counts relative to the ordinary sampler (density 1.0): sites are thinned in the wake core, added probabilistically along its shoulders and Kepler-sheared branches, and return to baseline beyond finite support; the moon's interaction proxy does not mask particle visibility",
+            "density_envelope_radii": WAKE_DENSITY_ENVELOPE_RADII,
+            "core_site_retention_floor": WAKE_CORE_SITE_RETENTION_FLOOR,
+            "core_full_density_radius_fraction": WAKE_CORE_FULL_DENSITY_RADIUS_FRACTION,
+            "head_shoulder_density_gain": WAKE_HEAD_SHOULDER_DENSITY_GAIN,
+            "head_shoulder_width_radii": WAKE_HEAD_SHOULDER_WIDTH_RADII,
+            "wing_site_density_gain": WAKE_WING_SITE_DENSITY_GAIN,
+            "maximum_site_density_relative_to_baseline": WAKE_MAX_SITE_DENSITY,
             "response_orbits": WAKE_RESPONSE_ORBITS,
             "leading_clearance_hill_extension_fraction": WAKE_LEADING_CLEARANCE_HILL_FRACTION,
             "trailing_clearance_hill_extension_fraction": WAKE_TRAILING_CLEARANCE_HILL_FRACTION,
@@ -47,14 +54,9 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "maximum_wing_length_ring_width_fraction": MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION,
             "recovery_start_fraction": WAKE_RECOVERY_START_FRACTION,
             "cross_track_support_widths": WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
-            "depletion_strength": WAKE_WING_DEPLETION_STRENGTH,
-            "edge_density_gain": WAKE_WING_EDGE_DENSITY_GAIN,
-            "maximum_overlapping_edge_density_boost": WAKE_MAX_OVERLAP_EDGE_BOOST,
             "wing_profile": {
                 "root_half_width_fraction": WAKE_WING_ROOT_WIDTH_FRACTION,
-                "width_growth_end_radial_progress": WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
-                "edge_band_width_half_widths": WAKE_WING_EDGE_BAND_WIDTH,
-                "edge_band_center_half_widths": WAKE_EDGE_CENTER_WIDTHS
+                "width_growth_end_radial_progress": WAKE_WING_WIDTH_GROWTH_END_PROGRESS
             }
         },
         "high_motion_suppression": "reported as unevaluated until implementation step 5"

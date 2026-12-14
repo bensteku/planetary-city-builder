@@ -48,8 +48,9 @@ const RING_PARTICLE_BLEND_WEIGHT_END: f32 = 0.85;
 const RING_PARTICLE_TIER_SPACING_SCALE: f32 = 0.2;
 // Numerical divide-by-zero guard in display units; mirror the Rust diagnostic constant.
 const RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS: f32 = 1.0e-12;
-// Feather the outside of the fitted ovaloid while keeping its interior cleared.
-const RING_MOON_OVALOID_CLEAR_SOFT_EDGE: f32 = 0.35;
+const RING_MOON_DENSITY_ENVELOPE_RADII: f32 = 1.75;
+const RING_PARTICLE_BASE_MEAN_SITES_PER_CELL: f32 = 1.5;
+const RING_MOON_MAX_SITE_DENSITY: f32 = 1.5;
 struct RingLightingUniform {
     profile: vec4<f32>,
     color: vec4<f32>,
@@ -64,7 +65,6 @@ struct RingLightingUniform {
 struct RingMoonWakeUniform {
     center_weight: vec4<f32>,
     shape_reach: vec4<f32>,
-    spin_axis: vec4<f32>,
     relative_velocity: vec4<f32>,
     clearance_geometry: vec4<f32>,
     clearance_profile: vec4<f32>,
@@ -72,8 +72,8 @@ struct RingMoonWakeUniform {
     wing_basis: vec4<f32>,
     wing_geometry: vec4<f32>,
     wing_flow: vec4<f32>,
-    wing_strength: vec4<f32>,
     wing_profile: vec4<f32>,
+    density_profile: vec4<f32>,
 }
 
 struct RingDisplayUniform {
@@ -186,6 +186,7 @@ fn ring_particle_field(
     rotation: f32,
     differential_phase_gradient: f32,
     normal_side: f32,
+    wake_site_density: f32,
     detail_tier: u32,
 ) -> RingParticleSample {
     let seed = ring_display.seed.xy;
@@ -217,15 +218,38 @@ fn ring_particle_field(
                 candidate_key ^ 0x2c1b3c6du,
                 seed,
             );
-            var site_count = 0;
+            var base_site_count = 0;
             if count_roll >= 0.125 {
-                site_count = 1;
+                base_site_count = 1;
             }
             if count_roll >= 0.375 {
-                site_count = 2;
+                base_site_count = 2;
+            }
+            var site_count = base_site_count;
+            if wake_site_density > 1.0 {
+                let extra_site_probability = (wake_site_density - 1.0)
+                    * RING_PARTICLE_BASE_MEAN_SITES_PER_CELL;
+                let extra_site_roll = ring_hash(
+                    candidate_cell,
+                    candidate_key ^ 0x4cf5ad43u,
+                    seed,
+                );
+                if extra_site_roll < extra_site_probability {
+                    site_count += 1;
+                }
             }
             for (var site_index = 0; site_index < site_count; site_index += 1) {
                 let site_salt = u32(site_index) * 0x9e3779b9u;
+                if site_index < base_site_count && wake_site_density < 1.0 {
+                    let retention_roll = ring_hash(
+                        candidate_cell,
+                        candidate_key ^ site_salt ^ 0x85ebca6bu,
+                        seed,
+                    );
+                    if retention_roll > wake_site_density {
+                        continue;
+                    }
+                }
                 let jitter = vec2<f32>(
                     0.04 + ring_hash(
                         candidate_cell,
@@ -446,6 +470,7 @@ fn ring_particle_field_at_tier(
     rotation: f32,
     differential_phase_gradient: f32,
     normal_side: f32,
+    wake_site_density: f32,
     detail_tier: u32,
 ) -> RingParticleSample {
     return ring_particle_field(
@@ -459,6 +484,7 @@ fn ring_particle_field_at_tier(
         rotation,
         differential_phase_gradient,
         normal_side,
+        wake_site_density,
         detail_tier,
     );
 }
@@ -488,6 +514,7 @@ fn ring_particle_detail_field(
     rotation: f32,
     differential_phase_gradient: f32,
     normal_side: f32,
+    wake_site_density: f32,
     distance_in_parent_diameters: f32,
 ) -> RingParticleSample {
     let child_scale = ring_particle_tier_spacing_scale(1u);
@@ -533,6 +560,7 @@ fn ring_particle_detail_field(
             rotation,
             differential_phase_gradient,
             normal_side,
+            wake_site_density,
             lower_tier + 1u,
         );
     }
@@ -547,6 +575,7 @@ fn ring_particle_detail_field(
         rotation,
         differential_phase_gradient,
         normal_side,
+        wake_site_density,
         lower_tier,
     );
     if split_weight <= 0.001 {
@@ -564,40 +593,16 @@ fn ring_particle_detail_field(
         rotation,
         differential_phase_gradient,
         normal_side,
+        wake_site_density,
         lower_tier + 1u,
     );
     return mix_ring_particle_samples(lower_particles, upper_particles, split_weight);
 }
 
-fn ring_moon_ovaloid_clearing(
+fn ring_moon_head_distance(
     particle_position: vec3<f32>,
     wake: RingMoonWakeUniform,
 ) -> f32 {
-    let relative_position = particle_position - wake.center_weight.xyz;
-    let spin_axis = normalize(wake.spin_axis.xyz);
-    let axial_offset = dot(relative_position, spin_axis);
-    let radial_offset_squared = max(
-        dot(relative_position, relative_position) - axial_offset * axial_offset,
-        0.0,
-    );
-    let proxy_equatorial_axis = max(
-        wake.shape_reach.x,
-        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
-    );
-    let proxy_polar_axis = max(
-        wake.shape_reach.y,
-        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
-    );
-    let ovaloid_radius = sqrt(
-        radial_offset_squared / (proxy_equatorial_axis * proxy_equatorial_axis)
-            + axial_offset * axial_offset / (proxy_polar_axis * proxy_polar_axis),
-    );
-    let proxy_edge = 1.0 - smoothstep(
-        1.0,
-        1.0 + RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
-        ovaloid_radius,
-    );
-
     let relative_plane_position = particle_position - wake.center_weight.xyz;
     let motion_axis = normalize(wake.motion_axis.xy);
     let cross_axis = vec2<f32>(-motion_axis.y, motion_axis.x);
@@ -634,18 +639,13 @@ fn ring_moon_ovaloid_clearing(
         cross_track / local_cross_extent,
         relative_plane_position.z / local_vertical_extent,
     ));
-    let teardrop_edge = 1.0 - smoothstep(
-        1.0,
-        1.0 + RING_MOON_OVALOID_CLEAR_SOFT_EDGE,
-        teardrop_distance,
-    );
-    return max(proxy_edge, teardrop_edge) * clamp(wake.center_weight.w, 0.0, 1.0);
+    return teardrop_distance;
 }
 
 fn ring_moon_propeller_response(
     particle_position: vec3<f32>,
     wake: RingMoonWakeUniform,
-) -> vec2<f32> {
+) -> f32 {
     let radial_start = wake.wing_geometry.x;
     let radial_end = wake.wing_geometry.y;
     let half_width = max(
@@ -657,7 +657,7 @@ fn ring_moon_propeller_response(
     if radial_span <= RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS
         || wing_length <= RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS
     {
-        return vec2<f32>(0.0, 0.0);
+        return 0.0;
     }
 
     let radial_axis = wake.wing_basis.xy;
@@ -711,17 +711,65 @@ fn ring_moon_propeller_response(
         max(wake.wing_flow.z, 1.0),
         cross_track_distance,
     );
-    let field_gate = radial_gate * forward_gate * recovery * cross_track_gate
-        * clamp(wake.center_weight.w, 0.0, 1.0);
-    let depletion_profile = exp(-0.5 * cross_track * cross_track);
-    let depletion = depletion_profile
-        * field_gate
-        * clamp(wake.wing_strength.x, 0.0, 1.0);
-    let edge_distance = (cross_track_distance - wake.wing_profile.w)
-        / wake.wing_profile.z;
-    let edge_band = exp(-0.5 * edge_distance * edge_distance);
-    let edge_density = edge_band * field_gate * max(wake.wing_strength.y, 0.0);
-    return vec2<f32>(clamp(depletion, 0.0, 1.0), max(edge_density, 0.0));
+    let field_gate = radial_gate * forward_gate * recovery * cross_track_gate;
+    let cross_track_falloff = exp(-0.5 * cross_track * cross_track);
+    let influence = clamp(field_gate * cross_track_falloff, 0.0, 1.0);
+    return influence;
+}
+
+fn ring_moon_site_density(particle_position: vec3<f32>) -> f32 {
+    var remaining_head_density = 1.0;
+    var shoulder_density_gain = 0.0;
+    var wing_density_gain = 0.0;
+    var site_density_floor = 0.0;
+    let selected_wake_count = min(ring_display.moon_wake_count.x, 8u);
+
+    for (var wake_index = 0u; wake_index < selected_wake_count; wake_index += 1u) {
+        let wake = ring_display.moon_wakes[wake_index];
+        let wake_weight = clamp(wake.center_weight.w, 0.0, 1.0);
+        if wake_weight > 0.001 {
+            let relative_position = particle_position - wake.center_weight.xyz;
+            let support_radius = max(
+                wake.shape_reach.w,
+                RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+            );
+            if dot(relative_position, relative_position) <= support_radius * support_radius {
+                let head_distance = ring_moon_head_distance(particle_position, wake);
+                let core_fraction = 1.0 - smoothstep(
+                    wake.density_profile.w,
+                    1.0,
+                    head_distance,
+                );
+                let shoulder_width = max(wake.density_profile.z, 0.01);
+                let shoulder_offset = (head_distance - 1.0) / shoulder_width;
+                let shoulder_profile = exp(-0.5 * shoulder_offset * shoulder_offset)
+                    * (1.0 - smoothstep(
+                        1.0,
+                        RING_MOON_DENSITY_ENVELOPE_RADII,
+                        head_distance,
+                    ));
+                remaining_head_density *= mix(
+                    1.0,
+                    wake.density_profile.x,
+                    core_fraction * wake_weight,
+                );
+                site_density_floor = max(site_density_floor, wake.density_profile.x);
+                shoulder_density_gain +=
+                    shoulder_profile * wake.density_profile.y * wake_weight;
+                if head_distance > wake.density_profile.w {
+                    wing_density_gain += ring_moon_propeller_response(particle_position, wake)
+                        * wake.wing_flow.w
+                        * wake_weight;
+                }
+            }
+        }
+    }
+    let site_density = remaining_head_density + shoulder_density_gain + wing_density_gain;
+    return clamp(
+        max(site_density, site_density_floor),
+        0.0,
+        RING_MOON_MAX_SITE_DENSITY,
+    );
 }
 
 fn phase_offset_sample(sample_index: u32) -> f32 {
@@ -908,10 +956,6 @@ fn fragment(
     let grain_scale = max(ring_display.detail.x, 0.0001);
     let parent_spacing = outer_radius_display * radial_width_fraction * grain_scale;
     let particle_size_display = parent_spacing * ring_display.closeup_particle.x;
-    // Keep particle lookup in the canonical post-remap ring coordinates used
-    // by the annulus. Rotate that exact fragment coordinate into material space.
-    let advected_particle_position = rotate_ring_point(ring_position, -phase)
-        * outer_radius_display;
     // One geometric distance controls the local handoff. This keeps particle
     // eligibility consistent as the camera pans or tilts over the flat ring.
     let surface_offset_display = vec3<f32>(
@@ -929,12 +973,25 @@ fn fragment(
     // local detail tier; screen angle and viewport scale cannot change it.
     let distance_in_parent_diameters = surface_distance_display
         / max(particle_size_display, 0.0001);
+    let impostor_handoff = local_proximity;
+    let particle_position_display = vec3<f32>(
+        ring_local_position * outer_radius_display,
+        0.0,
+    );
+    var wake_site_density = 1.0;
+    if impostor_handoff > 0.001 && ring_display.moon_wake_count.x > 0u {
+        let local_wake_density = ring_moon_site_density(particle_position_display);
+        wake_site_density = mix(1.0, local_wake_density, impostor_handoff);
+    }
+    let advected_particle_position = rotate_ring_point(
+        particle_position_display.xy / outer_radius_display,
+        -phase,
+    ) * outer_radius_display;
     let rotation = ring_hash(vec2<i32>(71, 19), 0x6a09e667u, ring_display.seed.xy)
         * 6.28318530718;
     let particle_point = rotate_ring_point(advected_particle_position, rotation);
     let particle_point_dx = dpdx(particle_point);
     let particle_point_dy = dpdy(particle_point);
-    let impostor_handoff = local_proximity;
     // Keep more annulus contribution while seeded particles progressively
     // appear, so the two representations overlap through a broader visual blend.
     let remaining_annulus = 1.0 - impostor_handoff;
@@ -964,47 +1021,16 @@ fn fragment(
             rotation,
             differential_phase_gradient,
             plane_side,
+            wake_site_density,
             distance_in_parent_diameters,
         );
-        // Apply the same physical clearing after detail tiers blend, so the
-        // ovaloid crosses every particle level without a density seam.
-        let particle_position_display = vec3<f32>(
-            ring_local_position * outer_radius_display,
-            0.0,
-        );
-        var remaining_particle_density = 1.0;
-        var wing_edge_density_boost = 0.0;
-        for (
-            var wake_index = 0u;
-            wake_index < ring_display.moon_wake_count.x;
-            wake_index += 1u
-        ) {
-            let wake = ring_display.moon_wakes[wake_index];
-            if wake.center_weight.w > 0.001 {
-                let clearing = ring_moon_ovaloid_clearing(
-                    particle_position_display,
-                    wake,
-                );
-                remaining_particle_density *= 1.0 - clearing;
-                let wing_response = ring_moon_propeller_response(
-                    particle_position_display,
-                    wake,
-                );
-                remaining_particle_density *= 1.0 - wing_response.x;
-                wing_edge_density_boost = min(
-                    wing_edge_density_boost + wing_response.y,
-                    max(wake.wing_strength.z, 0.0),
-                );
-            }
-        }
-        let particle_density_scale = 1.0 + wing_edge_density_boost;
         particle_coverage = clamp(
-            particles.coverage * remaining_particle_density * particle_density_scale,
+            particles.coverage,
             0.0,
             1.0,
         );
         particle_opacity_coverage = clamp(
-            particles.opacity_coverage * remaining_particle_density * particle_density_scale,
+            particles.opacity_coverage,
             0.0,
             1.0,
         );

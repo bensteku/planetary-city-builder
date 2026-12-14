@@ -12,6 +12,12 @@
 
 **Step 4 visual-legibility follow-up (2026-12-13):** The owner's next image still read as only the central ovaloid. The original wing depletion and edge-density strengths were too subtle against the high-contrast particle field. Increased wing half-width to `min(0.5 R_H, 0.075 ring width)`, depletion strength to 0.85, edge-density gain to 0.65 and overlap cap to 0.80. Hill extension, shear, radial span and along-track length are unchanged; the head and wing tip positions stay fixed while the support width grows. The updated tuning remains provisional until visual review.
 
+**Step 4 native particle deformation follow-up (2026-12-14):** Replaced the Hill-scale post-sampling coverage/opacity cut and wing-edge density rails with a ring-local coordinate warp applied before the tiered seeded particle field. The warp pushes pattern sites radially away from the moon's path, follows the existing asymmetric head and paired Kepler-shear branches, and fades to zero from 1.0 to 1.75 normalized head-envelope radii. The fitted moon proxy retains only its small 0.35-radius visibility feather. The sampler also receives the undeformed reference coordinate for radial-band and authored-gap placement, so those remain fixed. Fragments outside the selected wake support skip deformation work; the eight-slot camera-local budget and close-particle eligibility gates are unchanged. The CPU bounds peak lateral displacement to 0.35 wing half-width and uses a core width at least as large as the proxy and wing half-width; branch displacement is capped by the smaller of 0.25 wing half-width and 0.15 radial span. `game.describe` names these values and `game.inspect` reports the packed deformation geometry. The new deterministic bound test passes. `cargo fmt --all --check` and `cargo check --all-targets --features dev-control --locked` pass. Clippy completes with the same 14 existing warnings outside wake code. The full test run passes 54 of 55 tests; the remaining failure is the previously recorded unrelated `storm_motion::core_and_collar_use_distinct_signed_rates_and_seed_offsets` phase assertion. A release launch loads the WESL shader without errors; `game.inspect` reports the embedded fixture eligible at weight 1.0 with a selected slot and packed deformation geometry. No screenshot was taken; the owner will review the close-up visually. GPU cost remains unprofiled.
+
+**Step 4 core-push tuning follow-up (2026-12-14):** Owner visual review found that the central wake still read as a soft clearing. The moon-only feather extended 35% beyond the fitted proxy, and the core warp peaked at only 35% of wing half-width. Narrowed the proxy feather to 1% and raised bounded core displacement to 65% of its smoothing width, so the center creates a stronger outward coordinate divergence while the moon footprint remains occluded. The propeller branch and support behavior are unchanged. Pending owner visual review.
+
+**Step 4 seeded site-density follow-up (2026-12-14):** Replaced the per-fragment coordinate warp and proxy ellipse alpha cut with a stateless density field over the existing seeded cell sampler. The field thins ordinary site counts in the kite core, adds sites probabilistically in a broad head shoulder and along the differential-Kepler branches, and returns to baseline beyond finite support. Sites retain full grain opacity; stable site hashes provide a small core survivor fraction. The moon proxy is interaction geometry only; its mesh/depth supplies its visible silhouette. This changes expected density rather than transporting individual grain identities, so it remains deterministic but does not conserve local particle count. The release build loaded WESL without errors, and live inspection confirmed the embedded fixture is eligible, selected at weight 1.0 and exposes the packed density profile. The scene is paused and focused for owner review; no screenshot was taken. `cargo fmt --all -- --check` and `cargo check --all-targets --features dev-control --locked` pass. Visual response and GPU cost remain unverified.
+
 **Purpose:** Define a bounded, render-only model for wakes produced when irregular minor moons interact with a host planet's dense ring. The model uses a compact rotation-safe shape proxy and analytic ring-density/height fields. It does not simulate individual ring particles or add runtime N-body forces.
 
 This document develops the deferred wake work in [moons and rings](moons-and-rings-implementation.md) and follows the project rules in [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), and [technical architecture](design/technical-architecture.md).
@@ -28,7 +34,7 @@ The feature should make a minor moon visibly disturb nearby ring particles while
 - Wake eligibility uses the deviation between physical and presentation scale, not a `ScaleMode` check. Set the initial tolerance to zero, so only an exactly physical scale mapping qualifies. Adaptive or exaggerated presentations normally fail this numerical gate; a future nonzero tolerance can allow near-physical views without adding a mode-specific branch. Measure the scale mapping before the fixed render-only radius multiplier.
 - The default dev fixture keeps the existing forced inclined ring-crossing moon unchanged and adds a second reserved moon on a circular prograde orbit in the ring plane. Place the new moon inside the annulus and radially clear of the crossing moon's periapsis so the fixtures do not intersect. Do not change the general minor-moon generator distribution.
 - Wakes are a visual approximation. Do not create authoritative ring particles, solve particle trajectories, or integrate moon-particle gravity per frame.
-- The initial coplanar wake uses a rounded local clearing with propeller-like sheared wings. Inclined passages and visible vertical annulus deformation follow as a later step.
+- The initial coplanar wake modifies the seeded close-particle site's local probability field around the moon. The fitted proxy supplies interaction geometry, while the rendered moon supplies its own silhouette and depth occlusion. Inclined passages and visible vertical annulus deformation follow as a later step.
 
 **OUT OF SCOPE:** major-moon wake effects, diffuse dust rings, full-ring changes to the annulus material, a general ring-particle simulation, and ring/moon exchange of authoritative mass or momentum.
 
@@ -43,9 +49,9 @@ A moon contributes a wake only when all of the following hold:
 
 Define `s_display` as the presentation scale factor relative to physical scale before the fixed mesh-render multiplier. Require `|s_display - 1| <= ε_scale`. At zero tolerance, only the canonical physical mapping (`s_display == 1`) qualifies.
 
-The effective wake weight is the product of these eligibility factors and the existing close-particle LOD weight. It fades with that LOD so the effect leaves no seam as the view returns to the broad annulus. With the initial zero tolerance, Adaptive presentations receive no wake mask whenever their scale mapping differs from physical; the rule remains numeric if a later Adaptive mapping reaches physical scale exactly.
+The effective wake weight is the product of these eligibility factors and the existing close-particle LOD weight. It fades with that LOD so the effect leaves no seam as the view returns to the broad annulus. With the initial zero tolerance, Adaptive presentations receive no wake contribution whenever their scale mapping differs from physical; the rule remains numeric if a later Adaptive mapping reaches physical scale exactly.
 
-The wake center must use the moon's current presentation position transformed into the host ring frame. Physical mass, orbital elements and shape-proxy dimensions provide interaction strength and length scales. This keeps the mask registered to the visible moon while the display transform is active.
+The wake center must use the moon's current presentation position transformed into the host ring frame. Physical mass, orbital elements and shape-proxy dimensions provide interaction strength and length scales. This keeps the field registered to the visible moon while the display transform is active.
 
 ## 3. Spin-invariant interaction ovaloid
 
@@ -77,10 +83,10 @@ Evaluate the first wake in a local ring-plane frame:
 
 The field combines:
 
-- The spin-invariant proxy clearing plus a bounded asymmetric Hill-scale envelope aligned to the moon's instantaneous motion. The leading reach is short; a tapered tail extends farther behind.
-- A pair of radially separated propeller wings that grow from the tail's radial shoulder. Their centerlines come from the exact local circular Kepler-rate difference over the response interval; inner and outer branches shear in opposite along-track directions.
-- A density or opacity response on the wing edges, which can read as material compressed beside the cleared path.
-- A tapering recovery toward the unperturbed ring appearance.
+- The fitted spin-invariant proxy supplies interaction geometry and wake reach; it does not cut visibility around the moon. The rendered moon's geometry/depth supplies its silhouette.
+- A local site-density field over the existing deterministic cell sampler. The head suppresses expected site count, a broad shoulder increases it, and a small seeded survival probability leaves occasional grains in the core.
+- A pair of radially separated density enhancements whose centers follow the existing local Kepler-rate shear curves. Inner and outer branches follow opposite along-track directions.
+- A tapering spatial recovery to the ordinary seeded density. The field modifies site-generation probabilities, not grain alpha or stored particle trajectories.
 
 Use the moon's mass and orbital radius for a characteristic low-relative-speed scale such as its Hill radius,
 
@@ -92,7 +98,9 @@ For an embedded prograde moon, a single center-relative velocity is insufficient
 
 The motion-aligned head and longer downstream taper express the requested raindrop-like clearing. For the embedded prograde case, use the moon's analytic orbital velocity to orient that asymmetry and local Keplerian shear for the paired propeller branches. This render-only field is a visual approximation and does not model collisional refilling or individual particle trajectories.
 
-Apply the density/visibility response inside the existing close-particle field in `assets/shaders/ring_material.wesl`. Evaluate each selected moon's ring-local wake mask after adjacent particle-detail tiers have been blended, so the same physical clearing crosses every tier without changing apparent density at a detail transition. The CPU evaluates every candidate and fills the eight GPU slots with the eligible wake supports closest to the active camera-local close-particle patch. This is a per-frame rendering budget, not a limit on how many moons may produce wakes. Candidates outside the camera-local close-particle support carry zero weight.
+Evaluate the density field in the active close-particle region and use deterministic cell/site hashes to thin core sites or add shoulder/branch sites. Keep existing site positions, radial profile, ringlets and authored gaps unchanged. Do not mask particle alpha with the moon proxy or fade grain opacity across the wake. The CPU evaluates every candidate and fills the eight GPU slots with the eligible wake supports closest to the active camera-local close-particle patch. This is a per-frame rendering budget, not a limit on how many moons may produce wakes. Fragments outside selected supports use the ordinary density and skip wake evaluation; candidates outside the camera-local close-particle support carry zero weight.
+
+The density value is relative to the ordinary sampler's expected site count per cell: `1.0` is unchanged density, values below one thin the existing sites, and values above one add supplemental sites. The initial core floor is `0.04`; the field is capped at `1.5` times baseline.
 
 ## 5. Inclined ring-plane crossings
 
@@ -143,13 +151,13 @@ To keep fast motion legible, fade or suppress wakes when their projected motion 
 
 ### Step 4 — Implement the coplanar prograde field
 
-- **Initial iteration:** evaluate the ring-plane fragment against each selected spin-invariant ovaloid after particle-detail tiers blend. Fade particle coverage and opacity outside its fitted surface; keep the clearing inside the close-particle field. The current edge feather is 0.35 normalized ovaloid radii.
-- Extend the proxy clearing asymmetrically along the instantaneous moon-motion axis: a short leading shoulder, a longer trailing taper and a bounded cross-track width.
-- Add paired radial/along-track propeller wings from the clearing shoulder, using the exact local circular Kepler-rate difference over the named response interval.
-- Blend density/opacity depletion and edge enhancement into the close particle shader only.
+- Evaluate a smooth field from the asymmetric Hill-scale head and paired local-Kepler shear branches. Use it to lower expected site density in the core and raise it in a broad shoulder and along the sheared branches.
+- Sample per-cell site counts with stable hashes. Thin base sites in low-density regions, add bounded supplemental sites in high-density regions, and retain a low nonzero core probability. Surviving grains keep their ordinary opacity and shape.
+- Keep ring bands, ringlets and authored-gap density tied to their existing coordinates. The moon interaction proxy does not create a circular particle alpha mask; use the moon's rendered depth/silhouette for body occlusion.
+- Taper density changes to zero outside the finite support and share the same field across adjacent detail tiers.
 - Evaluate the field from current sandbox-time moon state; do not retain per-frame particle or wake history.
 
-**Gate:** the proxy remains cleared, the leading clearance is shorter than its trailing taper in the moon's current direction of motion, and paired wings blend continuously from that head. All components appear only in the close-particle field for eligible candidates, fade smoothly and remain continuous across particle-detail tiers; paused evaluation follows the same current moon state and leaves the ring unchanged outside the local field.
+**Gate:** the seeded particle pattern has a sparse kite-shaped core, visibly fuller outward shoulders and attached paired shear branches, with rare stable survivors in the core. There is no circular proxy-shaped alpha hole or broad grain-opacity fade. Density returns smoothly to baseline outside support, remains consistent across detail tiers, leaves radial profiles and authored gaps fixed, and reproduces the same field at a paused sandbox time.
 
 ### Step 5 — Relative-velocity and ring-response tuning
 
@@ -180,7 +188,7 @@ To keep fast motion legible, fade or suppress wakes when their projected motion 
 - The moon's visible mesh remains unchanged by the wake approximation, and the spin-swept proxy contains it through a full spin cycle.
 - A wake appears only for eligible minor moons in close particle views whose physical-to-presentation scale deviation is within tolerance. The initial zero tolerance allows only exact physical scale mapping; the broad-annulus representation remains wake-free.
 - Regenerating a focused minor-moon appearance with J updates its interaction proxy to match the new shape. Failed regeneration preserves the previous descriptor, mesh and proxy.
-- The coplanar prograde case shows an attached rounded clearing, two readable sheared wings, bounded edge-density response and recovery.
+- The coplanar prograde case produces a sparse seeded-site core, fuller head shoulders and paired sheared density branches, with smooth recovery to the ordinary field. Surviving grains keep normal opacity, and the moon occludes the ring through its rendered geometry and depth.
 - Retrograde relative flow changes the wake direction and strength coherently. Eccentric motion does not detach the field from the moon.
 - Pausing or seeking to the same sandbox time gives the same wake state. Fine grain may use its presentation clock, but the macro wake follows the current moon state.
 - Inclined passages create localized, decaying out-of-plane structure without deforming the entire annulus.
