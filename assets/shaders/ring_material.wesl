@@ -48,14 +48,28 @@ const RING_PARTICLE_BLEND_WEIGHT_END: f32 = 0.85;
 const RING_PARTICLE_TIER_SPACING_SCALE: f32 = 0.2;
 // Numerical divide-by-zero guard in display units; mirror the Rust diagnostic constant.
 const RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS: f32 = 1.0e-12;
+// Mirror WAKE_MOON_CONTACT_CLEARANCE_FACTOR in ring_wake_field.rs.
+const RING_MOON_CONTACT_CLEARANCE_FACTOR: f32 = 1.15;
+// Mirror WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII in ring_wake_field.rs.
+const RING_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII: f32 = 4.0;
+// Mirror WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII in ring_wake_field.rs.
+const RING_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII: f32 = 6.0;
 const RING_MOON_DENSITY_ENVELOPE_RADII: f32 = 1.75;
 const RING_MOON_FLOW_RECOVERY_RADII: f32 = 3.0;
+// Mirror WAKE_SHEAR_SIGMA_RECOVERY_FRACTION in ring_wake_field.rs.
+const RING_MOON_SHEAR_SIGMA_RECOVERY_FRACTION: f32 = 0.45;
+// Mirror WAKE_MAX_FLOW_SHEAR_STRENGTH in ring_wake_field.rs.
+const RING_MOON_MAX_FLOW_SHEAR_STRENGTH: f32 = 0.8;
+// Mirror WAKE_MAX_FLOW_EXPANSION_STRENGTH in ring_wake_field.rs.
+const RING_MOON_MAX_FLOW_EXPANSION_STRENGTH: f32 = 3.0;
+// Mirror WAKE_FLOW_EXPANSION_STRENGTH_MULTIPLIER in ring_wake_field.rs.
+const RING_MOON_FLOW_EXPANSION_STRENGTH_MULTIPLIER: f32 = 4.0;
+// Mirror WAKE_MAP_INVERSE_ITERATIONS in ring_wake_field.rs.
+const RING_MOON_MAP_INVERSE_ITERATIONS: i32 = 4;
 // Mirror WAKE_EXPANSION_RECOVERY_RADII in ring_wake_field.rs.
-const RING_MOON_EXPANSION_RECOVERY_RADII: f32 = 2.0;
+const RING_MOON_EXPANSION_RECOVERY_RADII: f32 = 3.0;
 // Mirror WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII in ring_wake_field.rs.
 const RING_MOON_CORE_SITE_ADDITION_RECOVERY_END: f32 = 1.05;
-const RING_MOON_SOURCE_INVERSE_ITERATIONS: i32 = 4;
-const RING_MOON_SOURCE_INVERSE_RELAXATION: f32 = 0.75;
 const RING_PARTICLE_BASE_MEAN_SITES_PER_CELL: f32 = 1.5;
 struct RingLightingUniform {
     profile: vec4<f32>,
@@ -776,15 +790,6 @@ fn ring_moon_propeller_response(
     return influence;
 }
 
-fn ring_smoothstep_derivative(edge0: f32, edge1: f32, value: f32) -> f32 {
-    if value <= edge0 || value >= edge1 {
-        return 0.0;
-    }
-    let range = max(edge1 - edge0, 0.0001);
-    let t = clamp((value - edge0) / range, 0.0, 1.0);
-    return 6.0 * t * (1.0 - t) / range;
-}
-
 fn ring_moon_flow_scale(wake: RingMoonWakeUniform) -> f32 {
     return max(
         max(wake.clearance_geometry.y, wake.clearance_geometry.z),
@@ -818,12 +823,158 @@ fn ring_moon_site_support_active(
     return false;
 }
 
-// The streamfunction component turns local Kepler shear around the head. Strong
-// two-axis expansion spreads deterministic sites out through the core; a smooth
-// wake-scale saturation bounds the map without imposing a grain-size limit.
-fn ring_moon_flow_velocity(
+fn ring_moon_contact_clearance(
+    local_position: vec2<f32>,
+    radial_axis: vec2<f32>,
+    along_track_axis: vec2<f32>,
+    wake: RingMoonWakeUniform,
+    wake_weight: f32,
+    flow_scale: f32,
+) -> f32 {
+    let relative_position = radial_axis * local_position.x
+        + along_track_axis * local_position.y;
+    let distance = length(relative_position);
+    var radial_direction = radial_axis;
+    if distance > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
+        radial_direction = relative_position / distance;
+    }
+    let equatorial_axis = max(
+        wake.shape_reach.x,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let polar_axis = max(
+        wake.shape_reach.y,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let spin_projection = dot(radial_direction, wake.motion_axis.zw);
+    let inverse_radius_squared = 1.0 / (equatorial_axis * equatorial_axis)
+        + (1.0 / (polar_axis * polar_axis) - 1.0 / (equatorial_axis * equatorial_axis))
+            * spin_projection * spin_projection;
+    let proxy_radius = 1.0 / sqrt(max(inverse_radius_squared, 1.0e-24));
+    return min(
+        proxy_radius * RING_MOON_CONTACT_CLEARANCE_FACTOR / max(flow_scale, 1.0e-12)
+            * wake_weight,
+        0.30 * RING_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII,
+    );
+}
+
+fn ring_moon_contact_recovery_radii() -> vec2<f32> {
+    return vec2<f32>(
+        RING_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII,
+        RING_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII,
+    );
+}
+
+fn ring_moon_contact_normalized_clearance(
+    local_position: vec2<f32>,
+    clearance: f32,
+    recovery_radii: vec2<f32>,
+) -> f32 {
+    var radial_direction = vec2<f32>(1.0, 0.0);
+    let distance = length(local_position);
+    if distance > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
+        radial_direction = local_position / distance;
+    }
+    let normalized_direction = radial_direction / recovery_radii;
+    let effective_recovery_radius = 1.0 / max(length(normalized_direction), 1.0e-6);
+    return min(clearance / effective_recovery_radius, 0.30);
+}
+
+fn ring_moon_contact_push_radius(radius: f32, clearance: f32) -> f32 {
+    let normalized_radius = clamp(radius, 0.0, 1.0);
+    let remaining = 1.0 - normalized_radius;
+    return radius + clearance * remaining * remaining * remaining;
+}
+
+fn ring_moon_contact_push_radius_derivative(radius: f32, clearance: f32) -> f32 {
+    let normalized_radius = clamp(radius, 0.0, 1.0);
+    let remaining = 1.0 - normalized_radius;
+    return 1.0 - 3.0 * clearance * remaining * remaining;
+}
+
+fn ring_moon_inverse_contact_push_radius(destination_radius: f32, clearance: f32) -> f32 {
+    if destination_radius >= 1.0 {
+        return destination_radius;
+    }
+
+    if destination_radius <= clearance {
+        return 0.0;
+    }
+
+    let center_derivative = max(1.0 - 3.0 * clearance, 0.1);
+    var source_radius = clamp(
+        (destination_radius - clearance) / center_derivative,
+        0.0,
+        destination_radius,
+    );
+    for (var inverse_step = 0; inverse_step < RING_MOON_MAP_INVERSE_ITERATIONS; inverse_step += 1) {
+        let residual = ring_moon_contact_push_radius(source_radius, clearance)
+            - destination_radius;
+        let derivative = ring_moon_contact_push_radius_derivative(source_radius, clearance);
+        source_radius = clamp(source_radius - residual / max(derivative, 0.1), 0.0, 1.0);
+    }
+    return source_radius;
+}
+
+fn ring_moon_response_angle(wake: RingMoonWakeUniform) -> f32 {
+    return 6.28318530718 * max(wake.wing_flow.x, 0.0)
+        * max(wake.response_profile.z, 0.0);
+}
+
+fn ring_moon_expansion_strength(
+    wake: RingMoonWakeUniform,
+    wake_weight: f32,
+) -> f32 {
+    let mean_axis_gain = 0.5 * (wake.clearance_profile.z + wake.clearance_profile.w);
+    return clamp(
+        ring_moon_response_angle(wake)
+            * max(wake.response_profile.w, 0.0)
+            * RING_MOON_FLOW_EXPANSION_STRENGTH_MULTIPLIER
+            * mean_axis_gain
+            * wake_weight,
+        0.0,
+        RING_MOON_MAX_FLOW_EXPANSION_STRENGTH,
+    );
+}
+
+fn ring_moon_expansion_radius(radius: f32, strength: f32) -> f32 {
+    let normalized_radius = clamp(
+        radius / RING_MOON_EXPANSION_RECOVERY_RADII,
+        0.0,
+        1.0,
+    );
+    let remaining = 1.0 - normalized_radius;
+    return radius + strength * radius * remaining * remaining * remaining;
+}
+
+fn ring_moon_expansion_radius_derivative(radius: f32, strength: f32) -> f32 {
+    let normalized_radius = clamp(
+        radius / RING_MOON_EXPANSION_RECOVERY_RADII,
+        0.0,
+        1.0,
+    );
+    let remaining = 1.0 - normalized_radius;
+    return 1.0 + strength * remaining * remaining * (1.0 - 4.0 * normalized_radius);
+}
+
+fn ring_moon_shear_strength(
+    wake: RingMoonWakeUniform,
+    wake_weight: f32,
+) -> f32 {
+    return clamp(
+        ring_moon_response_angle(wake)
+            * max(wake.response_profile.w, 0.0)
+            * 1.5
+            * wake_weight,
+        0.0,
+        RING_MOON_MAX_FLOW_SHEAR_STRENGTH,
+    );
+}
+
+fn ring_moon_radial_expansion(
     local_position: vec2<f32>,
     wake: RingMoonWakeUniform,
+    wake_weight: f32,
 ) -> vec2<f32> {
     let flow_scale = ring_moon_flow_scale(wake);
     let cross_extent = max(
@@ -839,73 +990,171 @@ fn ring_moon_flow_velocity(
         along_extent_display / flow_scale,
         RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
     );
-    let head_distance = length(vec2<f32>(
+    let normalized_position = vec2<f32>(
         local_position.x / cross_extent,
         local_position.y / along_extent,
-    ));
-    let shear_transition = smoothstep(1.0, RING_MOON_FLOW_RECOVERY_RADII, head_distance);
-    let transition_derivative = ring_smoothstep_derivative(
-        1.0,
-        RING_MOON_FLOW_RECOVERY_RADII,
-        head_distance,
     );
-    let expansion_transition = smoothstep(
-        1.0,
-        RING_MOON_EXPANSION_RECOVERY_RADII,
-        head_distance,
-    );
-    let safe_head_distance = max(head_distance, 0.0001);
-    let head_gradient = vec2<f32>(
-        local_position.x / (cross_extent * cross_extent * safe_head_distance),
-        local_position.y / (along_extent * along_extent * safe_head_distance),
-    );
+    let radius = length(normalized_position);
+    if radius >= RING_MOON_EXPANSION_RECOVERY_RADII {
+        return local_position;
+    }
 
-    let response_angle = 6.28318530718 * max(wake.wing_flow.x, 0.0)
-        * max(wake.response_profile.z, 0.0);
-    let background_streamfunction = 0.75 * response_angle
-        * local_position.x * local_position.x;
-    let shear_correction = shear_transition - 1.0;
-    let streamfunction_gradient_x = 1.5 * response_angle * local_position.x
-        * shear_correction
-        + background_streamfunction * transition_derivative * head_gradient.x;
-    let streamfunction_gradient_y = background_streamfunction
-        * transition_derivative
-        * head_gradient.y;
-    let radial_expansion = wake.clearance_profile.z
-        * local_position.x
-        * exp(-0.5 * head_distance * head_distance)
-        * (1.0 - expansion_transition)
-        * response_angle;
-    let longitudinal_expansion = wake.clearance_profile.w
-        * local_position.y
-        * exp(-0.5 * head_distance * head_distance)
-        * (1.0 - expansion_transition)
-        * response_angle;
-
-    // The curl term turns Kepler shear; two-axis expansion spreads sites out
-    // through the core so its lower density comes from position flow.
-    return vec2<f32>(
-        streamfunction_gradient_y + radial_expansion,
-        -streamfunction_gradient_x + longitudinal_expansion,
-    );
+    let strength = ring_moon_expansion_strength(wake, wake_weight);
+    let expanded_radius = ring_moon_expansion_radius(radius, strength);
+    return normalized_position * (expanded_radius / max(radius, 0.0001))
+        * vec2<f32>(cross_extent, along_extent);
 }
 
-fn ring_moon_flow_displacement_for_site(
+fn ring_moon_shear_displacement(
+    local_position: vec2<f32>,
+    wake: RingMoonWakeUniform,
+    wake_weight: f32,
+) -> f32 {
+    let flow_scale = ring_moon_flow_scale(wake);
+    let cross_extent = max(
+        wake.clearance_geometry.z / flow_scale,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let normalized_radial_offset = local_position.x / cross_extent;
+    let radial_profile = normalized_radial_offset
+        * exp(0.5 - 0.5 * normalized_radial_offset * normalized_radial_offset);
+    let shear_sigma = max(
+        RING_MOON_FLOW_RECOVERY_RADII * RING_MOON_SHEAR_SIGMA_RECOVERY_FRACTION,
+        0.5,
+    );
+    let normalized_along_track = local_position.y / shear_sigma;
+    let shear_envelope = exp(-0.5 * normalized_along_track * normalized_along_track);
+    let shear_strength = ring_moon_shear_strength(wake, wake_weight);
+    return -shear_strength * radial_profile * shear_envelope;
+}
+
+fn ring_moon_shear_derivative(
+    local_position: vec2<f32>,
+    wake: RingMoonWakeUniform,
+    wake_weight: f32,
+) -> f32 {
+    let flow_scale = ring_moon_flow_scale(wake);
+    let cross_extent = max(
+        wake.clearance_geometry.z / flow_scale,
+        RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+    );
+    let normalized_radial_offset = local_position.x / cross_extent;
+    let radial_profile = normalized_radial_offset
+        * exp(0.5 - 0.5 * normalized_radial_offset * normalized_radial_offset);
+    let shear_sigma = max(
+        RING_MOON_FLOW_RECOVERY_RADII * RING_MOON_SHEAR_SIGMA_RECOVERY_FRACTION,
+        0.5,
+    );
+    let normalized_along_track = local_position.y / shear_sigma;
+    let shear_envelope = exp(-0.5 * normalized_along_track * normalized_along_track);
+    let shear_strength = ring_moon_shear_strength(wake, wake_weight);
+    return shear_strength
+        * radial_profile
+        * shear_envelope
+        * local_position.y
+        / (shear_sigma * shear_sigma);
+}
+
+fn ring_moon_apply_wake_map(
     site_position: vec2<f32>,
     wake: RingMoonWakeUniform,
+    wake_weight: f32,
 ) -> vec2<f32> {
     let radial_axis = normalize(wake.wing_basis.xy);
     let along_track_axis = normalize(wake.wing_basis.zw);
     let flow_scale = ring_moon_flow_scale(wake);
     let relative_position = site_position - wake.center_weight.xy;
-    let local_position = vec2<f32>(
+    var local_position = vec2<f32>(
         dot(relative_position, radial_axis),
         dot(relative_position, along_track_axis),
     ) / flow_scale;
+
+    local_position = ring_moon_radial_expansion(local_position, wake, wake_weight);
+    local_position.y += ring_moon_shear_displacement(local_position, wake, wake_weight);
+    let contact_clearance = ring_moon_contact_clearance(
+        local_position,
+        radial_axis,
+        along_track_axis,
+        wake,
+        wake_weight,
+        flow_scale,
+    );
+    let contact_recovery_radii = ring_moon_contact_recovery_radii();
+    let contact_coordinates = local_position / contact_recovery_radii;
+    let contact_radius = length(contact_coordinates);
+    let normalized_clearance = ring_moon_contact_normalized_clearance(
+        local_position,
+        contact_clearance,
+        contact_recovery_radii,
+    );
+    let diverted_radius = ring_moon_contact_push_radius(contact_radius, normalized_clearance);
+    if contact_radius > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
+        local_position *= diverted_radius / contact_radius;
+    } else if contact_clearance > 0.0 {
+        local_position = vec2<f32>(contact_clearance, 0.0);
+    }
+    return wake.center_weight.xy
+        + (radial_axis * local_position.x + along_track_axis * local_position.y) * flow_scale;
+}
+
+fn ring_moon_inverse_wake_map(
+    destination_position: vec2<f32>,
+    wake: RingMoonWakeUniform,
+    wake_weight: f32,
+) -> vec2<f32> {
+    let radial_axis = normalize(wake.wing_basis.xy);
+    let along_track_axis = normalize(wake.wing_basis.zw);
+    let flow_scale = ring_moon_flow_scale(wake);
+    let relative_position = destination_position - wake.center_weight.xy;
+    var local_position = vec2<f32>(
+        dot(relative_position, radial_axis),
+        dot(relative_position, along_track_axis),
+    ) / flow_scale;
+    let contact_clearance = ring_moon_contact_clearance(
+        local_position,
+        radial_axis,
+        along_track_axis,
+        wake,
+        wake_weight,
+        flow_scale,
+    );
+    let contact_recovery_radii = ring_moon_contact_recovery_radii();
+    let contact_coordinates = local_position / contact_recovery_radii;
+    let contact_destination_radius = length(contact_coordinates);
+    let normalized_clearance = ring_moon_contact_normalized_clearance(
+        local_position,
+        contact_clearance,
+        contact_recovery_radii,
+    );
+    if contact_destination_radius < 1.0 {
+        let contact_source_radius = ring_moon_inverse_contact_push_radius(
+            contact_destination_radius,
+            normalized_clearance,
+        );
+        if contact_destination_radius > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
+            local_position *= contact_source_radius / contact_destination_radius;
+        } else {
+            local_position = vec2<f32>(0.0);
+        }
+    }
+    let destination_along_track = local_position.y;
     let cross_extent = max(
         wake.clearance_geometry.z / flow_scale,
         RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
     );
+
+    for (var inverse_step = 0; inverse_step < RING_MOON_MAP_INVERSE_ITERATIONS; inverse_step += 1) {
+        let residual = local_position.y
+            + ring_moon_shear_displacement(local_position, wake, wake_weight)
+            - destination_along_track;
+        let derivative = 1.0 + ring_moon_shear_derivative(
+            local_position,
+            wake,
+            wake_weight,
+        );
+        local_position.y -= residual / max(derivative, 0.1);
+    }
+
     let along_extent_display = select(
         wake.clearance_geometry.y,
         wake.clearance_geometry.x,
@@ -915,43 +1164,47 @@ fn ring_moon_flow_displacement_for_site(
         along_extent_display / flow_scale,
         RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
     );
-    let head_distance = length(vec2<f32>(
+    var normalized_position = vec2<f32>(
         local_position.x / cross_extent,
         local_position.y / along_extent,
-    ));
-    if head_distance >= RING_MOON_FLOW_RECOVERY_RADII {
-        return vec2<f32>(0.0);
+    );
+    let destination_radius = length(normalized_position);
+    if destination_radius < RING_MOON_EXPANSION_RECOVERY_RADII {
+        let strength = ring_moon_expansion_strength(wake, wake_weight);
+        var source_radius = destination_radius / (1.0 + strength);
+        for (
+            var inverse_step = 0;
+            inverse_step < RING_MOON_MAP_INVERSE_ITERATIONS;
+            inverse_step += 1
+        ) {
+            let residual = ring_moon_expansion_radius(source_radius, strength)
+                - destination_radius;
+            let derivative = ring_moon_expansion_radius_derivative(source_radius, strength);
+            source_radius = clamp(
+                source_radius - residual / max(derivative, 0.1),
+                0.0,
+                RING_MOON_EXPANSION_RECOVERY_RADII,
+            );
+        }
+        normalized_position *= source_radius / max(destination_radius, 0.0001);
     }
 
-    let integration_step = 0.15;
-    let velocity_start = ring_moon_flow_velocity(local_position, wake);
-    let midpoint = local_position + velocity_start * (0.5 * integration_step);
-    let velocity_midpoint = ring_moon_flow_velocity(midpoint, wake);
-    var displacement = velocity_midpoint * integration_step;
-    let displacement_length = length(displacement);
-    let maximum_displacement = max(wake.response_profile.w, 0.0);
-    if maximum_displacement > 0.0001 {
-        // Saturate smoothly so the outer flow does not form a hard circular
-        // contour where the vector field reaches a fixed-length clamp.
-        let saturated_length = maximum_displacement
-            * (1.0 - exp(-displacement_length / maximum_displacement));
-        displacement *= saturated_length / max(displacement_length, 0.0001);
-    }
-    return (radial_axis * displacement.x + along_track_axis * displacement.y) * flow_scale;
+    local_position = normalized_position * vec2<f32>(cross_extent, along_extent);
+    return wake.center_weight.xy
+        + (radial_axis * local_position.x + along_track_axis * local_position.y) * flow_scale;
 }
 
 fn ring_moon_site_displacement(
     site_position: vec2<f32>,
     detail_weight: f32,
 ) -> vec2<f32> {
-    var displacement = vec2<f32>(0.0);
-    var active_weight = 0.0;
+    var mapped_position = site_position;
     let selected_wake_count = min(ring_display.moon_wake_count.x, 8u);
 
     for (var wake_index = 0u; wake_index < selected_wake_count; wake_index += 1u) {
         let wake = ring_display.moon_wakes[wake_index];
         let wake_weight = clamp(wake.center_weight.w * detail_weight, 0.0, 1.0);
-        let relative_position = site_position - wake.center_weight.xy;
+        let relative_position = mapped_position - wake.center_weight.xy;
         let support_radius = max(
             wake.shape_reach.w,
             RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
@@ -959,16 +1212,15 @@ fn ring_moon_site_displacement(
         if wake_weight > 0.001
             && dot(relative_position, relative_position) <= support_radius * support_radius
         {
-            let site_flow = ring_moon_flow_displacement_for_site(
-                site_position,
+            mapped_position = ring_moon_apply_wake_map(
+                mapped_position,
                 wake,
+                wake_weight,
             );
-            displacement += site_flow * wake_weight;
-            active_weight += wake_weight;
         }
     }
 
-    return displacement / max(active_weight, 1.0);
+    return mapped_position - site_position;
 }
 
 fn ring_moon_site_source_position(
@@ -976,65 +1228,30 @@ fn ring_moon_site_source_position(
     detail_weight: f32,
 ) -> vec2<f32> {
     var source_position = destination_position;
-    let destination_flow_scale = ring_moon_debug_flow_scale(destination_position);
-    let coordinate_scale = max(
-        abs(destination_position.x),
-        abs(destination_position.y),
-    );
-    let representable_step = max(coordinate_scale * 0.000001, 0.000000000001);
-    let reference_flow_scale = max(destination_flow_scale, representable_step);
-    for (
-        var inverse_step = 0;
-        inverse_step < RING_MOON_SOURCE_INVERSE_ITERATIONS;
-        inverse_step += 1
-    ) {
-        let displacement = ring_moon_site_displacement(
-            source_position,
-            detail_weight,
-        );
-        let forward_residual = source_position
-            + displacement
-            - destination_position;
-        let source_coordinate_scale = max(
-            abs(source_position.x),
-            abs(source_position.y),
-        );
-        let source_representable_step = max(
-            source_coordinate_scale * 0.000001,
-            0.000000000001,
-        );
-        let derivative_step = max(
-            reference_flow_scale * 0.01,
-            source_representable_step,
-        );
-        let displacement_x = ring_moon_site_displacement(
-            source_position + vec2<f32>(derivative_step, 0.0),
-            detail_weight,
-        );
-        let displacement_y = ring_moon_site_displacement(
-            source_position + vec2<f32>(0.0, derivative_step),
-            detail_weight,
-        );
-        let derivative_x = (displacement_x - displacement) / derivative_step;
-        let derivative_y = (displacement_y - displacement) / derivative_step;
-        let jacobian_xx = 1.0 + derivative_x.x;
-        let jacobian_xy = derivative_y.x;
-        let jacobian_yx = derivative_x.y;
-        let jacobian_yy = 1.0 + derivative_y.y;
-        let determinant = jacobian_xx * jacobian_yy - jacobian_xy * jacobian_yx;
-        var correction = forward_residual * 0.10;
-        if abs(determinant) > 0.05 {
-            correction = vec2<f32>(
-                jacobian_yy * forward_residual.x - jacobian_xy * forward_residual.y,
-                -jacobian_yx * forward_residual.x + jacobian_xx * forward_residual.y,
-            ) / determinant;
+    let selected_wake_count = min(ring_display.moon_wake_count.x, 8u);
+    var wake_index = i32(selected_wake_count) - 1;
+
+    loop {
+        if wake_index < 0 {
+            break;
         }
-        let maximum_step = reference_flow_scale;
-        let correction_length = length(correction);
-        if correction_length > maximum_step {
-            correction *= maximum_step / correction_length;
+        let wake = ring_display.moon_wakes[u32(wake_index)];
+        let wake_weight = clamp(wake.center_weight.w * detail_weight, 0.0, 1.0);
+        let relative_position = source_position - wake.center_weight.xy;
+        let support_radius = max(
+            wake.shape_reach.w,
+            RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
+        );
+        if wake_weight > 0.001
+            && dot(relative_position, relative_position) <= support_radius * support_radius
+        {
+            source_position = ring_moon_inverse_wake_map(
+                source_position,
+                wake,
+                wake_weight,
+            );
         }
-        source_position -= correction * RING_MOON_SOURCE_INVERSE_RELAXATION;
+        wake_index -= 1;
     }
     return source_position;
 }

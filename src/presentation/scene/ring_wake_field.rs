@@ -26,14 +26,32 @@ pub(in crate::presentation) const WAKE_FLOW_MAP_STRENGTH: f32 = 0.45;
 pub(in crate::presentation) const WAKE_FLOW_RADIAL_PUSH_GAIN: f32 = 4.0;
 /// Adds longitudinal expansion so sites on the moon's track also move continuously.
 pub(in crate::presentation) const WAKE_FLOW_LONGITUDINAL_PUSH_GAIN: f32 = 2.5;
-/// Saturation scale for displacement relative to the wake, independent of grain size.
-pub(in crate::presentation) const WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION: f32 = 1.5;
-/// Keep strong core expansion compact while the surrounding Kepler-shear turn recovers farther out.
-pub(in crate::presentation) const WAKE_EXPANSION_RECOVERY_RADII: f32 = 2.0;
+/// Initial response scale for the analytic radial expansion and Kepler shear map.
+pub(in crate::presentation) const WAKE_FLOW_RESPONSE_FRACTION: f32 = 0.15;
+/// Conservative inflation of the fitted moon envelope for continuous contact diversion.
+pub(in crate::presentation) const WAKE_MOON_CONTACT_CLEARANCE_FACTOR: f32 = 1.15;
+/// Cross-track recovery radius of the bounded contact-diversion flow.
+pub(in crate::presentation) const WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII: f32 = 4.0;
+/// Along-track contact-diversion recovery radius; sets tail length independently of width.
+pub(in crate::presentation) const WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII: f32 = 6.0;
+/// Bound the shear derivative so its along-track map remains strictly increasing.
+pub(in crate::presentation) const WAKE_MAX_FLOW_SHEAR_STRENGTH: f32 = 0.8;
+/// Bound the radial-map derivative away from zero throughout its recovery envelope.
+pub(in crate::presentation) const WAKE_MAX_FLOW_EXPANSION_STRENGTH: f32 = 3.0;
+/// Strengthen radial site spreading independently of the along-track wave response.
+pub(in crate::presentation) const WAKE_FLOW_EXPANSION_STRENGTH_MULTIPLIER: f32 = 4.0;
+/// Gaussian along-track width as a fraction of the shear-recovery radius.
+pub(in crate::presentation) const WAKE_SHEAR_SIGMA_RECOVERY_FRACTION: f32 = 0.45;
+/// Iterations for each scalar inverse in the analytic site map.
+pub(in crate::presentation) const WAKE_MAP_INVERSE_ITERATIONS: i32 = 4;
+/// Conservative support margin for the bounded analytic site map.
+pub(in crate::presentation) const WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION: f32 = 1.5;
+/// Spread core expansion over the moon-visible shoulder before returning to identity.
+pub(in crate::presentation) const WAKE_EXPANSION_RECOVERY_RADII: f32 = 3.0;
 /// Smoothly restore optional site additions outside the sparse wake interior.
 pub(in crate::presentation) const WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII: f32 = 0.70;
 pub(in crate::presentation) const WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII: f32 = 1.05;
-/// Flow streamlines recover to the ordinary Kepler shear by this head radius.
+/// The Gaussian shear is near baseline by this head-radius scale.
 pub(in crate::presentation) const WAKE_FLOW_RECOVERY_RADII: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -113,16 +131,22 @@ pub(super) fn derive_ring_wake_field(
     let proxy_support_radius_m = proxy_radius_m;
     let teardrop_support_radius_m = trailing_clearance_m.hypot(cross_track_clearance_m)
         * f64::from(WAKE_DENSITY_ENVELOPE_RADII);
-    let flow_support_radius_m = leading_clearance_m
+    let flow_scale_m = leading_clearance_m
         .max(trailing_clearance_m)
         .max(cross_track_clearance_m)
+        .max(proxy_radius_m);
+    let flow_support_radius_m = flow_scale_m
         * (f64::from(WAKE_FLOW_RECOVERY_RADII)
-            + f64::from(WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION));
+            + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION));
+    let contact_flow_support_radius_m = flow_scale_m
+        * (f64::from(WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII)
+            + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION));
     let wing_support_radius_m = wing_radial_end_m
         .hypot(wing_length_m + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * wing_half_width_m);
     let support_radius_m = proxy_support_radius_m
         .max(teardrop_support_radius_m)
         .max(flow_support_radius_m)
+        .max(contact_flow_support_radius_m)
         .max(wing_support_radius_m);
 
     let values = [
@@ -137,6 +161,7 @@ pub(super) fn derive_ring_wake_field(
         wing_length_m,
         support_radius_m,
         flow_support_radius_m,
+        contact_flow_support_radius_m,
     ];
     if values.iter().any(|value| !value.is_finite()) {
         return None;

@@ -4,10 +4,9 @@ use super::{
     ring_wake_field::{
         WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII, WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION,
         WAKE_CROSS_TRACK_SUPPORT_WIDTHS, WAKE_FLOW_LONGITUDINAL_PUSH_GAIN, WAKE_FLOW_MAP_STRENGTH,
-        WAKE_FLOW_RADIAL_PUSH_GAIN, WAKE_HEAD_SHOULDER_DENSITY_GAIN,
+        WAKE_FLOW_RADIAL_PUSH_GAIN, WAKE_FLOW_RESPONSE_FRACTION, WAKE_HEAD_SHOULDER_DENSITY_GAIN,
         WAKE_HEAD_SHOULDER_WIDTH_RADII, WAKE_MAX_SITE_DENSITY, WAKE_RECOVERY_START_FRACTION,
-        WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION, WAKE_TEAR_TAPER_EXPONENT,
-        WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_WING_ROOT_WIDTH_FRACTION,
+        WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_WING_ROOT_WIDTH_FRACTION,
         WAKE_WING_SITE_DENSITY_GAIN, WAKE_WING_WIDTH_GROWTH_END_PROGRESS, derive_ring_wake_field,
     },
     state::{PresentationBody, PresentationRing, PresentationState},
@@ -405,7 +404,12 @@ fn evaluate_one_wake(
                 .truncate()
                 .try_normalize()
                 .unwrap_or(tangent_fallback);
-            Vec4::new(axis.x as f32, axis.y as f32, 0.0, 0.0)
+            Vec4::new(
+                axis.x as f32,
+                axis.y as f32,
+                spin_axis_ring_local.x as f32,
+                spin_axis_ring_local.y as f32,
+            )
         },
         wing_basis: Vec4::new(
             radial_axis.x as f32,
@@ -429,7 +433,7 @@ fn evaluate_one_wake(
             WAKE_WING_ROOT_WIDTH_FRACTION,
             WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
             WAKE_FLOW_MAP_STRENGTH,
-            WAKE_SITE_DISPLACEMENT_MAX_FLOW_SCALE_FRACTION,
+            WAKE_FLOW_RESPONSE_FRACTION,
         ),
         site_profile: Vec4::new(
             WAKE_HEAD_SHOULDER_DENSITY_GAIN,

@@ -88,7 +88,7 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) clearance_geometry: Vec4,
     /// Head taper, trailing fullness, radial expansion gain and longitudinal expansion gain.
     pub(in crate::presentation::scene) clearance_profile: Vec4,
-    /// Unit vector in the moon's instantaneous ring-plane direction of motion.
+    /// Motion direction in XY and ring-plane projection of the moon spin axis in ZW.
     pub(in crate::presentation::scene) motion_axis: Vec4,
     /// Ring-local radial X/Y and prograde along-track X/Y axes.
     pub(in crate::presentation::scene) wing_basis: Vec4,
