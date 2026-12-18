@@ -18,7 +18,8 @@ use crate::universe::{
 use bevy::math::{DQuat, DVec2, DVec3};
 use bevy::prelude::{Query, Vec3, Vec4};
 
-pub(in crate::presentation) const COPLANAR_PROGRADE_TOLERANCE_RAD: f64 = 0.1_f64.to_radians();
+pub(in crate::presentation) const COPLANAR_ORBIT_TOLERANCE_RAD: f64 = 0.1_f64.to_radians();
+pub(in crate::presentation) const RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION: f64 = 1.0e-4;
 pub(in crate::presentation) const PHYSICAL_SCALE_TOLERANCE: f64 = 0.0;
 pub(in crate::presentation) const SCALE_MEASUREMENT_ROUNDOFF: f64 = f32::EPSILON as f64 * 8.0;
 const CLOSE_DETAIL_START_HOST_RADII: f64 = 0.45;
@@ -184,11 +185,7 @@ fn evaluate_one_wake(
     let plane_alignment = orbit_plane_normal(orbit).dot(ring_normal).clamp(-1.0, 1.0);
     diagnostics.plane_alignment_dot = Some(plane_alignment);
     let plane_eligibility_reason =
-        (plane_alignment < coplanar_dot_floor()).then_some(if plane_alignment < 0.0 {
-            "retrograde_orbit_deferred"
-        } else {
-            "inclined_passage_deferred"
-        });
+        (plane_alignment.abs() < coplanar_dot_floor()).then_some("inclined_passage_deferred");
     if moon.kind != BodyKind::MinorMoon || moon.parent != Some(host.id) {
         diagnostics.reason = "candidate_is_not_a_minor_moon_of_ring_host";
         return (RingMoonWakeUniform::default(), diagnostics);
@@ -400,10 +397,16 @@ fn evaluate_one_wake(
         ),
         motion_axis: {
             let tangent_fallback = DVec2::new(-radial_axis.y, radial_axis.x);
-            let axis = moon_velocity_ring_local
-                .truncate()
-                .try_normalize()
-                .unwrap_or(tangent_fallback);
+            let moon_velocity_xy = moon_velocity_ring_local.truncate();
+            let relative_velocity_xy = relative_velocity.truncate();
+            let relative_speed_floor =
+                moon_velocity_xy.length() * RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION;
+            let baseline_axis = moon_velocity_xy.try_normalize().unwrap_or(tangent_fallback);
+            let axis = if relative_velocity_xy.length() > relative_speed_floor {
+                relative_velocity_xy.normalize()
+            } else {
+                baseline_axis
+            };
             Vec4::new(
                 axis.x as f32,
                 axis.y as f32,
@@ -482,7 +485,7 @@ fn orbit_plane_normal(orbit: crate::universe::OrbitElements) -> DVec3 {
 }
 
 fn coplanar_dot_floor() -> f64 {
-    COPLANAR_PROGRADE_TOLERANCE_RAD.cos()
+    COPLANAR_ORBIT_TOLERANCE_RAD.cos()
 }
 
 fn smoothstep01_f64(value: f64) -> f64 {

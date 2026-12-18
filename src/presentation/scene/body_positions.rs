@@ -1,5 +1,8 @@
-use super::ring_aware_orbits::moon_orbit_mapping;
-use super::{appearance::presentation_illumination_gain, state::PresentationState};
+use super::ring_aware_orbits::{MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping};
+use super::{
+    apparent_extent::rendered_body_extent, appearance::presentation_illumination_gain,
+    state::PresentationState,
+};
 use crate::presentation::{
     DisplayScale, ScaleMode,
     navigation::{NavigationMode, NavigationState},
@@ -113,7 +116,7 @@ pub(super) fn update_body_positions(
         } else {
             display_scale.blend()
         };
-        let (parent_orbit_display_radius, orbit_display_scale) = body_link
+        let orbit_mapping = body_link
             .parent_index
             .and_then(|parent_index| {
                 let parent_link = presentation.bodies.get(parent_index)?;
@@ -134,11 +137,17 @@ pub(super) fn update_body_positions(
                         body_orbit_blend,
                     )
                 } else {
-                    (parent_link.presentation_radius, 1.0)
+                    MoonOrbitMapping {
+                        parent_display_radius: parent_link.presentation_radius,
+                        orbit_display_scale: 1.0,
+                    }
                 })
             })
-            .unwrap_or((0.0, 1.0));
-        presentation.bodies[index].local_orbit_display_scale = orbit_display_scale;
+            .unwrap_or(MoonOrbitMapping {
+                parent_display_radius: 0.0,
+                orbit_display_scale: 1.0,
+            });
+        presentation.bodies[index].local_orbit_display_scale = orbit_mapping.orbit_display_scale;
 
         let (display_position, physical_position_m, presentation_orbit_scale_factor) = match (
             body_link.parent_index,
@@ -155,14 +164,15 @@ pub(super) fn update_body_positions(
                         clock.elapsed_seconds(),
                     ) {
                         Ok(local_position_m) => {
-                            let mapped_offset = display_scale.map_orbital_offset_blended(
+                            let mapped_offset = map_moon_orbit_offset(
+                                display_scale,
                                 local_position_m,
-                                body_link.kind,
-                                parent_orbit_display_radius,
+                                body,
+                                parent_body,
                                 presentation_radius,
                                 body_orbit_blend,
-                            ) * orbit_display_scale
-                                * spacing_scale;
+                                orbit_mapping,
+                            ) * spacing_scale;
                             (
                                 parent_display_position + mapped_offset,
                                 parent_physical_position_m
@@ -310,38 +320,38 @@ pub(super) fn update_body_positions(
                 y_m: 0.0,
                 z_m: 0.0,
             };
-            let (parent_radius, body_radius, mapping_kind) = if body_link.parent_index.is_some() {
-                (
-                    parent_orbit_display_radius,
+            let mapped_apoapsis = if let Some(parent_index) = body_link.parent_index
+                && let Some(parent_link) = presentation.bodies.get(parent_index)
+                && let Ok(parent_body) = body_records.get(parent_link.domain_entity)
+            {
+                map_moon_orbit_offset(
+                    display_scale,
+                    apoapsis,
+                    body,
+                    parent_body,
                     presentation_radius,
-                    body_link.kind,
+                    body_orbit_blend,
+                    orbit_mapping,
                 )
             } else {
-                (
-                    0.0,
-                    presentation_radius,
+                display_scale.map_orbital_offset_blended(
+                    apoapsis,
                     if body.kind == BodyKind::Star {
                         BodyKind::RockyPlanet
                     } else {
                         body_link.kind
                     },
-                )
+                    orbit_mapping.parent_display_radius,
+                    presentation_radius,
+                    body_orbit_blend,
+                ) * orbit_mapping.orbit_display_scale
             };
             let spacing_scale = if is_moon { 1.0 } else { context_spacing_scale };
-            display_scale
-                .map_orbital_offset_blended(
-                    apoapsis,
-                    mapping_kind,
-                    parent_radius,
-                    body_radius,
-                    body_orbit_blend,
-                )
-                .length()
-                * orbit_display_scale
-                * spacing_scale
+            mapped_apoapsis.length() * spacing_scale
         });
         presentation.bodies[index].local_orbit_bound = local_orbit_bound;
-        let orbit_bound = parent_bound + local_orbit_bound + display_radius;
+        let orbit_bound =
+            parent_bound + local_orbit_bound + rendered_body_extent(body, display_radius);
         presentation.orbit_bounds.push(orbit_bound);
         presentation.system_pan_radius = presentation.system_pan_radius.max(orbit_bound);
     }

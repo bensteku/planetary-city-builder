@@ -4,10 +4,11 @@ use serde_json::{Value, json};
 
 use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest};
 use super::super::scene::{
-    ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_PROGRADE_TOLERANCE_RAD,
+    ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_ORBIT_TOLERANCE_RAD,
     HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
     MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION, MINOR_BODY_SHAPE_GENERATOR_VERSION,
-    MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE, RING_MOON_WAKE_SHADER_SLOTS,
+    MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE,
+    RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, RING_MOON_WAKE_SHADER_SLOTS,
     WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII, WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII,
     WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
     WAKE_DENSITY_ENVELOPE_RADII, WAKE_EXPANSION_RECOVERY_RADII,
@@ -29,16 +30,18 @@ use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
     let minor_moon_ring_wake_schema = json!({
-        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and interaction proxy, instantaneous motion direction, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity, packed flow and supplemental-site parameters, proxy and support diameters in display units, projected spherical diameter estimates in physical pixels, wake weight, and high-motion suppression state",
+        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and interaction proxy, instantaneous signed relative-flow direction, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity, packed flow and supplemental-site parameters, proxy and support diameters in display units, projected spherical diameter estimates in physical pixels, wake weight, and high-motion suppression state",
         "units": "scale factors, response orbits, density probabilities, tuning fractions and weights are dimensionless; physical proxy, Hill and wing geometry use host radii; shader positions, axes and reach use display units; projected diameters are centered spherical estimates in physical pixels, not exact foreshortened ring-plane projections; relative velocity is meters per second",
         "evaluation_model": "every moon candidate is evaluated each frame; the eight shader slots go to eligible wakes whose support is nearest the active camera-local close-particle field, while diagnostics retain all candidates. Eight is a per-frame rendering budget, not a limit on moons in the system",
         "per_ring_visible_wake_shader_slots": RING_MOON_WAKE_SHADER_SLOTS,
-        "inclined_and_retrograde_cases": "reported per candidate; interaction remains deferred until the later relative-flow and 3D-passage steps",
+        "inclined_and_retrograde_cases": "coplanar retrograde candidates use the 2D relative-flow field; inclined candidates remain diagnostic-only until Step 6",
         "physical_scale_tolerance": PHYSICAL_SCALE_TOLERANCE,
-        "coplanar_prograde_tolerance_rad": COPLANAR_PROGRADE_TOLERANCE_RAD,
+        "coplanar_orbit_tolerance_rad": COPLANAR_ORBIT_TOLERANCE_RAD,
+        "relative_flow_direction": "the along-track axis follows v_moon - v_ring and the trailing lobe extends opposite it; a tangential orbital-velocity fallback is used below the relative-flow deadband",
+        "relative_flow_direction_deadband_speed_fraction": RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
         "hill_extension_multiplier": HILL_EXTENSION_MULTIPLIER,
         "maximum_hill_extension_ring_width_fraction": MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
-        "coplanar_prograde_field": {
+        "coplanar_2d_field": {
             "particle_response": "a stateless forward map applies monotone asymmetric-elliptical expansion, bounded along-track shear, then a fitted-envelope contact diversion to every deterministic base-site center. The contact flow pushes centers radially outward around the projected moon envelope, leaving an empty body-contact disk by transporting sites to its rim rather than deleting them. Each radial scalar inverse is fixed-iteration Newton; the contact disk itself has no preimage and maps its source search to the center. Grain coverage is evaluated around each displaced center, preserving grain silhouettes. Supplemental shoulder/Kepler-sheared sites recover only outside the expanded core. Fragment coordinates and alpha are not warped or masked",
             "density_envelope_radii": WAKE_DENSITY_ENVELOPE_RADII,
             "flow_map": {
@@ -91,7 +94,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
                 "width_growth_end_radial_progress": WAKE_WING_WIDTH_GROWTH_END_PROGRESS
             }
         },
-        "high_motion_suppression": "reported as unevaluated until implementation step 5",
+        "high_motion_suppression": "reported as unevaluated; rate-based screen-motion suppression remains pending Step 5 completion",
         "debug_views": {
             "keyboard_shortcut": "F8 cycles off -> flow -> jacobian -> inverse_residual -> off",
             "available_modes": ["off", "flow", "jacobian", "inverse_residual"],
@@ -201,6 +204,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "body_field": "bodies[].minor_body_shape",
             "adaptive_focused_visual_radius_factor": ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR,
             "adaptive_focused_visual_radius_scope": "one-third of the previous mapped radius when the host planet is focused in Adaptive mode; changes rendered/pick radius only, not physical radius or orbit positions",
+            "adaptive_ring_host_minor_moon_orbit_mapping": "ring-host minor-moon centers and orbit paths use their physical host-relative radius multiplied by host display radius / host physical radius, matching the rendered ring radii; this mapping blends to the shared linear physical scale with camera proximity",
             "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded mesh with triaxial, bilobate, impact-sculpted, faceted, or equatorial-ridge morphology",
             "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the spin-invariant interaction envelope semiaxes in body radii, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
             "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",
@@ -223,7 +227,9 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "closeup_frame": "game.inspect.minor_body_closeup; focus switches to physical scale, rebases display coordinates around the selected body using DVec3 subtraction before f32 conversion, and keeps the host, direct satellite siblings, and system stars as context; automatic return threshold is reported in display units",
             "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",
             "is_ring_crossing_specimen": "true for the reserved inclined minor-moon ID slot that passes through the ring plane",
-            "is_ring_embedded_specimen": "true for the reserved circular minor-moon ID slot embedded in the ring plane"
+            "is_ring_embedded_specimen": "true for the reserved circular minor-moon ID slot embedded in the ring plane",
+            "is_ring_fast_encounter_specimen": "true for the reserved coplanar eccentric minor moon, initialized at periapsis inside the ring annulus",
+            "is_ring_retrograde_specimen": "true for the reserved circular minor moon orbiting opposite the host spin in the ring annulus"
         },
         "minor_moon_ring_wake_schema": minor_moon_ring_wake_schema,
         "minor_moon_generation_settings": {
@@ -237,6 +243,8 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "spin_period_s": "minor_moons.spin_period_s; logarithmically sampled spin-period range, default 7,200..86,400 s",
             "force_ring_crossing_specimen": "when true, adds one reserved-ID minor moon to the innermost gas giant with generated rings; generation errors if no such ring host exists",
             "force_ring_embedded_specimen": "when true, adds one reserved-ID circular minor moon inside the innermost gas giant's ring annulus, exactly aligned with the host spin pole; generation errors if no such ring host exists",
+            "force_ring_fast_encounter_specimen": "when true, adds one reserved-ID, coplanar eccentric minor moon with periapsis in the ring annulus and initial phase at periapsis; generation errors if a sufficiently fast stable orbit is unavailable",
+            "force_ring_retrograde_specimen": "when true, adds one reserved-ID circular minor moon opposite the host spin near the outer ring annulus; generation errors if no stable orbit is available",
             "ring_crossing_inclination_rad": "minimum tilt from the host equator for that fixture; default 5 degrees"
         },
         "body_presentation_schema": {

@@ -162,6 +162,16 @@ fn sample_orbit_plane_near_host_equator(
     let orbit_pole =
         (host_pole * tilt_rad.cos() + tilt_direction * tilt_rad.sin()).try_normalize()?;
 
+    orbital_plane_elements(orbit_pole)
+}
+
+pub(super) fn retrograde_orbit_plane(host_spin_pole_system: [f64; 3]) -> Option<(f64, f64)> {
+    let retrograde_pole = -DVec3::from_array(host_spin_pole_system).try_normalize()?;
+    orbital_plane_elements(retrograde_pole)
+}
+
+fn orbital_plane_elements(orbit_pole: DVec3) -> Option<(f64, f64)> {
+    let orbit_pole = orbit_pole.try_normalize()?;
     let inclination_rad = orbit_pole.z.clamp(-1.0, 1.0).acos();
     let longitude_ascending_node_rad = if inclination_rad.sin().abs() > 1.0e-12 {
         orbit_pole

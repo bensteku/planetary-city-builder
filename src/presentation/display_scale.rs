@@ -177,7 +177,7 @@ impl DisplayScale {
     /// Adaptive planetary lanes use a compact `20.5 × (r / 1 AU)^0.43` mapping, which keeps
     /// the overview compact while giving distant orbits more separation. Presentation mode
     /// uses `14 × ln(1 + r / 0.3 AU)`. Moon lanes remain parent-relative and start beyond
-    /// the displayed parent and moon radii. Orbit paths and animated positions share a map.
+    /// the displayed parent and moon radii. Paths and positions share a map.
     pub fn map_orbital_offset(
         self,
         physical_offset_m: OrbitalPosition,

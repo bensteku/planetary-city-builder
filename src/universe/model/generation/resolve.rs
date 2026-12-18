@@ -196,7 +196,9 @@ impl GenerationConfig {
         validate_count("planet", resolved.planet_count, MAX_PLANETS)?;
         validate_count("moon", resolved.moon_count, MAX_MOONS_PER_SYSTEM)?;
         let forced_minor_moon_count = u8::from(resolved.minor_moons.force_ring_crossing_specimen)
-            + u8::from(resolved.minor_moons.force_ring_embedded_specimen);
+            + u8::from(resolved.minor_moons.force_ring_embedded_specimen)
+            + u8::from(resolved.minor_moons.force_ring_fast_encounter_specimen)
+            + u8::from(resolved.minor_moons.force_ring_retrograde_specimen);
         let minor_moon_count_limit = MAX_MINOR_MOONS_PER_PLANET - forced_minor_moon_count;
         validate_count(
             "minor moon per planet",
@@ -207,7 +209,9 @@ impl GenerationConfig {
         if (resolved.moon_count.min > 0
             || resolved.minor_moons.count_per_planet.min > 0
             || resolved.minor_moons.force_ring_crossing_specimen
-            || resolved.minor_moons.force_ring_embedded_specimen)
+            || resolved.minor_moons.force_ring_embedded_specimen
+            || resolved.minor_moons.force_ring_fast_encounter_specimen
+            || resolved.minor_moons.force_ring_retrograde_specimen)
             && resolved.planet_count.min == 0
         {
             return Err(GenerationConfigError::PlanetsRequiredForMoons);

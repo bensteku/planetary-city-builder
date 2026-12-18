@@ -102,6 +102,7 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) body_id: BodyId,
     pub(in crate::presentation) kind: BodyKind,
     pub(in crate::presentation) presentation_radius: f32,
+    /// Rendered apoapsis offset from this body's immediate parent.
     pub(in crate::presentation::scene) local_orbit_bound: f32,
     pub(in crate::presentation) local_orbit_display_scale: f32,
     pub(in crate::presentation) presentation_orbit_scale_factor: f64,
@@ -189,6 +190,7 @@ pub(in crate::presentation) struct PresentationState {
     pub(in crate::presentation::scene) frame_display_positions: Vec<Vec3>,
     pub(in crate::presentation) frame_physical_positions_m: Vec<DVec3>,
     pub(in crate::presentation::scene) frame_orbit_bounds: Vec<f32>,
+    /// Cumulative root-relative extent through each body's surface and generated ring.
     pub(in crate::presentation::scene) orbit_bounds: Vec<f32>,
     pub(in crate::presentation::scene) system_pan_radius: f32,
     pub(in crate::presentation) minor_body_local_view: Option<MinorBodyLocalView>,

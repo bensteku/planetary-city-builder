@@ -21,9 +21,9 @@ pub use model::{
     MIN_PLANET_SPACING_RATIO, MINOR_BODY_SHAPE_GENERATOR_VERSION, MOON_SPACING_RATIO,
     MinorBodyShapeDescriptor, MinorMoonGenerationSettings, OrbitElements, OrbitalFrameId,
     OrbitalFrameRecord, RING_CROSSING_MINOR_MOON_INDEX, RING_EMBEDDED_MINOR_MOON_INDEX,
-    RING_PROFILE_VERSION, ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial,
-    RingSystemProfile, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SpinState, SystemId,
-    ValueRange,
+    RING_FAST_ENCOUNTER_MINOR_MOON_INDEX, RING_PROFILE_VERSION, RING_RETROGRADE_MINOR_MOON_INDEX,
+    ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
+    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SpinState, SystemId, ValueRange,
 };
 pub use orbit::{
     OrbitEvaluationError, OrbitalPosition, SystemBodyPosition, SystemFramePosition,

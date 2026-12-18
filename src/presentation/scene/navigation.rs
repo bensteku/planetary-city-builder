@@ -271,7 +271,7 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
                 .get(parent_index)
                 .copied()
                 .unwrap_or(parent_link.presentation_radius);
-            let (mapped_parent_radius, orbit_display_scale) = moon_orbit_mapping(
+            let orbit_mapping = moon_orbit_mapping(
                 &display_scale,
                 body,
                 parent,
@@ -283,10 +283,10 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
             let parent_to_moon = display_scale.map_orbital_offset_blended(
                 parent_relative_orbit,
                 body.kind,
-                mapped_parent_radius,
+                orbit_mapping.parent_display_radius,
                 body_link.presentation_radius,
                 orbit_blend,
-            ) * orbit_display_scale;
+            ) * orbit_mapping.orbit_display_scale;
             let parent_radius = display_scale.map_body_radius_blended(
                 parent.radius_m,
                 parent.kind,

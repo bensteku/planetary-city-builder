@@ -1,6 +1,7 @@
 mod action_application;
 mod action_execution;
 mod adaptive_layout;
+mod apparent_extent;
 mod appearance;
 mod body_edit;
 mod body_positions;
@@ -80,7 +81,8 @@ pub(super) use ring_wake_field::{
 };
 #[cfg(feature = "dev-control")]
 pub(super) use ring_wakes::{
-    COPLANAR_PROGRADE_TOLERANCE_RAD, PHYSICAL_SCALE_TOLERANCE, SCALE_MEASUREMENT_ROUNDOFF,
+    COPLANAR_ORBIT_TOLERANCE_RAD, PHYSICAL_SCALE_TOLERANCE,
+    RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, SCALE_MEASUREMENT_ROUNDOFF,
 };
 #[cfg(feature = "dev-control")]
 pub(super) use state::RingPresentationTelemetry;

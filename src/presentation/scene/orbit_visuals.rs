@@ -1,7 +1,7 @@
 use super::{
     appearance::solar_luminous_power_lm,
     geometry::{adaptive_orbit_path_points, orbit_color},
-    ring_aware_orbits::moon_orbit_mapping,
+    ring_aware_orbits::{MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping},
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight},
 };
 use crate::presentation::{
@@ -68,13 +68,12 @@ pub(super) fn update_orbit_visuals(
             display_scale.blend()
         };
         let presentation_radius = body_link.presentation_radius;
-        let (parent_presentation_radius, parent_position, mapping_kind, orbit_display_scale) =
+        let (orbit_mapping, parent_position, mapping_kind, orbit_parent_body) =
             if let Some(parent_index) = body_link.parent_index {
                 let parent_link = &presentation.bodies[parent_index];
                 let parent_display_radius = presentation.display_radii[parent_index];
-                let (parent_orbit_radius, orbit_scale) = if is_moon
-                    && let Ok(parent_body) = body_records.get(parent_link.domain_entity)
-                {
+                let parent_body = body_records.get(parent_link.domain_entity).ok();
+                let mapping = if is_moon && let Some(parent_body) = parent_body {
                     moon_orbit_mapping(
                         &display_scale,
                         body,
@@ -85,43 +84,74 @@ pub(super) fn update_orbit_visuals(
                         body_orbit_blend,
                     )
                 } else {
-                    (parent_link.presentation_radius, 1.0)
+                    MoonOrbitMapping {
+                        parent_display_radius: parent_link.presentation_radius,
+                        orbit_display_scale: 1.0,
+                    }
                 };
                 (
-                    parent_orbit_radius,
+                    mapping,
                     presentation.display_positions[parent_index],
                     body_link.kind,
-                    orbit_scale,
+                    parent_body,
                 )
             } else if let Some(parent_frame_index) = body_link.parent_frame_index {
                 (
-                    0.0,
+                    MoonOrbitMapping {
+                        parent_display_radius: 0.0,
+                        orbit_display_scale: 1.0,
+                    },
                     presentation.frame_display_positions[parent_frame_index],
                     if body.kind == BodyKind::Star {
                         BodyKind::RockyPlanet
                     } else {
                         body_link.kind
                     },
-                    1.0,
+                    None,
                 )
             } else {
-                (0.0, Vec3::ZERO, body_link.kind, 1.0)
+                (
+                    MoonOrbitMapping {
+                        parent_display_radius: 0.0,
+                        orbit_display_scale: 1.0,
+                    },
+                    Vec3::ZERO,
+                    body_link.kind,
+                    None,
+                )
             };
         let context_spacing_scale = if is_moon {
             1.0
         } else {
             display_scale.adaptive_context_spacing_scale()
         };
+        let map_offset = |physical_offset| {
+            if let Some(parent_body) = orbit_parent_body {
+                map_moon_orbit_offset(
+                    &display_scale,
+                    physical_offset,
+                    body,
+                    parent_body,
+                    presentation_radius,
+                    body_orbit_blend,
+                    orbit_mapping,
+                )
+            } else {
+                display_scale.map_orbital_offset_blended(
+                    physical_offset,
+                    mapping_kind,
+                    orbit_mapping.parent_display_radius,
+                    presentation_radius,
+                    body_orbit_blend,
+                ) * orbit_mapping.orbit_display_scale
+            }
+        };
         adaptive_orbit_path_points(
             orbit,
-            *display_scale,
-            mapping_kind,
-            parent_presentation_radius,
-            presentation_radius,
-            body_orbit_blend,
+            map_offset,
             clip_from_world,
             viewport_size,
-            |point| parent_position + (point * orbit_display_scale) * context_spacing_scale,
+            |point| parent_position + point * context_spacing_scale,
             &mut orbit_points,
         );
         gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));

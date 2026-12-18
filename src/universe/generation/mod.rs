@@ -5,6 +5,7 @@ use super::model::{
     SystemId,
 };
 
+mod minor_moon_fixtures;
 mod minor_moons;
 mod moons;
 mod orbit_layout;
@@ -28,6 +29,8 @@ pub enum GenerationError {
     MissingForcedRingSpecimenHost,
     ForcedRingCrossingUnavailable { host: super::model::BodyId },
     ForcedRingEmbeddedUnavailable { host: super::model::BodyId },
+    ForcedRingFastEncounterUnavailable { host: super::model::BodyId },
+    ForcedRingRetrogradeUnavailable { host: super::model::BodyId },
 }
 
 impl fmt::Display for GenerationError {
@@ -67,6 +70,14 @@ impl fmt::Display for GenerationError {
             Self::ForcedRingEmbeddedUnavailable { host } => write!(
                 formatter,
                 "forced ring-embedded minor moon has no valid orbit around {host}"
+            ),
+            Self::ForcedRingFastEncounterUnavailable { host } => write!(
+                formatter,
+                "forced ring fast-encounter minor moon has no valid orbit around {host}"
+            ),
+            Self::ForcedRingRetrogradeUnavailable { host } => write!(
+                formatter,
+                "forced ring-retrograde minor moon has no valid orbit around {host}"
             ),
         }
     }

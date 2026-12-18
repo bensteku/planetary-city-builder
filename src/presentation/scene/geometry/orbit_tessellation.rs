@@ -1,6 +1,4 @@
-use super::orbit::orbit_display_offset;
-use crate::presentation::DisplayScale;
-use crate::universe::{BodyKind, OrbitElements};
+use crate::universe::{OrbitElements, OrbitalPosition};
 use bevy::math::{Mat4, Vec2, Vec3};
 use bevy::prelude::UVec2;
 
@@ -9,18 +7,15 @@ const ORBIT_PATH_MAX_SEGMENTS: usize = 2_048;
 const ORBIT_PATH_SEGMENTS_PER_BASE: usize = ORBIT_PATH_MAX_SEGMENTS / ORBIT_PATH_BASE_SEGMENTS;
 const ORBIT_PATH_MAX_ERROR_PX: f32 = 0.5;
 
-pub(in crate::presentation::scene) fn adaptive_orbit_path_points<F>(
+pub(in crate::presentation::scene) fn adaptive_orbit_path_points<M, F>(
     orbit: OrbitElements,
-    display_scale: DisplayScale,
-    body_kind: BodyKind,
-    parent_display_radius: f32,
-    body_display_radius: f32,
-    blend: f32,
+    map_orbital_offset: M,
     clip_from_world: Mat4,
     viewport_size: UVec2,
     to_world_position: F,
     output: &mut Vec<Vec3>,
 ) where
+    M: Fn(OrbitalPosition) -> Vec3,
     F: Fn(Vec3) -> Vec3,
 {
     output.clear();
@@ -31,11 +26,7 @@ pub(in crate::presentation::scene) fn adaptive_orbit_path_points<F>(
     let viewport_size_px = viewport_size.as_vec2();
     let mut sampler = OrbitPathSampler {
         orbit,
-        display_scale,
-        body_kind,
-        parent_display_radius,
-        body_display_radius,
-        blend,
+        map_orbital_offset,
         viewport_size_px,
         clip_from_world,
         to_world_position,
@@ -57,13 +48,9 @@ pub(in crate::presentation::scene) fn adaptive_orbit_path_points<F>(
     }
 }
 
-struct OrbitPathSampler<F> {
+struct OrbitPathSampler<M, F> {
     orbit: OrbitElements,
-    display_scale: DisplayScale,
-    body_kind: BodyKind,
-    parent_display_radius: f32,
-    body_display_radius: f32,
-    blend: f32,
+    map_orbital_offset: M,
     viewport_size_px: Vec2,
     clip_from_world: Mat4,
     to_world_position: F,
@@ -82,20 +69,17 @@ struct ProjectedOrbitPoint {
     depth: f32,
 }
 
-impl<F> OrbitPathSampler<F>
+impl<M, F> OrbitPathSampler<M, F>
 where
+    M: Fn(OrbitalPosition) -> Vec3,
     F: Fn(Vec3) -> Vec3,
 {
     fn sample(&self, mean_anomaly_rad: f64) -> OrbitPathSample {
-        let offset = orbit_display_offset(
-            self.orbit,
-            mean_anomaly_rad,
-            self.display_scale,
-            self.body_kind,
-            self.parent_display_radius,
-            self.body_display_radius,
-            self.blend,
-        );
+        let physical_offset = self
+            .orbit
+            .position_at_mean_anomaly(mean_anomaly_rad)
+            .unwrap_or(OrbitalPosition::ZERO);
+        let offset = (self.map_orbital_offset)(physical_offset);
         let world_position = (self.to_world_position)(offset);
         let projected = self.project(world_position);
         OrbitPathSample {

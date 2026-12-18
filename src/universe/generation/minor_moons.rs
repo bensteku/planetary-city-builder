@@ -2,9 +2,8 @@ use rand::RngExt;
 
 use super::super::model::{
     BodyId, BodyKind, BodyPath, BodyRecord, MINOR_BODY_SHAPE_GENERATOR_VERSION,
-    MinorBodyShapeDescriptor, OrbitElements, RING_CROSSING_MINOR_MOON_INDEX,
-    RING_EMBEDDED_MINOR_MOON_INDEX, ResolvedGenerationConfig, RingGenerationOutcome, SpinState,
-    SystemId,
+    MinorBodyShapeDescriptor, OrbitElements, ResolvedGenerationConfig, RingGenerationOutcome,
+    SpinState, SystemId,
 };
 use super::GenerationError;
 use super::orbit_layout::{self, MoonOrbitBounds, orbit_elements};
@@ -30,7 +29,9 @@ pub(super) fn append_minor_moons(
         .filter(|body| matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant))
         .collect();
     let has_forced_ring_specimen = settings.minor_moons.force_ring_crossing_specimen
-        || settings.minor_moons.force_ring_embedded_specimen;
+        || settings.minor_moons.force_ring_embedded_specimen
+        || settings.minor_moons.force_ring_fast_encounter_specimen
+        || settings.minor_moons.force_ring_retrograde_specimen;
     let ring_fixture_host = if has_forced_ring_specimen {
         Some(
             innermost_ringed_gas_giant(&planets)
@@ -42,7 +43,9 @@ pub(super) fn append_minor_moons(
 
     let mut plans = vec![None; usize::from(super::super::model::MAX_PLANETS)];
     let forced_fixture_count = usize::from(settings.minor_moons.force_ring_crossing_specimen)
-        + usize::from(settings.minor_moons.force_ring_embedded_specimen);
+        + usize::from(settings.minor_moons.force_ring_embedded_specimen)
+        + usize::from(settings.minor_moons.force_ring_fast_encounter_specimen)
+        + usize::from(settings.minor_moons.force_ring_retrograde_specimen);
     let mut generated_count = usize::from(ring_fixture_host.is_some()) * forced_fixture_count;
     for planet in &planets {
         let BodyPath::Planet { index } = planet.id.path else {
@@ -73,8 +76,16 @@ pub(super) fn append_minor_moons(
             is_ring_fixture_host && settings.minor_moons.force_ring_crossing_specimen;
         let is_embedded_host =
             is_ring_fixture_host && settings.minor_moons.force_ring_embedded_specimen;
+        let is_fast_encounter_host =
+            is_ring_fixture_host && settings.minor_moons.force_ring_fast_encounter_specimen;
+        let is_retrograde_host =
+            is_ring_fixture_host && settings.minor_moons.force_ring_retrograde_specimen;
         let mut minors = Vec::with_capacity(
-            usize::from(plan.count) + usize::from(is_crossing_host) + usize::from(is_embedded_host),
+            usize::from(plan.count)
+                + usize::from(is_crossing_host)
+                + usize::from(is_embedded_host)
+                + usize::from(is_fast_encounter_host)
+                + usize::from(is_retrograde_host),
         );
         if plan.count > 0 {
             let bounds = plan.bounds.ok_or(GenerationError::InvalidDerivedValue(
@@ -101,14 +112,28 @@ pub(super) fn append_minor_moons(
             }
         }
         if is_crossing_host {
-            minors.push(generate_ring_crossing_specimen(
+            minors.push(super::minor_moon_fixtures::generate_ring_crossing_specimen(
                 seed, system_id, index, &body, settings,
             )?);
         }
         if is_embedded_host {
-            minors.push(generate_ring_embedded_specimen(
+            minors.push(super::minor_moon_fixtures::generate_ring_embedded_specimen(
                 seed, system_id, index, &body, settings,
             )?);
+        }
+        if is_fast_encounter_host {
+            minors.push(
+                super::minor_moon_fixtures::generate_ring_fast_encounter_specimen(
+                    seed, system_id, index, &body, settings,
+                )?,
+            );
+        }
+        if is_retrograde_host {
+            minors.push(
+                super::minor_moon_fixtures::generate_ring_retrograde_specimen(
+                    seed, system_id, index, &body, settings,
+                )?,
+            );
         }
 
         let parent_id = body.id;
@@ -244,7 +269,7 @@ fn sample_orbit_axis(
     (log_min + (f64::from(index) + 1.0 + jitter) * log_step).exp()
 }
 
-fn generate_minor_moon(
+pub(super) fn generate_minor_moon(
     seed: u64,
     system_id: SystemId,
     planet_index: u8,
@@ -277,137 +302,6 @@ fn generate_minor_moon(
         minor_body_shape: Some(shape),
         ring_generation: None,
     })
-}
-
-fn generate_ring_crossing_specimen(
-    seed: u64,
-    system_id: SystemId,
-    planet_index: u8,
-    host: &BodyRecord,
-    settings: &ResolvedGenerationConfig,
-) -> Result<BodyRecord, GenerationError> {
-    let Some(RingGenerationOutcome::Generated { profile, .. }) = &host.ring_generation else {
-        return Err(GenerationError::ForcedRingCrossingUnavailable { host: host.id });
-    };
-    // This reserved, deterministic wake specimen intentionally occupies the dense ring zone.
-    // Ordinary minor moons respect the fluid Roche estimate; the fixture instead only has to
-    // stay outside the host surface and inside the stable Hill boundary.
-    let semi_major_axis_m = (profile.inner_radius_m * profile.outer_radius_m).sqrt();
-    let maximum_node_eccentricity = (1.0 - profile.inner_radius_m / semi_major_axis_m)
-        .min(profile.outer_radius_m / semi_major_axis_m - 1.0);
-    let eccentricity = 0.5 * maximum_node_eccentricity;
-    let periapsis_m = semi_major_axis_m * (1.0 - eccentricity);
-    let apoapsis_m = semi_major_axis_m * (1.0 + eccentricity);
-    if !eccentricity.is_finite()
-        || eccentricity <= 0.0
-        || periapsis_m <= host.radius_m
-        || apoapsis_m > profile.stable_outer_bound_m
-    {
-        return Err(GenerationError::ForcedRingCrossingUnavailable { host: host.id });
-    }
-
-    let path = BodyPath::MinorMoon {
-        planet_index,
-        minor_index: RING_CROSSING_MINOR_MOON_INDEX,
-    };
-    let mut plane_rng = rng_for(seed, path, GenerationStage::MinorMoonOrbitPlane);
-    let (inclination_rad, longitude_ascending_node_rad) =
-        orbit_layout::sample_minor_moon_orbit_plane(
-            host.spin.pole_system,
-            &mut plane_rng,
-            settings.minor_moons.orbital_plane_tilt_std_dev_rad,
-            settings.minor_moons.ring_crossing_inclination_rad,
-        )
-        .ok_or(GenerationError::InvalidDerivedValue(
-            "ring-crossing orbital plane",
-        ))?;
-    let mut phase_rng = rng_for(seed, path, GenerationStage::MinorMoonOrbitPhase);
-    let orbit = orbit_elements(
-        semi_major_axis_m,
-        eccentricity,
-        inclination_rad,
-        longitude_ascending_node_rad,
-        0.0,
-        phase_rng.random_range(0.0..std::f64::consts::TAU),
-        None,
-    );
-    generate_minor_moon(
-        seed,
-        system_id,
-        planet_index,
-        RING_CROSSING_MINOR_MOON_INDEX,
-        host,
-        orbit,
-        settings,
-    )
-}
-
-fn generate_ring_embedded_specimen(
-    seed: u64,
-    system_id: SystemId,
-    planet_index: u8,
-    host: &BodyRecord,
-    settings: &ResolvedGenerationConfig,
-) -> Result<BodyRecord, GenerationError> {
-    let Some(RingGenerationOutcome::Generated { profile, .. }) = &host.ring_generation else {
-        return Err(GenerationError::ForcedRingEmbeddedUnavailable { host: host.id });
-    };
-
-    let ring_width_m = profile.outer_radius_m - profile.inner_radius_m;
-    let semi_major_axis_m = profile.inner_radius_m + 0.05 * ring_width_m;
-    let passes_clear_of_crossing_fixture = if settings.minor_moons.force_ring_crossing_specimen {
-        let crossing_axis_m = (profile.inner_radius_m * profile.outer_radius_m).sqrt();
-        let maximum_node_eccentricity = (1.0 - profile.inner_radius_m / crossing_axis_m)
-            .min(profile.outer_radius_m / crossing_axis_m - 1.0);
-        let crossing_periapsis_m = crossing_axis_m * (1.0 - 0.5 * maximum_node_eccentricity);
-        semi_major_axis_m < crossing_periapsis_m
-    } else {
-        true
-    };
-    if !ring_width_m.is_finite()
-        || ring_width_m <= 0.0
-        || !semi_major_axis_m.is_finite()
-        || semi_major_axis_m <= host.radius_m
-        || semi_major_axis_m >= profile.stable_outer_bound_m
-        || !passes_clear_of_crossing_fixture
-    {
-        return Err(GenerationError::ForcedRingEmbeddedUnavailable { host: host.id });
-    }
-
-    let path = BodyPath::MinorMoon {
-        planet_index,
-        minor_index: RING_EMBEDDED_MINOR_MOON_INDEX,
-    };
-    let mut plane_rng = rng_for(seed, path, GenerationStage::MinorMoonOrbitPlane);
-    let (inclination_rad, longitude_ascending_node_rad) =
-        orbit_layout::sample_minor_moon_orbit_plane(
-            host.spin.pole_system,
-            &mut plane_rng,
-            0.0,
-            0.0,
-        )
-        .ok_or(GenerationError::InvalidDerivedValue(
-            "ring-embedded orbital plane",
-        ))?;
-    let mut phase_rng = rng_for(seed, path, GenerationStage::MinorMoonOrbitPhase);
-    let orbit = orbit_elements(
-        semi_major_axis_m,
-        0.0,
-        inclination_rad,
-        longitude_ascending_node_rad,
-        0.0,
-        phase_rng.random_range(0.0..std::f64::consts::TAU),
-        None,
-    );
-    generate_minor_moon(
-        seed,
-        system_id,
-        planet_index,
-        RING_EMBEDDED_MINOR_MOON_INDEX,
-        host,
-        orbit,
-        settings,
-    )
 }
 
 fn sample_minor_body_properties(
