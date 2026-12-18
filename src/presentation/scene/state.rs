@@ -25,11 +25,6 @@ pub(in crate::presentation::scene) struct RingProxy {
 }
 
 #[derive(Component)]
-pub(in crate::presentation::scene) struct RingWakePatchProxy {
-    pub(in crate::presentation::scene) body_id: BodyId,
-}
-
-#[derive(Component)]
 pub(in crate::presentation::scene) struct StarLight {
     pub(in crate::presentation::scene) body_id: BodyId,
 }
@@ -171,7 +166,6 @@ pub(in crate::presentation) struct PresentationRing {
     pub(in crate::presentation::scene) body_index: usize,
     pub(in crate::presentation::scene) domain_entity: Entity,
     pub(in crate::presentation::scene) proxy_entity: Entity,
-    pub(in crate::presentation::scene) wake_patch_proxy_entity: Entity,
     pub(in crate::presentation::scene) wake_body_indices: Vec<usize>,
     pub(in crate::presentation::scene) material: Handle<RingDisplayMaterial>,
     pub(in crate::presentation) telemetry: RingPresentationTelemetry,

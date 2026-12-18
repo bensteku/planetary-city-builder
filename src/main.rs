@@ -11,8 +11,8 @@ use planetary_city_builder::{
 };
 
 fn main() {
-    let control_http = match parse_args() {
-        Ok(control_http) => control_http,
+    let options = match parse_args() {
+        Ok(options) => options,
         Err(message) => {
             eprintln!("{message}");
             std::process::exit(2);
@@ -66,36 +66,47 @@ fn main() {
 
     install_generated_system(app.world_mut(), generated_system)
         .expect("install the generated system into the app world");
-    app.add_plugins(SystemScenePlugin);
+    let mut scene_plugin = SystemScenePlugin::default();
+    if options.debug_inclined_ring_wake {
+        scene_plugin = scene_plugin.with_debug_inclined_ring_wake_startup();
+    }
+    app.add_plugins(scene_plugin);
 
     #[cfg(feature = "dev-control")]
-    if control_http {
+    if options.control_http {
         planetary_city_builder::presentation::install_http_control(&mut app);
     }
 
     #[cfg(not(feature = "dev-control"))]
-    if control_http {
+    if options.control_http {
         unreachable!("the argument parser rejects --control-http without dev-control");
     }
 
     app.run();
 }
 
-fn parse_args() -> Result<bool, String> {
-    let mut control_http = false;
+#[derive(Default)]
+struct StartupOptions {
+    control_http: bool,
+    debug_inclined_ring_wake: bool,
+}
+
+fn parse_args() -> Result<StartupOptions, String> {
+    let mut options = StartupOptions::default();
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
-            "--control-http" => control_http = true,
+            "--control-http" => options.control_http = true,
+            "--debug-inclined-ring-wake" => options.debug_inclined_ring_wake = true,
             _ => return Err(format!("unknown argument: {argument}")),
         }
     }
 
     #[cfg(not(feature = "dev-control"))]
-    if control_http {
+    if options.control_http {
         return Err(
             "--control-http requires a build with `--features dev-control` (HTTP binds to 127.0.0.1:15702)".to_owned(),
         );
     }
 
-    Ok(control_http)
+    Ok(options)
 }

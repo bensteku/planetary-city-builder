@@ -27,7 +27,6 @@ pub(super) struct NavigationInput<'w, 's> {
     window: PrimaryWindowSingle<'w, 's>,
     camera: SceneCameraSingle<'w, 's>,
     navigation: ResMut<'w, NavigationState>,
-    clock: Res<'w, SandboxClock>,
     actions: ResMut<'w, ActionQueue>,
     presentation: Res<'w, PresentationState>,
 }
@@ -42,7 +41,6 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         window,
         camera,
         mut navigation,
-        clock,
         mut actions,
         presentation,
     } = input;
@@ -85,11 +83,7 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
     }
 
     if keyboard.just_pressed(KeyCode::Space) {
-        actions.push_local(if clock.is_paused() {
-            GameAction::ResumeTime
-        } else {
-            GameAction::PauseTime
-        });
+        actions.push_local(GameAction::TogglePause);
     }
 
     if mouse_buttons.just_pressed(MouseButton::Left) {

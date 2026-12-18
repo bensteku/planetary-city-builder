@@ -1,19 +1,17 @@
 use super::ring_motion::evaluate_ring_phases;
 use super::{
     appearance::{
-        RING_GRAIN_SPACING_SCALE, RING_MOON_WAKE_PATCH_SLOTS, RING_MOON_WAKE_SHADER_SLOTS,
-        RING_PARTICLE_DIAMETER_SCALE, RingDisplayMaterial, RingDisplayUniform,
-        RingMoonWakePatchUniform, RingMoonWakeUniform, SolarMappedMaterial,
+        RING_GRAIN_SPACING_SCALE, RING_MOON_WAKE_SHADER_SLOTS, RING_PARTICLE_DIAMETER_SCALE,
+        RingDisplayMaterial, RingDisplayUniform, RingMoonWakeUniform, SolarMappedMaterial,
     },
     geometry::smoothstep01,
     navigation::vertical_fov,
     ring_lighting::ring_lighting_uniform,
     ring_motion::RingMotionClock,
     ring_wakes::evaluate_ring_wakes,
-    ring_wakes::nodes::INCLINED_WAKE_TUNING,
     state::{
         PresentationState, PrimaryWindowSingle, RingPresentationTelemetry, RingProxy,
-        RingWakePatchProxy, SceneCameraSingle,
+        SceneCameraSingle,
     },
 };
 use crate::presentation::{DisplayScale, navigation::NavigationState};
@@ -47,14 +45,7 @@ pub(super) fn update_ring_proxies(
     body_records: Query<&BodyRecord>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
-    mut ring_proxies: Query<
-        (&RingProxy, &mut Transform, &mut Visibility),
-        Without<RingWakePatchProxy>,
-    >,
-    mut ring_wake_patch_proxies: Query<
-        (&RingWakePatchProxy, &mut Transform, &mut Visibility),
-        Without<RingProxy>,
-    >,
+    mut ring_proxies: Query<(&RingProxy, &mut Transform, &mut Visibility)>,
 ) {
     let (camera, _, projection) = *camera;
     let viewport = camera
@@ -72,7 +63,6 @@ pub(super) fn update_ring_proxies(
         let body_index = presentation.rings[ring_index].body_index;
         let domain_entity = presentation.rings[ring_index].domain_entity;
         let proxy_entity = presentation.rings[ring_index].proxy_entity;
-        let wake_patch_proxy_entity = presentation.rings[ring_index].wake_patch_proxy_entity;
         let body_id = presentation.rings[ring_index].body_id;
         let material_handle = presentation.rings[ring_index].material.clone();
         let Some(body_link) = presentation.bodies.get(body_index) else {
@@ -211,12 +201,9 @@ pub(super) fn update_ring_proxies(
             std::mem::take(&mut presentation.rings[ring_index].telemetry.moon_wakes);
         moon_wake_diagnostics.clear();
         let mut moon_wake_uniforms = [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS];
-        let mut moon_wake_patch_uniforms =
-            [RingMoonWakePatchUniform::default(); RING_MOON_WAKE_PATCH_SLOTS];
         let selected_wake_count = evaluate_ring_wakes(
             &presentation.rings[ring_index].wake_body_indices,
             &mut moon_wake_uniforms,
-            &mut moon_wake_patch_uniforms,
             &mut moon_wake_diagnostics,
             body_index,
             body,
@@ -235,13 +222,6 @@ pub(super) fn update_ring_proxies(
         uniform.position_transform = position_transform;
         uniform.moon_wakes = moon_wake_uniforms;
         uniform.moon_wake_count = UVec4::new(selected_wake_count as u32, 0, 0, 0);
-        let selected_patch_count = moon_wake_patch_uniforms
-            .iter()
-            .take(selected_wake_count * 2)
-            .filter(|patch| patch.center_activity.z > INCLINED_WAKE_TUNING.minimum_patch_activity)
-            .count();
-        uniform.moon_wake_patches = moon_wake_patch_uniforms;
-        uniform.moon_wake_patch_count = UVec4::new(selected_patch_count as u32, 0, 0, 0);
         uniform.lighting = lighting_uniform;
         uniform.detail.x *= RING_GRAIN_SPACING_SCALE;
         uniform.detail.z = intermediate_lod;
@@ -285,23 +265,6 @@ pub(super) fn update_ring_proxies(
         if let Ok((proxy, mut transform, mut visibility)) = ring_proxies.get_mut(proxy_entity) {
             debug_assert_eq!(proxy.body_id, body_id);
             *visibility = if is_local_host_ring {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
-            transform.translation = display_position;
-            transform.rotation = rotation;
-            transform.scale = Vec3::splat(outer_radius);
-        }
-        if let Ok((proxy, mut transform, mut visibility)) =
-            ring_wake_patch_proxies.get_mut(wake_patch_proxy_entity)
-        {
-            debug_assert_eq!(proxy.body_id, body_id);
-            let has_active_patch = moon_wake_patch_uniforms
-                .iter()
-                .take(selected_patch_count)
-                .any(|patch| patch.center_activity.z > INCLINED_WAKE_TUNING.minimum_patch_activity);
-            *visibility = if is_local_host_ring && has_active_patch {
                 Visibility::Visible
             } else {
                 Visibility::Hidden

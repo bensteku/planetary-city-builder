@@ -5,6 +5,7 @@ use bevy::math::DVec3;
 pub(super) const CLOSE_DETAIL_START_HOST_RADII: f64 = 0.45;
 pub(super) const CLOSE_DETAIL_END_HOST_RADII: f64 = 2.25;
 pub(super) const ACTIVE_WAKE_WEIGHT_EPSILON: f32 = 0.001;
+pub(in crate::presentation) const COPLANAR_ORBIT_TOLERANCE_RAD: f64 = 0.1_f64.to_radians();
 pub(in crate::presentation) const RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION: f64 = 1.0e-4;
 pub(in crate::presentation) const PHYSICAL_SCALE_TOLERANCE: f64 = 0.0;
 pub(in crate::presentation) const SCALE_MEASUREMENT_ROUNDOFF: f64 = f32::EPSILON as f64 * 8.0;
@@ -38,6 +39,10 @@ pub(super) fn orbit_plane_normal(orbit: crate::universe::OrbitElements) -> DVec3
         cos_inclination,
     )
     .normalize_or_zero()
+}
+
+pub(super) fn coplanar_dot_floor() -> f64 {
+    COPLANAR_ORBIT_TOLERANCE_RAD.cos()
 }
 
 pub(super) fn smoothstep01_f64(value: f64) -> f64 {

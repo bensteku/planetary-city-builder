@@ -70,7 +70,7 @@ pub(super) fn to_json(
 }
 
 fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
-    let mut value = json!({
+    json!({
         "candidate_body_id": wake.candidate_body_id,
         "eligible": wake.eligible,
         "reason": wake.reason,
@@ -131,37 +131,5 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
             "evaluated": wake.high_motion_suppression_evaluated,
             "suppressed": wake.high_motion_suppressed
         }
-    });
-    value
-        .as_object_mut()
-        .expect("wake diagnostics are an object")
-        .insert("inclined_wake".to_owned(), inclined_wake_to_json(wake));
-    value
-}
-
-fn inclined_wake_to_json(wake: &RingWakeDiagnostics) -> Value {
-    json!({
-        "relative_inclination_sine": wake.relative_inclination_sine,
-        "relative_inclination_weight": wake.relative_inclination_weight,
-        "current_ring_plane_height_m": wake.current_ring_plane_height_m,
-        "current_normal_velocity_m_s": wake.current_normal_velocity_m_s,
-        "node_patch_weight": wake.node_patch_weight,
-        "node_crossings": wake.node_crossings.iter().map(|node| json!({
-            "radius_host_radii": node.radius_host_radii,
-            "in_ring_band": node.in_ring_band,
-            "time_from_crossing_seconds": node.time_from_crossing_seconds,
-            "normal_velocity_m_s": node.normal_velocity_m_s,
-            "ascending": node.ascending,
-            "patch_active": node.patch_active,
-            "patch_selected": node.patch_selected,
-            "patch_activity": node.patch_activity,
-            "patch_extent_display_units": node.patch_extent_display_units
-        })).collect::<Vec<_>>(),
-        "packed_node_patches": wake.shader_node_patches.iter().map(|patch| json!({
-            "center_activity": patch.center_activity.to_array(),
-            "basis": patch.basis.to_array(),
-            "extent_height": patch.extent_height.to_array(),
-            "profile": patch.profile.to_array()
-        })).collect::<Vec<_>>()
     })
 }

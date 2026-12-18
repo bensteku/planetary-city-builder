@@ -9,14 +9,11 @@ use super::super::{
         WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_WING_ROOT_WIDTH_FRACTION,
         WAKE_WING_SITE_DENSITY_GAIN, WAKE_WING_WIDTH_GROWTH_END_PROGRESS, derive_ring_wake_field,
     },
-    ring_wakes::{
-        math::{
-            ACTIVE_WAKE_WEIGHT_EPSILON, CLOSE_DETAIL_END_HOST_RADII, CLOSE_DETAIL_START_HOST_RADII,
-            PHYSICAL_SCALE_TOLERANCE, RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
-            SCALE_MEASUREMENT_ROUNDOFF, generated_ring_profile, orbit_intersects_ring,
-            orbit_plane_normal, physical_radius_scale_factor, smoothstep01_f64,
-        },
-        nodes::{build_node_wake_patches, relative_inclination_weight},
+    ring_wakes::math::{
+        ACTIVE_WAKE_WEIGHT_EPSILON, CLOSE_DETAIL_END_HOST_RADII, CLOSE_DETAIL_START_HOST_RADII,
+        PHYSICAL_SCALE_TOLERANCE, RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
+        SCALE_MEASUREMENT_ROUNDOFF, coplanar_dot_floor, generated_ring_profile,
+        orbit_intersects_ring, orbit_plane_normal, physical_radius_scale_factor, smoothstep01_f64,
     },
     state::PresentationState,
 };
@@ -81,10 +78,8 @@ pub(super) fn evaluate_one_wake(
     let orbit_normal = orbit_plane_normal(orbit);
     let plane_alignment = orbit_normal.dot(ring_normal).clamp(-1.0, 1.0);
     diagnostics.plane_alignment_dot = Some(plane_alignment);
-    let (inclination_sine, inclination_weight) =
-        relative_inclination_weight(orbit_normal, ring_normal);
-    diagnostics.relative_inclination_sine = Some(inclination_sine);
-    diagnostics.relative_inclination_weight = inclination_weight;
+    let plane_eligibility_reason =
+        (plane_alignment.abs() < coplanar_dot_floor()).then_some("inclined_passage_deferred");
     if moon.kind != BodyKind::MinorMoon || moon.parent != Some(host.id) {
         diagnostics.reason = "candidate_is_not_a_minor_moon_of_ring_host";
         return (RingMoonWakeUniform::default(), diagnostics);
@@ -235,32 +230,6 @@ pub(super) fn evaluate_one_wake(
     diagnostics.refill_length_host_radii = Some(field.refill_length_m / host.radius_m);
     diagnostics.effective_reach_host_radii = Some(effective_reach_host_radii);
 
-    let proxy_radius_m =
-        proxy_equatorial_semiaxis_host_radii.max(proxy_polar_semiaxis_host_radii) * host.radius_m;
-    let (node_patches, node_diagnostics, inclination_sine, inclination_weight) =
-        build_node_wake_patches(
-            orbit,
-            moon,
-            host,
-            profile,
-            proxy_radius_m,
-            host_display_radius,
-            ring_frame,
-            camera_ring_local,
-            physical_offset_ring_local.z,
-            clock,
-        );
-    diagnostics.relative_inclination_sine = Some(inclination_sine);
-    diagnostics.relative_inclination_weight = inclination_weight;
-    diagnostics.node_crossings = node_diagnostics;
-    diagnostics.node_patch_weight = node_diagnostics
-        .iter()
-        .map(|node| node.patch_activity)
-        .fold(0.0, f32::max);
-    diagnostics.shader_node_patches = node_patches;
-    diagnostics.current_ring_plane_height_m = Some(physical_offset_ring_local.z);
-    diagnostics.current_normal_velocity_m_s = Some(moon_velocity_ring_local.z);
-
     let local_offset_display = ring_local_position_display - camera_ring_local.as_dvec3();
     let camera_distance_host_radii = local_offset_display.length() / f64::from(host_display_radius);
     let camera_distance_to_wake_support_host_radii =
@@ -272,14 +241,12 @@ pub(super) fn evaluate_one_wake(
             (camera_distance_to_wake_support_host_radii - CLOSE_DETAIL_START_HOST_RADII)
                 / (CLOSE_DETAIL_END_HOST_RADII - CLOSE_DETAIL_START_HOST_RADII),
         )) as f32;
-    let height_scale_m = field.cross_track_clearance_m.max(proxy_radius_m * 2.0);
-    let plane_attenuation = if inclination_sine <= 1.0e-8 {
-        1.0
-    } else {
-        (-0.5 * (physical_offset_ring_local.z / height_scale_m).powi(2)).exp() as f32
-    };
-    let close_particle_weight = camera_close_particle_weight * plane_attenuation;
+    let close_particle_weight = camera_close_particle_weight;
     diagnostics.close_particle_weight = close_particle_weight;
+    if let Some(reason) = plane_eligibility_reason {
+        diagnostics.reason = reason;
+        return (RingMoonWakeUniform::default(), diagnostics);
+    }
     if !scale_deviation.is_finite()
         || scale_deviation > PHYSICAL_SCALE_TOLERANCE + SCALE_MEASUREMENT_ROUNDOFF
     {
@@ -290,14 +257,14 @@ pub(super) fn evaluate_one_wake(
         diagnostics.reason = "ring_hidden_in_current_local_context";
         return (RingMoonWakeUniform::default(), diagnostics);
     }
-    if close_particle_weight.max(diagnostics.node_patch_weight) <= ACTIVE_WAKE_WEIGHT_EPSILON {
+    if close_particle_weight <= ACTIVE_WAKE_WEIGHT_EPSILON {
         diagnostics.reason = "close_particle_detail_inactive";
         return (RingMoonWakeUniform::default(), diagnostics);
     }
 
     diagnostics.eligible = true;
     diagnostics.reason = "eligible";
-    diagnostics.wake_weight = close_particle_weight.max(diagnostics.node_patch_weight);
+    diagnostics.wake_weight = close_particle_weight;
     let display_per_host_radius = f64::from(host_display_radius) / host.radius_m;
     let proxy_equatorial_semiaxis_display =
         proxy_equatorial_semiaxis_host_radii * f64::from(host_display_radius);

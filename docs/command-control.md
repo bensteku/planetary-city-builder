@@ -45,7 +45,9 @@ Supported action types are:
 - `return_to_overview`
 - `clear_selection`
 - `cycle_scale_mode`
+- `cycle_simulation_speed`: cycles through 1 second, 3 seconds, 1 minute, 1 hour, 6 hours, 12 hours, 1 day, and 1 week of sandbox time per real second; it preserves pause state.
 - `set_scale_mode`: `mode` is `adaptive`, `presentation`, or `physical`
+- `toggle_pause`: toggles pause without changing the selected time scale.
 - `pause_time`
 - `resume_time`
 - `set_simulation_time`: `elapsed_seconds` is a finite, nonnegative sandbox time in seconds; use this before pausing to reproduce an orbital phase.

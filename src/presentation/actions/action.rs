@@ -109,6 +109,7 @@ pub(crate) enum GameAction {
     SetRingWakeDebugMode {
         mode: RingWakeDebugMode,
     },
+    TogglePause,
     PauseTime,
     ResumeTime,
     SetSimulationTime {
@@ -184,6 +185,7 @@ impl GameAction {
             | Self::CycleRingWakeDebugMode
             | Self::SetScaleMode { .. }
             | Self::SetRingWakeDebugMode { .. }
+            | Self::TogglePause
             | Self::PauseTime
             | Self::ResumeTime => Ok(()),
             Self::SetAmbientLight {

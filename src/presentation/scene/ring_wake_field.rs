@@ -37,8 +37,10 @@ pub(in crate::presentation) const WAKE_FLOW_RESPONSE_FRACTION: f32 = 0.15;
 pub(in crate::presentation) const WAKE_MOON_CONTACT_CLEARANCE_FACTOR: f32 = 1.15;
 /// Cross-track recovery radius of the bounded contact-diversion flow.
 pub(in crate::presentation) const WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII: f32 = 4.0;
-/// Along-track contact-diversion recovery radius; sets tail length independently of width.
-pub(in crate::presentation) const WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII: f32 = 6.0;
+/// Leading contact-diversion recovery radius along the signed wake-motion axis.
+pub(in crate::presentation) const WAKE_MOON_CONTACT_LEADING_RECOVERY_RADII: f32 = 6.0;
+/// Trailing contact-diversion recovery radius along the signed wake-motion axis.
+pub(in crate::presentation) const WAKE_MOON_CONTACT_TRAILING_RECOVERY_RADII: f32 = 12.0;
 /// Bound the shear derivative so its along-track map remains strictly increasing.
 pub(in crate::presentation) const WAKE_MAX_FLOW_SHEAR_STRENGTH: f32 = 0.8;
 /// Bound the radial-map derivative away from zero throughout its recovery envelope.
@@ -170,8 +172,9 @@ pub(super) fn derive_ring_wake_field(
         * (f64::from(WAKE_FLOW_RECOVERY_RADII)
             + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION));
     let contact_flow_support_radius_m = flow_scale_m
-        * (f64::from(WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII)
-            + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION));
+        * (f64::from(
+            WAKE_MOON_CONTACT_LEADING_RECOVERY_RADII.max(WAKE_MOON_CONTACT_TRAILING_RECOVERY_RADII),
+        ) + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION));
     let wing_support_radius_m = wing_radial_end_m
         .hypot(wing_length_m + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * wing_half_width_m);
     let refill_support_radius_m = refill_length_m

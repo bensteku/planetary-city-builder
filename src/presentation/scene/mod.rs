@@ -21,6 +21,7 @@ mod ring_aware_orbits;
 mod ring_lighting;
 mod ring_motion;
 mod ring_visuals;
+mod ring_wake_debug_startup;
 mod ring_wake_diagnostics;
 mod ring_wake_field;
 mod ring_wakes;
@@ -37,7 +38,7 @@ use state::PendingSystemReplacement;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
-pub(super) use appearance::{RING_MOON_WAKE_PATCH_SLOTS, RING_MOON_WAKE_SHADER_SLOTS};
+pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
 #[cfg(feature = "dev-control")]
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
@@ -46,10 +47,6 @@ pub(super) use body_positions::ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
 pub(super) use geometry::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeMeshCache};
-#[cfg(feature = "dev-control")]
-pub(super) use geometry::{
-    WAKE_PATCH_CROSS_TRACK_SUBDIVISIONS, WAKE_PATCH_LONGITUDINAL_SUBDIVISIONS,
-};
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{
     minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
@@ -75,18 +72,19 @@ pub(super) use ring_wake_field::{
     WAKE_FLOW_RESPONSE_FRACTION, WAKE_HEAD_SHOULDER_DENSITY_GAIN, WAKE_HEAD_SHOULDER_WIDTH_RADII,
     WAKE_LEADING_CLEARANCE_HILL_FRACTION, WAKE_MAP_INVERSE_ITERATIONS,
     WAKE_MAX_FLOW_EXPANSION_STRENGTH, WAKE_MAX_FLOW_SHEAR_STRENGTH, WAKE_MAX_SITE_DENSITY,
-    WAKE_MIN_SPEED_RESPONSE_FACTOR, WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII,
-    WAKE_MOON_CONTACT_CLEARANCE_FACTOR, WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII,
-    WAKE_RECOVERY_START_FRACTION, WAKE_REFILL_TIME_ORBITS, WAKE_RESPONSE_ORBITS,
-    WAKE_SHEAR_SIGMA_RECOVERY_FRACTION, WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION,
-    WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN,
-    WAKE_TRAILING_CLEARANCE_HILL_FRACTION, WAKE_WING_HALF_WIDTH_HILL_RADII,
-    WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION, WAKE_WING_ROOT_WIDTH_FRACTION,
-    WAKE_WING_SITE_DENSITY_GAIN, WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
+    WAKE_MIN_SPEED_RESPONSE_FACTOR, WAKE_MOON_CONTACT_CLEARANCE_FACTOR,
+    WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII, WAKE_MOON_CONTACT_LEADING_RECOVERY_RADII,
+    WAKE_MOON_CONTACT_TRAILING_RECOVERY_RADII, WAKE_RECOVERY_START_FRACTION,
+    WAKE_REFILL_TIME_ORBITS, WAKE_RESPONSE_ORBITS, WAKE_SHEAR_SIGMA_RECOVERY_FRACTION,
+    WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION, WAKE_TEAR_TAPER_EXPONENT,
+    WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_TRAILING_CLEARANCE_HILL_FRACTION,
+    WAKE_WING_HALF_WIDTH_HILL_RADII, WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION,
+    WAKE_WING_ROOT_WIDTH_FRACTION, WAKE_WING_SITE_DENSITY_GAIN,
+    WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
 };
 #[cfg(feature = "dev-control")]
 pub(super) use ring_wakes::{
-    INCLINATION_FADE_SINE, INCLINED_WAKE_TUNING, MAXIMUM_DECAY_ORBITS, PHYSICAL_SCALE_TOLERANCE,
+    COPLANAR_ORBIT_TOLERANCE_RAD, PHYSICAL_SCALE_TOLERANCE,
     RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, SCALE_MEASUREMENT_ROUNDOFF,
 };
 #[cfg(feature = "dev-control")]
@@ -95,7 +93,17 @@ pub(super) use state::RingPresentationTelemetry;
 pub(super) use state::SystemCamera;
 pub(super) use state::{PresentationState, RegenerationDiagnostics};
 
-pub struct SystemScenePlugin;
+#[derive(Default)]
+pub struct SystemScenePlugin {
+    debug_inclined_ring_wake_startup: bool,
+}
+
+impl SystemScenePlugin {
+    pub fn with_debug_inclined_ring_wake_startup(mut self) -> Self {
+        self.debug_inclined_ring_wake_startup = true;
+        self
+    }
+}
 
 impl Plugin for SystemScenePlugin {
     fn build(&self, app: &mut App) {
@@ -138,5 +146,12 @@ impl Plugin for SystemScenePlugin {
             )
                 .chain(),
         );
+
+        if self.debug_inclined_ring_wake_startup {
+            app.add_systems(
+                Startup,
+                ring_wake_debug_startup::queue_inclined_ring_wake_debug_sequence,
+            );
+        }
     }
 }

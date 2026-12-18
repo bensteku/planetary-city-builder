@@ -1,6 +1,6 @@
 use super::{
     appearance::{RingDisplayMaterial, SolarMappedMaterial},
-    geometry::{MinorBodyShapeMeshCache, SharedRingMesh, SharedRingWakePatchMesh},
+    geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
     setup::populate_presentation,
     state::{
         PendingSystemReplacement, PresentationState, RegenerationDiagnostics, SharedSphereMeshes,
@@ -23,7 +23,6 @@ pub(super) fn apply_pending_regeneration(
     mut diagnostics: ResMut<RegenerationDiagnostics>,
     sphere_meshes: Res<SharedSphereMeshes>,
     ring_mesh: Res<SharedRingMesh>,
-    ring_wake_patch_mesh: Res<SharedRingWakePatchMesh>,
     mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
@@ -47,7 +46,6 @@ pub(super) fn apply_pending_regeneration(
     }
     for ring in &presentation.rings {
         commands.entity(ring.proxy_entity).despawn();
-        commands.entity(ring.wake_patch_proxy_entity).despawn();
         ring_materials.remove(ring.material.id());
     }
     for frame in &presentation.frames {
@@ -85,7 +83,6 @@ pub(super) fn apply_pending_regeneration(
         &mut commands,
         &sphere_meshes,
         &ring_mesh.0,
-        &ring_wake_patch_mesh.0,
         &mut meshes,
         &mut minor_body_mesh_cache,
         bodies,
