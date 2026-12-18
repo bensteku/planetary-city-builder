@@ -923,7 +923,7 @@ fn ring_moon_flow_displacement_for_site(
         return vec2<f32>(0.0);
     }
 
-    let integration_step = 0.60;
+    let integration_step = 0.15;
     let velocity_start = ring_moon_flow_velocity(local_position, wake);
     let midpoint = local_position + velocity_start * (0.5 * integration_step);
     let velocity_midpoint = ring_moon_flow_velocity(midpoint, wake);
