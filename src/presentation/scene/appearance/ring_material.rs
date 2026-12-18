@@ -80,7 +80,7 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
 pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     /// Ring-local moon center in display units; W is the close-detail wake weight.
     pub(in crate::presentation::scene) center_weight: Vec4,
-    /// Equatorial/polar proxy axes, Hill extension and full wake support radius in display units.
+    /// Equatorial/polar proxy axes, along-track recovery length and full wake support radius in display units.
     pub(in crate::presentation::scene) shape_reach: Vec4,
     /// Relative ring-local velocity in meters per second; W repeats its magnitude.
     pub(in crate::presentation::scene) relative_velocity: Vec4,

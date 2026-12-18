@@ -55,7 +55,6 @@ const RING_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII: f32 = 4.0;
 // Mirror WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII in ring_wake_field.rs.
 const RING_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII: f32 = 6.0;
 const RING_MOON_DENSITY_ENVELOPE_RADII: f32 = 1.75;
-const RING_MOON_FLOW_RECOVERY_RADII: f32 = 3.0;
 // Mirror WAKE_SHEAR_SIGMA_RECOVERY_FRACTION in ring_wake_field.rs.
 const RING_MOON_SHEAR_SIGMA_RECOVERY_FRACTION: f32 = 0.45;
 // Mirror WAKE_MAX_FLOW_SHEAR_STRENGTH in ring_wake_field.rs.
@@ -971,6 +970,14 @@ fn ring_moon_shear_strength(
     );
 }
 
+fn ring_moon_shear_recovery_sigma(wake: RingMoonWakeUniform) -> f32 {
+    let flow_scale = ring_moon_flow_scale(wake);
+    return max(
+        wake.shape_reach.z / flow_scale * RING_MOON_SHEAR_SIGMA_RECOVERY_FRACTION,
+        0.5,
+    );
+}
+
 fn ring_moon_radial_expansion(
     local_position: vec2<f32>,
     wake: RingMoonWakeUniform,
@@ -1018,10 +1025,7 @@ fn ring_moon_shear_displacement(
     let normalized_radial_offset = local_position.x / cross_extent;
     let radial_profile = normalized_radial_offset
         * exp(0.5 - 0.5 * normalized_radial_offset * normalized_radial_offset);
-    let shear_sigma = max(
-        RING_MOON_FLOW_RECOVERY_RADII * RING_MOON_SHEAR_SIGMA_RECOVERY_FRACTION,
-        0.5,
-    );
+    let shear_sigma = ring_moon_shear_recovery_sigma(wake);
     let normalized_along_track = local_position.y / shear_sigma;
     let shear_envelope = exp(-0.5 * normalized_along_track * normalized_along_track);
     let shear_strength = ring_moon_shear_strength(wake, wake_weight);
@@ -1041,10 +1045,7 @@ fn ring_moon_shear_derivative(
     let normalized_radial_offset = local_position.x / cross_extent;
     let radial_profile = normalized_radial_offset
         * exp(0.5 - 0.5 * normalized_radial_offset * normalized_radial_offset);
-    let shear_sigma = max(
-        RING_MOON_FLOW_RECOVERY_RADII * RING_MOON_SHEAR_SIGMA_RECOVERY_FRACTION,
-        0.5,
-    );
+    let shear_sigma = ring_moon_shear_recovery_sigma(wake);
     let normalized_along_track = local_position.y / shear_sigma;
     let shear_envelope = exp(-0.5 * normalized_along_track * normalized_along_track);
     let shear_strength = ring_moon_shear_strength(wake, wake_weight);

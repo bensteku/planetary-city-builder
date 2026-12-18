@@ -6,6 +6,7 @@ use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, S
 use super::super::scene::{
     ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_ORBIT_TOLERANCE_RAD,
     HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
+    MAX_WAKE_REFILL_FLOW_SCALE_RADII, MAX_WAKE_REFILL_RING_WIDTH_FRACTION,
     MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION, MINOR_BODY_SHAPE_GENERATOR_VERSION,
     MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE,
     RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, RING_MOON_WAKE_SHADER_SLOTS,
@@ -17,21 +18,21 @@ use super::super::scene::{
     WAKE_FLOW_RESPONSE_FRACTION, WAKE_HEAD_SHOULDER_DENSITY_GAIN, WAKE_HEAD_SHOULDER_WIDTH_RADII,
     WAKE_LEADING_CLEARANCE_HILL_FRACTION, WAKE_MAP_INVERSE_ITERATIONS,
     WAKE_MAX_FLOW_EXPANSION_STRENGTH, WAKE_MAX_FLOW_SHEAR_STRENGTH, WAKE_MAX_SITE_DENSITY,
-    WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII, WAKE_MOON_CONTACT_CLEARANCE_FACTOR,
-    WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII, WAKE_RECOVERY_START_FRACTION,
-    WAKE_RESPONSE_ORBITS, WAKE_SHEAR_SIGMA_RECOVERY_FRACTION,
-    WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION, WAKE_TEAR_TAPER_EXPONENT,
-    WAKE_TEAR_TRAILING_SHOULDER_GAIN, WAKE_TRAILING_CLEARANCE_HILL_FRACTION,
-    WAKE_WING_HALF_WIDTH_HILL_RADII, WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION,
-    WAKE_WING_ROOT_WIDTH_FRACTION, WAKE_WING_SITE_DENSITY_GAIN,
-    WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
+    WAKE_MIN_SPEED_RESPONSE_FACTOR, WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII,
+    WAKE_MOON_CONTACT_CLEARANCE_FACTOR, WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII,
+    WAKE_RECOVERY_START_FRACTION, WAKE_REFILL_TIME_ORBITS, WAKE_RESPONSE_ORBITS,
+    WAKE_SHEAR_SIGMA_RECOVERY_FRACTION, WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION,
+    WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN,
+    WAKE_TRAILING_CLEARANCE_HILL_FRACTION, WAKE_WING_HALF_WIDTH_HILL_RADII,
+    WAKE_WING_HALF_WIDTH_RING_WIDTH_FRACTION, WAKE_WING_ROOT_WIDTH_FRACTION,
+    WAKE_WING_SITE_DENSITY_GAIN, WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
 };
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
     let minor_moon_ring_wake_schema = json!({
-        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and interaction proxy, instantaneous signed relative-flow direction, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity, packed flow and supplemental-site parameters, proxy and support diameters in display units, projected spherical diameter estimates in physical pixels, wake weight, and high-motion suppression state",
-        "units": "scale factors, response orbits, density probabilities, tuning fractions and weights are dimensionless; physical proxy, Hill and wing geometry use host radii; shader positions, axes and reach use display units; projected diameters are centered spherical estimates in physical pixels, not exact foreshortened ring-plane projections; relative velocity is meters per second",
+        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and interaction proxy, instantaneous signed relative-flow direction, current orbital radius, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity and speed response, refill time and spatial recovery length, packed flow and supplemental-site parameters, proxy and support diameters in display units, projected spherical diameter estimates in physical pixels, and wake weight",
+        "units": "scale factors, response/refill orbits, density probabilities, tuning fractions and weights are dimensionless; physical proxy, Hill, wing and recovery geometry use host radii; shader positions, axes and reach use display units; projected diameters are centered spherical estimates in physical pixels, not exact foreshortened ring-plane projections; relative/reference velocities are meters per second",
         "evaluation_model": "every moon candidate is evaluated each frame; the eight shader slots go to eligible wakes whose support is nearest the active camera-local close-particle field, while diagnostics retain all candidates. Eight is a per-frame rendering budget, not a limit on moons in the system",
         "per_ring_visible_wake_shader_slots": RING_MOON_WAKE_SHADER_SLOTS,
         "inclined_and_retrograde_cases": "coplanar retrograde candidates use the 2D relative-flow field; inclined candidates remain diagnostic-only until Step 6",
@@ -39,6 +40,17 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
         "coplanar_orbit_tolerance_rad": COPLANAR_ORBIT_TOLERANCE_RAD,
         "relative_flow_direction": "the along-track axis follows v_moon - v_ring and the trailing lobe extends opposite it; a tangential orbital-velocity fallback is used below the relative-flow deadband",
         "relative_flow_direction_deadband_speed_fraction": RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
+        "speed_response": {
+            "reference_speed": "local circular ring speed at the moon's current ring-plane radius",
+            "factor": "minimum + (1 - minimum) / (1 + (relative_speed / reference_speed)^2)",
+            "minimum_factor": WAKE_MIN_SPEED_RESPONSE_FACTOR,
+            "scales": ["flow-map expansion and shear", "propeller-site gain", "head-shoulder site gain"],
+            "contact_diversion": "not speed-scaled; the fitted-envelope no-go zone remains active"
+        },
+        "refill_time_orbits": WAKE_REFILL_TIME_ORBITS,
+        "maximum_refill_ring_width_fraction": MAX_WAKE_REFILL_RING_WIDTH_FRACTION,
+        "maximum_refill_flow_scale_radii": MAX_WAKE_REFILL_FLOW_SCALE_RADII,
+        "orbital_radius_for_wake_geometry": "instantaneous ring-plane radius; used for Hill scale, local mean motion and Kepler-shear branches",
         "hill_extension_multiplier": HILL_EXTENSION_MULTIPLIER,
         "maximum_hill_extension_ring_width_fraction": MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
         "coplanar_2d_field": {
@@ -60,6 +72,8 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
                 "support_displacement_bound_flow_scale_fraction": WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION,
                 "inverse_iterations_per_transform": WAKE_MAP_INVERSE_ITERATIONS,
                 "recovery_radii": WAKE_FLOW_RECOVERY_RADII,
+                "refill_time_orbits": WAKE_REFILL_TIME_ORBITS,
+                "refill_length": "max(relative speed, local Hill-shear speed) times refill time; the existing flow recovery length is a floor, and the ring-width/flow-scale limits cap it whenever those limits permit",
                 "expansion_recovery_radii": WAKE_EXPANSION_RECOVERY_RADII,
                 "expansion_map": "r' = r + k r (1 - r/R)^3 inside R, identity outside; k is bounded to 3, keeping the radial derivative at least 0.25",
                 "shear_map": "along-track displacement is a Gaussian-localized odd radial profile; its strength is capped so the shear derivative remains positive",
@@ -94,7 +108,7 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
                 "width_growth_end_radial_progress": WAKE_WING_WIDTH_GROWTH_END_PROGRESS
             }
         },
-        "high_motion_suppression": "reported as unevaluated; rate-based screen-motion suppression remains pending Step 5 completion",
+        "high_motion_suppression": "diagnostic remains unevaluated; owner considers current behavior at high simulation rates acceptable and has deferred dedicated suppression work",
         "debug_views": {
             "keyboard_shortcut": "F8 cycles off -> flow -> jacobian -> inverse_residual -> off",
             "available_modes": ["off", "flow", "jacobian", "inverse_residual"],

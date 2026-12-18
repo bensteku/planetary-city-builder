@@ -19,6 +19,7 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) spin_axis_ring_local: Option<[f64; 3]>,
     pub(in crate::presentation) proxy_equatorial_semiaxis_host_radii: Option<f64>,
     pub(in crate::presentation) proxy_polar_semiaxis_host_radii: Option<f64>,
+    pub(in crate::presentation) current_orbital_radius_host_radii: Option<f64>,
     pub(in crate::presentation) hill_radius_host_radii: Option<f64>,
     pub(in crate::presentation) hill_extension_host_radii: Option<f64>,
     pub(in crate::presentation) leading_clearance_host_radii: Option<f64>,
@@ -30,12 +31,17 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) wing_length_host_radii: Option<f64>,
     pub(in crate::presentation) relative_velocity_m_s: Option<[f64; 3]>,
     pub(in crate::presentation) relative_speed_m_s: Option<f64>,
+    pub(in crate::presentation) relative_speed_reference_m_s: Option<f64>,
+    pub(in crate::presentation) speed_response_factor: Option<f64>,
+    pub(in crate::presentation) refill_time_orbits: Option<f64>,
+    pub(in crate::presentation) refill_length_host_radii: Option<f64>,
     pub(in crate::presentation) camera_distance_to_wake_support_host_radii: Option<f64>,
     pub(in crate::presentation) close_particle_weight: f32,
     pub(in crate::presentation) effective_reach_host_radii: Option<f64>,
     pub(in crate::presentation) wake_weight: f32,
     pub(in crate::presentation) shader_uniform_center_display_units: Option<[f32; 3]>,
     pub(in crate::presentation) shader_uniform_semiaxes_display_units: Option<[f32; 2]>,
+    pub(in crate::presentation) shader_uniform_refill_length_display_units: Option<f32>,
     pub(in crate::presentation) shader_uniform_clearance_geometry_display_units: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_clearance_profile: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_motion_axis: Option<[f32; 4]>,
@@ -70,6 +76,7 @@ impl Default for RingWakeDiagnostics {
             spin_axis_ring_local: None,
             proxy_equatorial_semiaxis_host_radii: None,
             proxy_polar_semiaxis_host_radii: None,
+            current_orbital_radius_host_radii: None,
             hill_radius_host_radii: None,
             hill_extension_host_radii: None,
             leading_clearance_host_radii: None,
@@ -81,12 +88,17 @@ impl Default for RingWakeDiagnostics {
             wing_length_host_radii: None,
             relative_velocity_m_s: None,
             relative_speed_m_s: None,
+            relative_speed_reference_m_s: None,
+            speed_response_factor: None,
+            refill_time_orbits: None,
+            refill_length_host_radii: None,
             camera_distance_to_wake_support_host_radii: None,
             close_particle_weight: 0.0,
             effective_reach_host_radii: None,
             wake_weight: 0.0,
             shader_uniform_center_display_units: None,
             shader_uniform_semiaxes_display_units: None,
+            shader_uniform_refill_length_display_units: None,
             shader_uniform_clearance_geometry_display_units: None,
             shader_uniform_clearance_profile: None,
             shader_uniform_motion_axis: None,
@@ -128,6 +140,7 @@ impl RingWakeDiagnostics {
         self.shader_uniform_center_display_units =
             Some(uniform.center_weight.truncate().to_array());
         self.shader_uniform_semiaxes_display_units = Some([equatorial_axis, polar_axis]);
+        self.shader_uniform_refill_length_display_units = Some(uniform.shape_reach.z);
         self.shader_uniform_clearance_geometry_display_units =
             Some(uniform.clearance_geometry.to_array());
         self.shader_uniform_clearance_profile = Some(uniform.clearance_profile.to_array());

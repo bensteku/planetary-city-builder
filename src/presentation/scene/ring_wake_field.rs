@@ -1,6 +1,11 @@
 pub(in crate::presentation) const HILL_EXTENSION_MULTIPLIER: f64 = 2.0;
 pub(in crate::presentation) const MAX_HILL_EXTENSION_RING_WIDTH_FRACTION: f64 = 0.25;
 pub(in crate::presentation) const WAKE_RESPONSE_ORBITS: f64 = 0.5;
+/// Approximate time for ring flow to restore the wake, in local orbital periods.
+pub(in crate::presentation) const WAKE_REFILL_TIME_ORBITS: f64 = 0.5;
+pub(in crate::presentation) const WAKE_MIN_SPEED_RESPONSE_FACTOR: f64 = 0.2;
+pub(in crate::presentation) const MAX_WAKE_REFILL_RING_WIDTH_FRACTION: f64 = 0.25;
+pub(in crate::presentation) const MAX_WAKE_REFILL_FLOW_SCALE_RADII: f64 = 10.0;
 pub(in crate::presentation) const WAKE_LEADING_CLEARANCE_HILL_FRACTION: f64 = 0.35;
 pub(in crate::presentation) const WAKE_TRAILING_CLEARANCE_HILL_FRACTION: f64 = 1.25;
 pub(in crate::presentation) const WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION: f64 = 0.45;
@@ -56,9 +61,14 @@ pub(in crate::presentation) const WAKE_FLOW_RECOVERY_RADII: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RingWakeFieldParameters {
+    /// Current ring-plane radius, rather than the orbit's semimajor axis.
     pub(super) orbital_radius_m: f64,
     pub(super) hill_radius_m: f64,
     pub(super) hill_extension_m: f64,
+    pub(super) relative_speed_reference_m_s: f64,
+    pub(super) speed_response_factor: f64,
+    pub(super) refill_time_orbits: f64,
+    pub(super) refill_length_m: f64,
     pub(super) leading_clearance_m: f64,
     pub(super) trailing_clearance_m: f64,
     pub(super) cross_track_clearance_m: f64,
@@ -73,6 +83,8 @@ pub(super) struct RingWakeFieldParameters {
 pub(super) fn derive_ring_wake_field(
     proxy_radius_m: f64,
     orbital_radius_m: f64,
+    relative_speed_m_s: f64,
+    local_circular_speed_m_s: f64,
     moon_mass_kg: f64,
     host_mass_kg: f64,
     ring_width_m: f64,
@@ -81,6 +93,10 @@ pub(super) fn derive_ring_wake_field(
         || proxy_radius_m <= 0.0
         || !orbital_radius_m.is_finite()
         || orbital_radius_m <= 0.0
+        || !relative_speed_m_s.is_finite()
+        || relative_speed_m_s < 0.0
+        || !local_circular_speed_m_s.is_finite()
+        || local_circular_speed_m_s <= 0.0
         || !moon_mass_kg.is_finite()
         || moon_mass_kg <= 0.0
         || !host_mass_kg.is_finite()
@@ -92,6 +108,10 @@ pub(super) fn derive_ring_wake_field(
     }
 
     let hill_radius_m = orbital_radius_m * (moon_mass_kg / (3.0 * host_mass_kg)).cbrt();
+    let relative_speed_reference_m_s = local_circular_speed_m_s;
+    let speed_ratio = relative_speed_m_s / relative_speed_reference_m_s;
+    let speed_response_factor = WAKE_MIN_SPEED_RESPONSE_FACTOR
+        + (1.0 - WAKE_MIN_SPEED_RESPONSE_FACTOR) / (1.0 + speed_ratio * speed_ratio);
     let ring_width_cap_m = MAX_HILL_EXTENSION_RING_WIDTH_FRACTION * ring_width_m;
     let hill_extension_m = (HILL_EXTENSION_MULTIPLIER * hill_radius_m).min(ring_width_cap_m);
     let leading_clearance_m =
@@ -135,6 +155,17 @@ pub(super) fn derive_ring_wake_field(
         .max(trailing_clearance_m)
         .max(cross_track_clearance_m)
         .max(proxy_radius_m);
+    let mean_motion_rad_s = local_circular_speed_m_s / orbital_radius_m;
+    let hill_shear_speed_m_s = 1.5 * mean_motion_rad_s * hill_radius_m;
+    let refill_time_s = std::f64::consts::TAU * WAKE_REFILL_TIME_ORBITS / mean_motion_rad_s;
+    let minimum_refill_length_m = f64::from(WAKE_FLOW_RECOVERY_RADII) * flow_scale_m;
+    let refill_length_cap_m = (MAX_WAKE_REFILL_RING_WIDTH_FRACTION * ring_width_m)
+        .min(MAX_WAKE_REFILL_FLOW_SCALE_RADII * flow_scale_m)
+        .max(minimum_refill_length_m);
+    let requested_refill_length_m = relative_speed_m_s.max(hill_shear_speed_m_s) * refill_time_s;
+    let refill_length_m = requested_refill_length_m
+        .max(minimum_refill_length_m)
+        .min(refill_length_cap_m);
     let flow_support_radius_m = flow_scale_m
         * (f64::from(WAKE_FLOW_RECOVERY_RADII)
             + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION));
@@ -143,11 +174,15 @@ pub(super) fn derive_ring_wake_field(
             + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION));
     let wing_support_radius_m = wing_radial_end_m
         .hypot(wing_length_m + f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * wing_half_width_m);
+    let refill_support_radius_m = refill_length_m
+        .hypot(f64::from(WAKE_CROSS_TRACK_SUPPORT_WIDTHS) * cross_track_clearance_m)
+        + f64::from(WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION) * flow_scale_m;
     let support_radius_m = proxy_support_radius_m
         .max(teardrop_support_radius_m)
         .max(flow_support_radius_m)
         .max(contact_flow_support_radius_m)
-        .max(wing_support_radius_m);
+        .max(wing_support_radius_m)
+        .max(refill_support_radius_m);
 
     let values = [
         hill_radius_m,
@@ -159,6 +194,9 @@ pub(super) fn derive_ring_wake_field(
         wing_radial_end_m,
         wing_half_width_m,
         wing_length_m,
+        relative_speed_reference_m_s,
+        speed_response_factor,
+        refill_length_m,
         support_radius_m,
         flow_support_radius_m,
         contact_flow_support_radius_m,
@@ -171,6 +209,10 @@ pub(super) fn derive_ring_wake_field(
         orbital_radius_m,
         hill_radius_m,
         hill_extension_m,
+        relative_speed_reference_m_s,
+        speed_response_factor,
+        refill_time_orbits: WAKE_REFILL_TIME_ORBITS,
+        refill_length_m,
         leading_clearance_m,
         trailing_clearance_m,
         cross_track_clearance_m,
@@ -228,12 +270,12 @@ mod tests {
     use super::*;
 
     fn sample_field() -> RingWakeFieldParameters {
-        derive_ring_wake_field(1_000.0, 100_000.0, 1.0e18, 1.0e26, 40_000.0).unwrap()
+        derive_ring_wake_field(1_000.0, 100_000.0, 0.0, 1.0, 1.0e18, 1.0e26, 40_000.0).unwrap()
     }
 
     #[test]
     fn hill_extension_and_wing_dimensions_obey_ring_width_caps() {
-        let field = derive_ring_wake_field(1.0, 100.0, 0.3, 1.0, 20.0).unwrap();
+        let field = derive_ring_wake_field(1.0, 100.0, 0.0, 1.0, 0.3, 1.0, 20.0).unwrap();
 
         assert_eq!(field.hill_extension_m, 0.25 * 20.0);
         assert!(field.wing_length_m <= MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION * 20.0);
@@ -287,8 +329,8 @@ mod tests {
 
     #[test]
     fn invalid_physical_inputs_do_not_create_a_wake_field() {
-        assert!(derive_ring_wake_field(0.0, 1.0, 1.0, 1.0, 1.0).is_none());
-        assert!(derive_ring_wake_field(1.0, 1.0, 1.0, 0.0, 1.0).is_none());
-        assert!(derive_ring_wake_field(1.0, 1.0, 1.0, 1.0, f64::NAN).is_none());
+        assert!(derive_ring_wake_field(0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0).is_none());
+        assert!(derive_ring_wake_field(1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0).is_none());
+        assert!(derive_ring_wake_field(1.0, 1.0, 0.0, 1.0, 1.0, 1.0, f64::NAN).is_none());
     }
 }

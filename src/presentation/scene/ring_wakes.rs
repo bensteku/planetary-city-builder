@@ -262,18 +262,24 @@ fn evaluate_one_wake(
     diagnostics.proxy_equatorial_semiaxis_host_radii = Some(proxy_equatorial_semiaxis_host_radii);
     diagnostics.proxy_polar_semiaxis_host_radii = Some(proxy_polar_semiaxis_host_radii);
 
+    let physical_offset_ring_local = ring_frame.inverse() * physical_offset;
+    let current_orbital_radius_m = physical_offset_ring_local.truncate().length();
+    let local_circular_speed_m_s = if current_orbital_radius_m > 0.0 {
+        (GRAVITATIONAL_CONSTANT * host.mass_kg / current_orbital_radius_m).sqrt()
+    } else {
+        0.0
+    };
     let velocity_pair = match orbit
         .velocity_at_seconds_with_total_mass(host.mass_kg + moon.mass_kg, clock.elapsed_seconds())
     {
         Ok(velocity_system) => {
             let moon_velocity_ring_local = ring_frame.inverse() * velocity_system;
-            let physical_offset_ring_local = ring_frame.inverse() * physical_offset;
-            let ring_plane_radius_m = physical_offset_ring_local.truncate().length();
-            let ring_velocity_ring_local = if ring_plane_radius_m > 0.0 {
-                let speed = (GRAVITATIONAL_CONSTANT * host.mass_kg / ring_plane_radius_m).sqrt();
+            let ring_velocity_ring_local = if current_orbital_radius_m > 0.0 {
                 DVec3::new(
-                    -physical_offset_ring_local.y / ring_plane_radius_m * speed,
-                    physical_offset_ring_local.x / ring_plane_radius_m * speed,
+                    -physical_offset_ring_local.y / current_orbital_radius_m
+                        * local_circular_speed_m_s,
+                    physical_offset_ring_local.x / current_orbital_radius_m
+                        * local_circular_speed_m_s,
                     0.0,
                 )
             } else {
@@ -302,7 +308,9 @@ fn evaluate_one_wake(
         proxy_equatorial_semiaxis_host_radii.max(proxy_polar_semiaxis_host_radii) * host.radius_m;
     let Some(field) = derive_ring_wake_field(
         proxy_radius_m,
-        orbit.semi_major_axis_m,
+        current_orbital_radius_m,
+        relative_velocity.length(),
+        local_circular_speed_m_s,
         moon.mass_kg,
         host.mass_kg,
         ring_width_m,
@@ -311,6 +319,7 @@ fn evaluate_one_wake(
         return (RingMoonWakeUniform::default(), diagnostics);
     };
     let effective_reach_host_radii = field.support_radius_m / host.radius_m;
+    diagnostics.current_orbital_radius_host_radii = Some(field.orbital_radius_m / host.radius_m);
     diagnostics.hill_radius_host_radii = Some(field.hill_radius_m / host.radius_m);
     diagnostics.hill_extension_host_radii = Some(field.hill_extension_m / host.radius_m);
     diagnostics.leading_clearance_host_radii = Some(field.leading_clearance_m / host.radius_m);
@@ -321,6 +330,10 @@ fn evaluate_one_wake(
     diagnostics.wing_radial_end_host_radii = Some(field.wing_radial_end_m / host.radius_m);
     diagnostics.wing_half_width_host_radii = Some(field.wing_half_width_m / host.radius_m);
     diagnostics.wing_length_host_radii = Some(field.wing_length_m / host.radius_m);
+    diagnostics.relative_speed_reference_m_s = Some(field.relative_speed_reference_m_s);
+    diagnostics.speed_response_factor = Some(field.speed_response_factor);
+    diagnostics.refill_time_orbits = Some(field.refill_time_orbits);
+    diagnostics.refill_length_host_radii = Some(field.refill_length_m / host.radius_m);
     diagnostics.effective_reach_host_radii = Some(effective_reach_host_radii);
 
     let local_offset_display = ring_local_position_display - camera_ring_local.as_dvec3();
@@ -362,8 +375,8 @@ fn evaluate_one_wake(
         proxy_equatorial_semiaxis_host_radii * f64::from(host_display_radius);
     let proxy_polar_semiaxis_display =
         proxy_polar_semiaxis_host_radii * f64::from(host_display_radius);
-    let hill_extension_display = field.hill_extension_m * display_per_host_radius;
     let effective_reach_display = field.support_radius_m * display_per_host_radius;
+    let refill_length_display = field.refill_length_m * display_per_host_radius;
     let radial_axis = ring_local_position_display
         .truncate()
         .try_normalize()
@@ -375,7 +388,7 @@ fn evaluate_one_wake(
         shape_reach: Vec3::new(
             proxy_equatorial_semiaxis_display as f32,
             proxy_polar_semiaxis_display as f32,
-            hill_extension_display as f32,
+            refill_length_display as f32,
         )
         .extend(effective_reach_display as f32),
         relative_velocity: relative_velocity
@@ -430,16 +443,16 @@ fn evaluate_one_wake(
             field.response_orbits as f32,
             WAKE_RECOVERY_START_FRACTION,
             WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
-            WAKE_WING_SITE_DENSITY_GAIN,
+            WAKE_WING_SITE_DENSITY_GAIN * field.speed_response_factor as f32,
         ),
         response_profile: Vec4::new(
             WAKE_WING_ROOT_WIDTH_FRACTION,
             WAKE_WING_WIDTH_GROWTH_END_PROGRESS,
-            WAKE_FLOW_MAP_STRENGTH,
+            WAKE_FLOW_MAP_STRENGTH * field.speed_response_factor as f32,
             WAKE_FLOW_RESPONSE_FRACTION,
         ),
         site_profile: Vec4::new(
-            WAKE_HEAD_SHOULDER_DENSITY_GAIN,
+            WAKE_HEAD_SHOULDER_DENSITY_GAIN * field.speed_response_factor as f32,
             WAKE_HEAD_SHOULDER_WIDTH_RADII,
             WAKE_MAX_SITE_DENSITY,
             WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII,

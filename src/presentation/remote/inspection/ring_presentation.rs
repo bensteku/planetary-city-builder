@@ -86,6 +86,7 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
         "spin_axis_ring_local": wake.spin_axis_ring_local,
         "proxy_equatorial_semiaxis_host_radii": wake.proxy_equatorial_semiaxis_host_radii,
         "proxy_polar_semiaxis_host_radii": wake.proxy_polar_semiaxis_host_radii,
+        "current_orbital_radius_host_radii": wake.current_orbital_radius_host_radii,
         "directional_clearance_and_wing_host_radii": {
             "hill_radius": wake.hill_radius_host_radii,
             "hill_extension": wake.hill_extension_host_radii,
@@ -99,6 +100,10 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
         },
         "relative_velocity_m_s": wake.relative_velocity_m_s,
         "relative_speed_m_s": wake.relative_speed_m_s,
+        "relative_speed_reference_m_s": wake.relative_speed_reference_m_s,
+        "speed_response_factor": wake.speed_response_factor,
+        "refill_time_orbits": wake.refill_time_orbits,
+        "refill_length_host_radii": wake.refill_length_host_radii,
         "camera_distance_to_wake_support_host_radii": wake.camera_distance_to_wake_support_host_radii,
         "close_particle_weight": wake.close_particle_weight,
         "effective_reach_host_radii": wake.effective_reach_host_radii,
@@ -107,6 +112,7 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
         "shader_uniform_semiaxes_display_units": wake.shader_uniform_semiaxes_display_units,
         "shader_field_display_units": {
             "proxy_semiaxes": wake.shader_uniform_semiaxes_display_units,
+            "flow_recovery_length": wake.shader_uniform_refill_length_display_units,
             "directional_clearance_geometry": wake.shader_uniform_clearance_geometry_display_units,
             "clearance_profile": wake.shader_uniform_clearance_profile,
             "motion_axis": wake.shader_uniform_motion_axis,
