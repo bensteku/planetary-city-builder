@@ -1,4 +1,7 @@
-use super::appearance::{RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS, RingMoonWakeUniform};
+use super::appearance::{
+    RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS, RingMoonWakePatchUniform, RingMoonWakeUniform,
+};
+use super::ring_wakes::nodes::NodeWakeDiagnostics;
 use crate::universe::BodyId;
 use bevy::prelude::Vec3;
 
@@ -14,6 +17,13 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) scale_deviation: Option<f64>,
     pub(in crate::presentation) scale_tolerance: f64,
     pub(in crate::presentation) plane_alignment_dot: Option<f64>,
+    pub(in crate::presentation) relative_inclination_sine: Option<f64>,
+    pub(in crate::presentation) relative_inclination_weight: f64,
+    pub(in crate::presentation) current_ring_plane_height_m: Option<f64>,
+    pub(in crate::presentation) current_normal_velocity_m_s: Option<f64>,
+    pub(in crate::presentation) node_crossings: [NodeWakeDiagnostics; 2],
+    pub(in crate::presentation) node_patch_weight: f32,
+    pub(in crate::presentation) shader_node_patches: [RingMoonWakePatchUniform; 2],
     pub(in crate::presentation) ring_local_position_display_units: Option<[f64; 3]>,
     pub(in crate::presentation) ring_local_position_host_radii: Option<[f64; 3]>,
     pub(in crate::presentation) spin_axis_ring_local: Option<[f64; 3]>,
@@ -71,6 +81,13 @@ impl Default for RingWakeDiagnostics {
             scale_deviation: None,
             scale_tolerance: super::ring_wakes::PHYSICAL_SCALE_TOLERANCE,
             plane_alignment_dot: None,
+            relative_inclination_sine: None,
+            relative_inclination_weight: 0.0,
+            current_ring_plane_height_m: None,
+            current_normal_velocity_m_s: None,
+            node_crossings: [NodeWakeDiagnostics::default(); 2],
+            node_patch_weight: 0.0,
+            shader_node_patches: [RingMoonWakePatchUniform::default(); 2],
             ring_local_position_display_units: None,
             ring_local_position_host_radii: None,
             spin_axis_ring_local: None,

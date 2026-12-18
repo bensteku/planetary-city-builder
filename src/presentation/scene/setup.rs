@@ -5,12 +5,13 @@ use super::{
         surface_appearance,
     },
     geometry::{
-        MinorBodyShapeMeshCache, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
+        MinorBodyShapeMeshCache, SharedRingMesh, SharedRingWakePatchMesh, create_ring_mesh,
+        create_ring_wake_patch_mesh, create_sphere_lod_meshes,
     },
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
-        RingPresentationTelemetry, RingProxy, SelectionIndicator, SharedSphereMeshes, StarLight,
-        SystemCamera,
+        RingPresentationTelemetry, RingProxy, RingWakePatchProxy, SelectionIndicator,
+        SharedSphereMeshes, StarLight, SystemCamera,
     },
 };
 use crate::presentation::{DisplayScale, navigation::CameraPose};
@@ -37,8 +38,10 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
 ) {
     let sphere_meshes = create_sphere_lod_meshes(&mut meshes);
     let ring_mesh = create_ring_mesh(&mut meshes);
+    let ring_wake_patch_mesh = create_ring_wake_patch_mesh(&mut meshes);
     commands.insert_resource(sphere_meshes.clone());
     commands.insert_resource(SharedRingMesh(ring_mesh.clone()));
+    commands.insert_resource(SharedRingWakePatchMesh(ring_wake_patch_mesh.clone()));
     let bodies = body_records
         .iter()
         .map(|(entity, record)| (entity, record.clone()))
@@ -51,6 +54,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         &mut commands,
         &sphere_meshes,
         &ring_mesh,
+        &ring_wake_patch_mesh,
         &mut meshes,
         &mut minor_body_mesh_cache,
         bodies,
@@ -99,6 +103,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
     commands: &mut Commands,
     sphere_meshes: &SharedSphereMeshes,
     ring_mesh: &Handle<Mesh>,
+    ring_wake_patch_mesh: &Handle<Mesh>,
     meshes: &mut Assets<Mesh>,
     minor_body_mesh_cache: &mut MinorBodyShapeMeshCache,
     mut bodies: Vec<(Entity, BodyRecord)>,
@@ -230,11 +235,22 @@ pub(in crate::presentation::scene) fn populate_presentation(
                     Transform::default(),
                 ))
                 .id();
+            let wake_patch_proxy_entity = commands
+                .spawn((
+                    Name::new(format!("ring wake patch proxy for {}", record.id)),
+                    RingWakePatchProxy { body_id: record.id },
+                    Mesh3d(ring_wake_patch_mesh.clone()),
+                    MeshMaterial3d(ring_material.clone()),
+                    Transform::default(),
+                    Visibility::Hidden,
+                ))
+                .id();
             presentation.rings.push(PresentationRing {
                 body_id: record.id,
                 body_index: presentation.bodies.len() - 1,
                 domain_entity,
                 proxy_entity,
+                wake_patch_proxy_entity,
                 wake_body_indices: Vec::new(),
                 material: ring_material,
                 telemetry: RingPresentationTelemetry::default(),

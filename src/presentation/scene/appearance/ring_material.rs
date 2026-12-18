@@ -14,6 +14,8 @@ pub(in crate::presentation::scene) const RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNIT
 /// Per-ring GPU work budget. All moon candidates are evaluated on the CPU; each frame, the
 /// candidates with the most relevant visible wake support fill these shader slots.
 pub(in crate::presentation) const RING_MOON_WAKE_SHADER_SLOTS: usize = 8;
+pub(in crate::presentation) const RING_MOON_WAKE_PATCH_SLOTS: usize =
+    RING_MOON_WAKE_SHADER_SLOTS * 2;
 pub(in crate::presentation::scene) const RING_GAP_PARTICLE_OCCUPANCY_FLOOR: f32 = 0.025;
 pub(in crate::presentation::scene) const RING_GAP_PARTICLE_VISIBILITY_FLOOR: f32 = 0.30;
 
@@ -71,6 +73,11 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
         [RingMoonWakeUniform; RING_MOON_WAKE_SHADER_SLOTS],
     /// Number of leading descriptors selected for this frame.
     pub(in crate::presentation::scene) moon_wake_count: UVec4,
+    /// Two bounded crossing patches for each selected wake descriptor.
+    pub(in crate::presentation::scene) moon_wake_patches:
+        [RingMoonWakePatchUniform; RING_MOON_WAKE_PATCH_SLOTS],
+    /// Number of leading crossing patch descriptors packed this frame.
+    pub(in crate::presentation::scene) moon_wake_patch_count: UVec4,
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
     pub(in crate::presentation::scene) phase_offsets: [Vec4; RING_PHASE_PACK_COUNT],
     pub(in crate::presentation::scene) lighting: RingLightingUniform,
@@ -102,6 +109,18 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) site_profile: Vec4,
 }
 
+#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default, PartialEq)]
+pub(in crate::presentation) struct RingMoonWakePatchUniform {
+    /// Center in ring-local display units, active weight, and ascending/descending sign.
+    pub(in crate::presentation) center_activity: Vec4,
+    /// In-plane tail and cross-track axes.
+    pub(in crate::presentation) basis: Vec4,
+    /// Approach length, downstream length, half-width and maximum height in display units.
+    pub(in crate::presentation) extent_height: Vec4,
+    /// Wave cycles, phase, approach fraction and downstream decay exponent.
+    pub(in crate::presentation) profile: Vec4,
+}
+
 impl Default for RingDisplayUniform {
     fn default() -> Self {
         Self {
@@ -119,6 +138,8 @@ impl Default for RingDisplayUniform {
             closeup_particle: Vec4::ZERO,
             moon_wakes: [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS],
             moon_wake_count: UVec4::ZERO,
+            moon_wake_patches: [RingMoonWakePatchUniform::default(); RING_MOON_WAKE_PATCH_SLOTS],
+            moon_wake_patch_count: UVec4::ZERO,
             gaps: [Vec4::ZERO; 4],
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),
@@ -175,6 +196,8 @@ impl RingDisplayUniform {
             ),
             moon_wakes: [RingMoonWakeUniform::default(); RING_MOON_WAKE_SHADER_SLOTS],
             moon_wake_count: UVec4::ZERO,
+            moon_wake_patches: [RingMoonWakePatchUniform::default(); RING_MOON_WAKE_PATCH_SLOTS],
+            moon_wake_patch_count: UVec4::ZERO,
             gaps,
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),

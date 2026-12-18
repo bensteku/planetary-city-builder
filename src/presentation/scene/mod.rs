@@ -37,7 +37,7 @@ use state::PendingSystemReplacement;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
-pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
+pub(super) use appearance::{RING_MOON_WAKE_PATCH_SLOTS, RING_MOON_WAKE_SHADER_SLOTS};
 #[cfg(feature = "dev-control")]
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
@@ -46,6 +46,10 @@ pub(super) use body_positions::ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
 pub(super) use geometry::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeMeshCache};
+#[cfg(feature = "dev-control")]
+pub(super) use geometry::{
+    WAKE_PATCH_CROSS_TRACK_SUBDIVISIONS, WAKE_PATCH_LONGITUDINAL_SUBDIVISIONS,
+};
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{
     minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
@@ -82,7 +86,7 @@ pub(super) use ring_wake_field::{
 };
 #[cfg(feature = "dev-control")]
 pub(super) use ring_wakes::{
-    COPLANAR_ORBIT_TOLERANCE_RAD, PHYSICAL_SCALE_TOLERANCE,
+    INCLINATION_FADE_SINE, INCLINED_WAKE_TUNING, MAXIMUM_DECAY_ORBITS, PHYSICAL_SCALE_TOLERANCE,
     RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, SCALE_MEASUREMENT_ROUNDOFF,
 };
 #[cfg(feature = "dev-control")]

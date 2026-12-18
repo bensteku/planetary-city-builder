@@ -4,12 +4,12 @@ use serde_json::{Value, json};
 
 use super::super::actions::{ACTION_SCHEMA_VERSION, ActionQueue, ActionRequest, ScenarioRequest};
 use super::super::scene::{
-    ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_ORBIT_TOLERANCE_RAD,
-    HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
-    MAX_WAKE_REFILL_FLOW_SCALE_RADII, MAX_WAKE_REFILL_RING_WIDTH_FRACTION,
-    MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION, MINOR_BODY_SHAPE_GENERATOR_VERSION,
-    MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE,
-    RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, RING_MOON_WAKE_SHADER_SLOTS,
+    ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, HILL_EXTENSION_MULTIPLIER, INCLINATION_FADE_SINE,
+    INCLINED_WAKE_TUNING, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION, MAX_WAKE_REFILL_FLOW_SCALE_RADII,
+    MAX_WAKE_REFILL_RING_WIDTH_FRACTION, MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION,
+    MAXIMUM_DECAY_ORBITS, MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING,
+    PHYSICAL_SCALE_TOLERANCE, RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
+    RING_MOON_WAKE_PATCH_SLOTS, RING_MOON_WAKE_SHADER_SLOTS,
     WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII, WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII,
     WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
     WAKE_DENSITY_ENVELOPE_RADII, WAKE_EXPANSION_RECOVERY_RADII,
@@ -20,6 +20,7 @@ use super::super::scene::{
     WAKE_MAX_FLOW_EXPANSION_STRENGTH, WAKE_MAX_FLOW_SHEAR_STRENGTH, WAKE_MAX_SITE_DENSITY,
     WAKE_MIN_SPEED_RESPONSE_FACTOR, WAKE_MOON_CONTACT_ALONG_TRACK_RECOVERY_RADII,
     WAKE_MOON_CONTACT_CLEARANCE_FACTOR, WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII,
+    WAKE_PATCH_CROSS_TRACK_SUBDIVISIONS, WAKE_PATCH_LONGITUDINAL_SUBDIVISIONS,
     WAKE_RECOVERY_START_FRACTION, WAKE_REFILL_TIME_ORBITS, WAKE_RESPONSE_ORBITS,
     WAKE_SHEAR_SIGMA_RECOVERY_FRACTION, WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION,
     WAKE_TEAR_TAPER_EXPONENT, WAKE_TEAR_TRAILING_SHOULDER_GAIN,
@@ -30,14 +31,13 @@ use super::super::scene::{
 use super::{rejected, unknown_status};
 
 pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::remote::BrpError> {
-    let minor_moon_ring_wake_schema = json!({
-        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and interaction proxy, instantaneous signed relative-flow direction, current orbital radius, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity and speed response, refill time and spatial recovery length, packed flow and supplemental-site parameters, proxy and support diameters in display units, projected spherical diameter estimates in physical pixels, and wake weight",
+    let mut minor_moon_ring_wake_schema = json!({
+        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and shader-slot status, physical/presentation scale, ring-local center and interaction proxy, instantaneous signed relative-flow direction, relative inclination and fade weight, current signed plane height and normal speed, each node's radius/band eligibility/crossing time/direction, selected patch status and packed extents, current orbital radius, asymmetric leading/trailing clearance, Hill radius/extension, bounded wing geometry and support, relative velocity and speed response, refill time and spatial recovery length, packed flow and supplemental-site parameters, projected size estimates, and wake weight",
         "units": "scale factors, response/refill orbits, density probabilities, tuning fractions and weights are dimensionless; physical proxy, Hill, wing and recovery geometry use host radii; shader positions, axes and reach use display units; projected diameters are centered spherical estimates in physical pixels, not exact foreshortened ring-plane projections; relative/reference velocities are meters per second",
         "evaluation_model": "every moon candidate is evaluated each frame; the eight shader slots go to eligible wakes whose support is nearest the active camera-local close-particle field, while diagnostics retain all candidates. Eight is a per-frame rendering budget, not a limit on moons in the system",
         "per_ring_visible_wake_shader_slots": RING_MOON_WAKE_SHADER_SLOTS,
-        "inclined_and_retrograde_cases": "coplanar retrograde candidates use the 2D relative-flow field; inclined candidates remain diagnostic-only until Step 6",
+        "inclined_and_retrograde_cases": "one continuous field handles coplanar prograde, coplanar retrograde and inclined candidates. The 2D Step 5 field is unchanged at either coplanar limit; node patches add a bounded normal displacement for inclined passages",
         "physical_scale_tolerance": PHYSICAL_SCALE_TOLERANCE,
-        "coplanar_orbit_tolerance_rad": COPLANAR_ORBIT_TOLERANCE_RAD,
         "relative_flow_direction": "the along-track axis follows v_moon - v_ring and the trailing lobe extends opposite it; a tangential orbital-velocity fallback is used below the relative-flow deadband",
         "relative_flow_direction_deadband_speed_fraction": RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
         "speed_response": {
@@ -119,6 +119,47 @@ pub(super) fn describe(In(_params): In<Option<Value>>) -> Result<Value, bevy::re
             "finite_difference_step": "1% of the nearby wake flow scale, holding the current close-detail weight fixed"
         }
     });
+    let inclined_wake_schema = json!({
+        "inclination_fade_sine_scale": INCLINATION_FADE_SINE,
+        "minimum_inclination_weight_for_node_work": INCLINED_WAKE_TUNING.minimum_inclination_weight,
+        "inclination_weight": "1 - exp(-(sin(relative_inclination) / inclination_fade_sine_scale)^2); exactly zero for both parallel and antiparallel orbit normals",
+        "maximum_patch_decay_orbits": MAXIMUM_DECAY_ORBITS,
+        "per_ring_crossing_patch_slots": RING_MOON_WAKE_PATCH_SLOTS,
+        "node_crossing_model": "analytic roots of signed moon-orbit height in the active ring plane; node timing uses the orbit mean motion, including an authored override",
+        "patch_mesh": "one shared fixed-topology grid per ring, at most two compacted patches per selected wake; the base annulus is masked beneath each patch and height/slope taper to zero at its perimeter",
+        "patch_mesh_subdivisions": {
+            "longitudinal": WAKE_PATCH_LONGITUDINAL_SUBDIVISIONS,
+            "cross_track": WAKE_PATCH_CROSS_TRACK_SUBDIVISIONS
+        },
+        "patch_tuning": {
+            "approach_refill_fraction": INCLINED_WAKE_TUNING.approach_refill_fraction,
+            "approach_minimum_proxy_radii": INCLINED_WAKE_TUNING.approach_minimum_proxy_radii,
+            "approach_ring_width_cap": INCLINED_WAKE_TUNING.approach_ring_width_cap,
+            "downstream_refill_fraction": INCLINED_WAKE_TUNING.downstream_refill_fraction,
+            "downstream_minimum_proxy_radii": INCLINED_WAKE_TUNING.downstream_minimum_proxy_radii,
+            "downstream_ring_width_cap": INCLINED_WAKE_TUNING.downstream_ring_width_cap,
+            "cross_track_clearance_multiplier": INCLINED_WAKE_TUNING.cross_track_clearance_multiplier,
+            "cross_track_minimum_proxy_radii": INCLINED_WAKE_TUNING.cross_track_minimum_proxy_radii,
+            "cross_track_ring_width_cap": INCLINED_WAKE_TUNING.cross_track_ring_width_cap,
+            "maximum_height_hill_fraction": INCLINED_WAKE_TUNING.maximum_height_hill_fraction,
+            "maximum_height_half_width_fraction": INCLINED_WAKE_TUNING.maximum_height_half_width_fraction,
+            "maximum_height_ring_width_fraction": INCLINED_WAKE_TUNING.maximum_height_ring_width_fraction,
+            "approach_time_factor": INCLINED_WAKE_TUNING.approach_time_factor,
+            "maximum_decay_orbits": INCLINED_WAKE_TUNING.maximum_decay_orbits,
+            "downstream_cutoff_decay_times": INCLINED_WAKE_TUNING.downstream_cutoff_decay_times,
+            "wave_cycles": INCLINED_WAKE_TUNING.wave_cycles,
+            "tail_decay_exponent": INCLINED_WAKE_TUNING.tail_decay_exponent,
+            "minimum_patch_activity": INCLINED_WAKE_TUNING.minimum_patch_activity,
+            "approach_fade_end_fraction": INCLINED_WAKE_TUNING.approach_fade_end_fraction,
+            "downstream_fade_start_fraction": INCLINED_WAKE_TUNING.downstream_fade_start_fraction,
+            "cross_track_fade_start_fraction": INCLINED_WAKE_TUNING.cross_track_fade_start_fraction,
+            "tail_decay_gain": INCLINED_WAKE_TUNING.tail_decay_gain
+        }
+    });
+    minor_moon_ring_wake_schema
+        .as_object_mut()
+        .expect("wake schema is an object")
+        .insert("inclined_wake".to_owned(), inclined_wake_schema);
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
         "methods": {

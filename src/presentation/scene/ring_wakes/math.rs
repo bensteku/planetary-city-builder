@@ -1,0 +1,52 @@
+use crate::presentation::DisplayScale;
+use crate::universe::{BodyRecord, RingGenerationOutcome};
+use bevy::math::DVec3;
+
+pub(super) const CLOSE_DETAIL_START_HOST_RADII: f64 = 0.45;
+pub(super) const CLOSE_DETAIL_END_HOST_RADII: f64 = 2.25;
+pub(super) const ACTIVE_WAKE_WEIGHT_EPSILON: f32 = 0.001;
+pub(in crate::presentation) const RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION: f64 = 1.0e-4;
+pub(in crate::presentation) const PHYSICAL_SCALE_TOLERANCE: f64 = 0.0;
+pub(in crate::presentation) const SCALE_MEASUREMENT_ROUNDOFF: f64 = f32::EPSILON as f64 * 8.0;
+
+pub(super) fn generated_ring_profile(
+    body: &BodyRecord,
+) -> Option<&crate::universe::RingSystemProfile> {
+    match body.ring_generation.as_ref()? {
+        RingGenerationOutcome::Generated { profile, .. } => Some(profile),
+        RingGenerationOutcome::NoOccurrence { .. }
+        | RingGenerationOutcome::NoStableRegion { .. } => None,
+    }
+}
+
+pub(super) fn orbit_intersects_ring(
+    orbit: crate::universe::OrbitElements,
+    inner_radius_m: f64,
+    outer_radius_m: f64,
+) -> bool {
+    let periapsis_m = orbit.semi_major_axis_m * (1.0 - orbit.eccentricity);
+    let apoapsis_m = orbit.semi_major_axis_m * (1.0 + orbit.eccentricity);
+    periapsis_m <= outer_radius_m && apoapsis_m >= inner_radius_m
+}
+
+pub(super) fn orbit_plane_normal(orbit: crate::universe::OrbitElements) -> DVec3 {
+    let (sin_node, cos_node) = orbit.longitude_ascending_node_rad.sin_cos();
+    let (sin_inclination, cos_inclination) = orbit.inclination_rad.sin_cos();
+    DVec3::new(
+        sin_node * sin_inclination,
+        -cos_node * sin_inclination,
+        cos_inclination,
+    )
+    .normalize_or_zero()
+}
+
+pub(super) fn smoothstep01_f64(value: f64) -> f64 {
+    let amount = value.clamp(0.0, 1.0);
+    amount * amount * (3.0 - 2.0 * amount)
+}
+
+pub(super) fn physical_radius_scale_factor(display_radius: f32, physical_radius_m: f64) -> f64 {
+    let physical_radius_display = physical_radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT
+        * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER;
+    f64::from(display_radius) / physical_radius_display
+}

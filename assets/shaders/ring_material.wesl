@@ -65,6 +65,12 @@ const RING_MOON_MAX_FLOW_EXPANSION_STRENGTH: f32 = 3.0;
 const RING_MOON_FLOW_EXPANSION_STRENGTH_MULTIPLIER: f32 = 4.0;
 // Mirror WAKE_MAP_INVERSE_ITERATIONS in ring_wake_field.rs.
 const RING_MOON_MAP_INVERSE_ITERATIONS: i32 = 4;
+// Mirror the inclined-wake profile values from ring_wakes/nodes.rs.
+const RING_WAKE_PATCH_MINIMUM_ACTIVITY: f32 = 0.001;
+const RING_WAKE_PATCH_APPROACH_FADE_END_FRACTION: f32 = 0.65;
+const RING_WAKE_PATCH_DOWNSTREAM_FADE_START_FRACTION: f32 = 0.75;
+const RING_WAKE_PATCH_CROSS_TRACK_FADE_START_FRACTION: f32 = 0.72;
+const RING_WAKE_PATCH_TAIL_DECAY_GAIN: f32 = 0.9;
 // Mirror WAKE_EXPANSION_RECOVERY_RADII in ring_wake_field.rs.
 const RING_MOON_EXPANSION_RECOVERY_RADII: f32 = 3.0;
 // Mirror WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII in ring_wake_field.rs.
@@ -95,6 +101,13 @@ struct RingMoonWakeUniform {
     site_profile: vec4<f32>,
 }
 
+struct RingMoonWakePatchUniform {
+    center_activity: vec4<f32>,
+    basis: vec4<f32>,
+    extent_height: vec4<f32>,
+    profile: vec4<f32>,
+}
+
 struct RingDisplayUniform {
     position_transform: vec4<f32>,
     profile: vec4<f32>,
@@ -111,6 +124,8 @@ struct RingDisplayUniform {
     // The CPU ranks all candidates by camera-local wake relevance and packs the best eight.
     moon_wakes: array<RingMoonWakeUniform, 8>,
     moon_wake_count: vec4<u32>,
+    moon_wake_patches: array<RingMoonWakePatchUniform, 16>,
+    moon_wake_patch_count: vec4<u32>,
     gaps: array<vec4<f32>, 4>,
     phase_offsets: array<vec4<f32>, 256>,
     lighting: RingLightingUniform,
@@ -1435,19 +1450,118 @@ fn phase_offset_at(radial_fraction: f32) -> f32 {
     return mix(first_offset, second_offset, fract(table_position));
 }
 
+fn ring_wake_patch_height(patch: RingMoonWakePatchUniform, coordinate: vec2<f32>) -> f32 {
+    let activity = patch.center_activity.z;
+    if activity <= RING_WAKE_PATCH_MINIMUM_ACTIVITY {
+        return 0.0;
+    }
+    let approach = max(patch.extent_height.x, 0.000001);
+    let downstream = max(patch.extent_height.y, 0.000001);
+    let along = select(coordinate.x * approach, coordinate.x * downstream, coordinate.x >= 0.0);
+    let approach_fade = smoothstep(
+        -approach,
+        -RING_WAKE_PATCH_APPROACH_FADE_END_FRACTION * approach,
+        along,
+    );
+    let downstream_fade = 1.0 - smoothstep(
+        RING_WAKE_PATCH_DOWNSTREAM_FADE_START_FRACTION * downstream,
+        downstream,
+        along,
+    );
+    let cross_fade = 1.0 - smoothstep(
+        RING_WAKE_PATCH_CROSS_TRACK_FADE_START_FRACTION,
+        1.0,
+        abs(coordinate.y),
+    );
+    let total_length = approach + downstream;
+    let approach_fraction = clamp(patch.profile.z, 0.01, 0.99);
+    let wave_progress = select(
+        (along / approach + 1.0) * approach_fraction,
+        approach_fraction + along / total_length * (1.0 - approach_fraction),
+        along >= 0.0,
+    );
+    let wave_phase = wave_progress * patch.profile.x * 6.28318530718 + patch.profile.y;
+    let tail_progress = max(along / downstream, 0.0);
+    let tail_decay = exp(
+        -pow(tail_progress, max(patch.profile.w, 0.25)) * RING_WAKE_PATCH_TAIL_DECAY_GAIN,
+    );
+    return patch.extent_height.w
+        * activity
+        * patch.center_activity.w
+        * approach_fade
+        * downstream_fade
+        * cross_fade
+        * tail_decay
+        * sin(wave_phase);
+}
+
+fn ring_wake_patch_masks_position(ring_position: vec2<f32>) -> bool {
+    let patch_count = min(ring_display.moon_wake_patch_count.x, 16u);
+    let outer_radius_display = ring_display.closeup_camera.w
+        * ring_display.lighting.profile.y;
+    let position_display = ring_position * outer_radius_display;
+    for (var patch_index = 0u; patch_index < patch_count; patch_index += 1u) {
+        let patch = ring_display.moon_wake_patches[patch_index];
+        if patch.center_activity.z > RING_WAKE_PATCH_MINIMUM_ACTIVITY {
+            let offset = position_display - patch.center_activity.xy;
+            let along = dot(offset, patch.basis.xy);
+            let cross_track = dot(offset, patch.basis.zw);
+            let inside = along >= -patch.extent_height.x * 1.02
+                && along <= patch.extent_height.y * 1.02
+                && abs(cross_track) <= patch.extent_height.z * 1.02;
+            if inside {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 @vertex
 fn vertex(vertex_input: Vertex) -> VertexOutput {
     let vertex_index = vertex_input.instance_index;
     var vertex = decompress_vertex(vertex_input, vertex_index);
 
-    // The shared mesh is a flat annulus with a normalized inner radius of 0.5.
-    // Map that edge to this profile's generated inner radius without creating
-    // geometric thickness. The fragment coordinate is exported after this map.
-    let mesh_radius = length(vertex.position.xy);
-    let radial_fraction = clamp((mesh_radius - 0.5) * 2.0, 0.0, 1.0);
-    let mapped_radius = mix(ring_display.profile.x, 1.0, radial_fraction);
-    vertex.position = vec3<f32>(normalize(vertex.position.xy) * mapped_radius, 0.0);
-    vertex.normal = vec3<f32>(0.0, 0.0, 1.0);
+    var patch_slot = 0u;
+    @if(VERTEX_UVS_B) {
+        patch_slot = min(u32(vertex.uv_b.x), 15u);
+        let patch = ring_display.moon_wake_patches[patch_slot];
+        let coordinate = vertex.position.xy;
+        let approach = max(patch.extent_height.x, 0.000001);
+        let downstream = max(patch.extent_height.y, 0.000001);
+        let along = select(coordinate.x * approach, coordinate.x * downstream, coordinate.x >= 0.0);
+        let cross_track = coordinate.y * patch.extent_height.z;
+        let ring_position = patch.center_activity.xy
+            + patch.basis.xy * along
+            + patch.basis.zw * cross_track;
+        let outer_radius_display = max(
+            ring_display.closeup_camera.w * ring_display.lighting.profile.y,
+            0.000001,
+        );
+        let height = ring_wake_patch_height(patch, coordinate);
+        let difference = max(min(min(approach, downstream), patch.extent_height.z) * 0.002, 0.000001);
+        let along_scale = select(approach, downstream, coordinate.x >= 0.0);
+        let along_step = difference / max(along_scale, 0.000001);
+        let cross_step = difference / max(patch.extent_height.z, 0.000001);
+        let along_slope = (
+            ring_wake_patch_height(patch, coordinate + vec2<f32>(along_step, 0.0))
+                - ring_wake_patch_height(patch, coordinate - vec2<f32>(along_step, 0.0))
+        ) / (2.0 * difference);
+        let cross_slope = (
+            ring_wake_patch_height(patch, coordinate + vec2<f32>(0.0, cross_step))
+                - ring_wake_patch_height(patch, coordinate - vec2<f32>(0.0, cross_step))
+        ) / (2.0 * difference);
+        let local_gradient = -patch.basis.xy * along_slope - patch.basis.zw * cross_slope;
+        vertex.position = vec3<f32>(ring_position / outer_radius_display, height / outer_radius_display);
+        vertex.normal = normalize(vec3<f32>(local_gradient, 1.0));
+    } @else {
+        // The shared mesh is a flat annulus with a normalized inner radius of 0.5.
+        let mesh_radius = length(vertex.position.xy);
+        let radial_fraction = clamp((mesh_radius - 0.5) * 2.0, 0.0, 1.0);
+        let mapped_radius = mix(ring_display.profile.x, 1.0, radial_fraction);
+        vertex.position = vec3<f32>(normalize(vertex.position.xy) * mapped_radius, 0.0);
+        vertex.normal = vec3<f32>(0.0, 0.0, 1.0);
+    }
 
     let world_from_local = mesh_functions::get_world_from_local(vertex_index);
     var out: VertexOutput;
@@ -1467,7 +1581,9 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     );
     let camera_relative_world = ring_display.basis_u.xyz * plane_offset.x
         + ring_display.basis_v.xyz * plane_offset.y
-        - ring_display.basis_n.xyz * ring_display.closeup_camera.z;
+        + ring_display.basis_n.xyz * (
+            vertex.position.z * outer_radius_display - ring_display.closeup_camera.z
+        );
     let camera_relative_view = direction_world_to_view(camera_relative_world);
     out.position = position_view_to_clip(camera_relative_view);
 @if(PREPASS_PIPELINE) {
@@ -1486,6 +1602,8 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
 @if(VERTEX_UVS_A)
     // Every ring fragment uses the actual post-remap ring-plane position.
     out.uv = vertex.position.xy;
+@if(VERTEX_UVS_B)
+    out.uv_b = vec2<f32>(f32(patch_slot), 0.0);
 @if(VERTEX_COLORS)
     out.color = vec4<f32>(1.0);
     return out;
@@ -1507,7 +1625,18 @@ fn fragment(
     let radial_footprint = max(fwidth(radial_fraction), 0.00001);
     let inner_coverage = smoothstep(0.0, radial_footprint, radial_fraction);
     let outer_coverage = 1.0 - smoothstep(1.0 - radial_footprint, 1.0, radial_fraction);
-    let edge_coverage = inner_coverage * outer_coverage;
+    var edge_coverage = inner_coverage * outer_coverage;
+    var apply_wake_patch_mask = true;
+    @if(VERTEX_UVS_B) {
+        apply_wake_patch_mask = false;
+    }
+    if apply_wake_patch_mask {
+        if ring_display.moon_wake_patch_count.x > 0u
+            && ring_wake_patch_masks_position(ring_position)
+        {
+            edge_coverage = 0.0;
+        }
+    }
     let seed_offset = f32(ring_display.seed.y % 256u) * 0.024543693;
     let static_angle = atan2(ring_position.y, ring_position.x);
 
@@ -1573,7 +1702,10 @@ fn fragment(
     // move through them. The smooth annulus shading remains static in this step.
     let optical_depth = max(0.0, ring_display.profile.y * band_density * gap_density);
     let plane_side = select(-1.0, 1.0, is_front);
-    let plane_normal = normalize(ring_display.basis_n.xyz) * plane_side;
+    var plane_normal = normalize(ring_display.basis_n.xyz) * plane_side;
+    @if(VERTEX_UVS_B) {
+        plane_normal = normalize(in.world_normal) * plane_side;
+    }
     let view_cosine = max(abs(dot(plane_normal, pbr_input.V)), 0.075);
     let continuous_alpha = (1.0 - exp(-optical_depth / view_cosine)) * edge_coverage;
     let material_luminance = dot(ring_display.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));

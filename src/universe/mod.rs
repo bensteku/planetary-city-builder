@@ -26,8 +26,9 @@ pub use model::{
     SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SpinState, SystemId, ValueRange,
 };
 pub use orbit::{
-    OrbitEvaluationError, OrbitalPosition, SystemBodyPosition, SystemFramePosition,
-    SystemPositionError, evaluate_system_positions, evaluate_system_positions_with_frames,
+    OrbitEvaluationError, OrbitalPlaneCrossing, OrbitalPosition, SystemBodyPosition,
+    SystemFramePosition, SystemPositionError, evaluate_system_positions,
+    evaluate_system_positions_with_frames, orbital_plane_crossings,
 };
 pub use snapshot::{
     GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION, GeneratedSystemSnapshot, GeneratedSystemSnapshotError,

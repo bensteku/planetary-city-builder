@@ -46,3 +46,13 @@ Record generator versions and parameters. Start with repeatability in a pinned b
 
 A seed is not a save format by itself. Future saves must preserve player modifications and any generated baseline data that cannot safely be reconstructed after generator changes. Versioned algorithms, baseline snapshots or migration policies are future choices; do not silently regenerate established worlds with incompatible rules.
 
+### 5.5 Celestial-body naming
+
+**DECIDED — generated names.** Planets, moons and minor moons receive names by weighted random selection from offline, static name lists. The lists are authored through iterative work with the project owner and AI agent, rather than fetched from an online service. They may cover themes such as mythologies (Greek, Chinese, Mesopotamian, Polynesian and others), historical figures (including scientists, generals, statespeople and businesspeople), and cultural identities at both broad and local scales (for example, Italian, German, Bantu, Arabian, Venetian, Florentine or Singaporean).
+
+Lists must use an easy-to-edit plaintext or similarly lightweight format. The game discovers available lists in a designated folder and displays and uses the discovered lists without requiring each list to be registered in code. The exact file format and schema remain open until implementation.
+
+An entry may include optional conditional weight modifiers based on attributes of the body being named. These modifiers can increase or reduce an entry's chance, or make it ineligible for a body; for example, a name could be restricted to gas giants, exceptionally hot planets or bodies in the system's outer regions. The supported attributes and modifier rules can evolve as the generation model develops.
+
+When naming controls are introduced, players can choose which lists are active as a global default and override that choice for an individual system. This allows different systems to use distinct naming themes. The UI must also allow players to rename any game object arbitrarily; generated names are defaults, not restrictions on player-authored names.
+
