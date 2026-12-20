@@ -82,6 +82,7 @@ pub(super) fn ring_plane_distance_weight(
     1.0 - smoothstep01_f64((distance_m - contact_half_extent_m) / fade_range_m)
 }
 
+/// Dimensionless display-radius / physical-radius ratio; physical radius is converted to display units first.
 pub(super) fn physical_radius_scale_factor(display_radius: f32, physical_radius_m: f64) -> f64 {
     let physical_radius_display = physical_radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT
         * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER;

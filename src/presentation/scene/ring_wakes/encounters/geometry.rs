@@ -93,6 +93,7 @@ pub(in crate::presentation::scene::ring_wakes) fn evaluate_ring_plane_nodes(
         }
 
         let position_system_m = direction * radius_m;
+        // Keplerian speed scale in physical meters/second (semi-major axis in meters × mean motion in 1/s).
         let velocity_scale =
             orbit.semi_major_axis_m * mean_motion / (1.0 - orbit.eccentricity.powi(2)).sqrt();
         let velocity_system_m_s = velocity_scale

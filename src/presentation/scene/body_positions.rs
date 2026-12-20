@@ -1,4 +1,6 @@
-use super::ring_aware_orbits::{MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping};
+use super::ring_aware_orbits::{
+    MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
+};
 use super::{
     apparent_extent::rendered_body_extent, appearance::presentation_illumination_gain,
     camera_aim::camera_transform, state::PresentationState,
@@ -11,6 +13,7 @@ use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord, OrbitalPosition,
 use bevy::math::{DVec3, Vec3};
 use bevy::prelude::Query;
 
+/// Dimensionless multiplier on a minor moon's adaptive display-space radius while its host is focused.
 pub(in crate::presentation) const ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR: f32 = 1.0 / 3.0;
 
 pub(super) fn update_body_positions(
@@ -46,6 +49,15 @@ pub(super) fn update_body_positions(
         .then_some(body.parent)
         .flatten()
     });
+    let focused_major_moon_host_id = focused_body_id
+        .and_then(|focused_id| {
+            presentation
+                .bodies
+                .iter()
+                .find(|candidate| candidate.body_id == focused_id)
+        })
+        .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
+        .and_then(|_| focused_parent_id);
 
     for index in 0..presentation.bodies.len() {
         let (
@@ -124,7 +136,8 @@ pub(super) fn update_body_positions(
         let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
             && is_moon
             && (focused_body_id == Some(body_id)
-                || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id)));
+                || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))
+                || (body.kind == BodyKind::MinorMoon && body.parent == focused_major_moon_host_id));
         let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
             0.0
         } else {
@@ -166,6 +179,7 @@ pub(super) fn update_body_positions(
             (Some(parent_index), None, Some(orbit)) => {
                 let parent = &presentation.bodies[parent_index];
                 if let Ok(parent_body) = body_records.get(parent.domain_entity) {
+                    // Dimensionless multiplier on display-space orbit offsets, never physical meters.
                     let spacing_scale = if is_moon { 1.0 } else { context_spacing_scale };
                     match orbit.position_at_seconds(
                         parent_body.mass_kg,
@@ -294,7 +308,7 @@ pub(super) fn update_body_positions(
             display_scale.map_body_radius_blended(body.radius_m, body_kind, radius_blend);
         if display_scale.mode() == ScaleMode::Adaptive
             && body_kind == BodyKind::MinorMoon
-            && body.parent == focused_body_id
+            && (body.parent == focused_body_id || body.parent == focused_major_moon_host_id)
         {
             display_radius *= ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
         }
@@ -361,9 +375,56 @@ pub(super) fn update_body_positions(
         presentation.orbit_bounds.push(orbit_bound);
         presentation.system_pan_radius = presentation.system_pan_radius.max(orbit_bound);
     }
+
+    let Some(focused_body_id) = focused_body_id else {
+        return;
+    };
+    let Some(focused_major_moon_index) = presentation
+        .bodies
+        .iter()
+        .position(|body| body.body_id == focused_body_id)
+    else {
+        return;
+    };
+    let (focused_kind, host_index, scale) = {
+        let focused_major_moon = &presentation.bodies[focused_major_moon_index];
+        (
+            focused_major_moon.kind,
+            focused_major_moon.parent_index,
+            focused_major_moon.presentation_orbit_scale_factor,
+        )
+    };
+    if !matches!(focused_kind, BodyKind::RockyMoon | BodyKind::IcyMoon) {
+        return;
+    }
+    let Some(host_index) = host_index else {
+        return;
+    };
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    let host_display_position = presentation.display_positions[host_index];
+    let host_physical_position = presentation.physical_positions_m[host_index];
+    for (index, body_link) in presentation.bodies.iter().enumerate() {
+        if body_link.kind != BodyKind::MinorMoon || body_link.parent_index != Some(host_index) {
+            continue;
+        }
+        let Some(physical_position) = presentation.physical_positions_m.get(index).copied() else {
+            continue;
+        };
+        let physical_offset = physical_position - host_physical_position;
+        let physical_offset = OrbitalPosition {
+            x_m: physical_offset.x,
+            y_m: physical_offset.y,
+            z_m: physical_offset.z,
+        };
+        presentation.display_positions[index] =
+            host_display_position + scale_orbital_offset(physical_offset, scale);
+    }
 }
 
 fn display_mapping_scale(physical_offset: OrbitalPosition, display_offset: Vec3) -> f64 {
+    // Returns a dimensionless ratio: display units / physical display units (10^10 meters).
     let physical_distance_display = physical_offset
         .x_m
         .hypot(physical_offset.y_m)
@@ -375,4 +436,5 @@ fn display_mapping_scale(physical_offset: OrbitalPosition, display_offset: Vec3)
         f64::NAN
     }
 }
+
 use bevy::prelude::*;

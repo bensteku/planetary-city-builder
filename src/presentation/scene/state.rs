@@ -127,7 +127,9 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) presentation_radius: f32,
     /// Rendered apoapsis offset from this body's immediate parent.
     pub(in crate::presentation::scene) local_orbit_bound: f32,
+    /// Dimensionless multiplier on this body's already-mapped display-space orbit offset.
     pub(in crate::presentation) local_orbit_display_scale: f32,
+    /// Display-space distance / physical distance in display units; convert meter offsets by dividing by METERS_PER_DISPLAY_UNIT first.
     pub(in crate::presentation) presentation_orbit_scale_factor: f64,
     pub(in crate::presentation) domain_entity: Entity,
     pub(in crate::presentation) proxy_entity: Entity,

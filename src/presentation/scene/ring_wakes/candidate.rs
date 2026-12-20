@@ -349,6 +349,7 @@ pub(super) fn evaluate_one_wake(
         "eligible"
     };
     diagnostics.wake_weight = wake_weight;
+    // Host-local conversion from physical meters to display units (display units/meter).
     let display_per_host_radius = f64::from(host_display_radius) / host.radius_m;
     let proxy_equatorial_semiaxis_display =
         proxy_equatorial_semiaxis_host_radii * f64::from(host_display_radius);

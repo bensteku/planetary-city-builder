@@ -1,7 +1,9 @@
 use super::{
     appearance::solar_luminous_power_lm,
     geometry::{adaptive_orbit_path_points, orbit_color},
-    ring_aware_orbits::{MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping},
+    ring_aware_orbits::{
+        MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
+    },
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight, UiOverlayState},
     unresolved_visibility::draw_unresolved_markers,
 };
@@ -10,7 +12,7 @@ use crate::presentation::{
     navigation::{NavigationMode, NavigationState},
 };
 use crate::universe::GeneratedSystemMetadata;
-use crate::universe::{BodyKind, BodyRecord};
+use crate::universe::{BodyKind, BodyRecord, OrbitalPosition};
 use bevy::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -38,6 +40,27 @@ pub(super) fn update_orbit_visuals(
     )
     .then_some(navigation.selected_body)
     .flatten();
+    let focused_major_moon_host_id = focused_body_id
+        .and_then(|focused_id| {
+            presentation
+                .bodies
+                .iter()
+                .find(|candidate| candidate.body_id == focused_id)
+        })
+        .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
+        .and_then(|focused| focused.parent_index)
+        .and_then(|parent_index| presentation.bodies.get(parent_index))
+        .map(|parent| parent.body_id);
+    let focused_major_moon_orbit_scale = focused_body_id
+        .and_then(|focused_id| {
+            presentation
+                .bodies
+                .iter()
+                .find(|candidate| candidate.body_id == focused_id)
+        })
+        .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
+        .map(|focused| focused.presentation_orbit_scale_factor)
+        .filter(|scale| scale.is_finite() && *scale > 0.0);
     let minor_zoom_active = navigation.minor_closeup_restore_scale().is_some();
     let visible_body_count = if ui_overlays.visible {
         presentation.bodies.len()
@@ -59,7 +82,8 @@ pub(super) fn update_orbit_visuals(
         let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
             && is_moon
             && (focused_body_id == Some(body_link.body_id)
-                || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id)));
+                || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))
+                || (body.kind == BodyKind::MinorMoon && body.parent == focused_major_moon_host_id));
         let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
             0.0
         } else {
@@ -118,12 +142,19 @@ pub(super) fn update_orbit_visuals(
                     None,
                 )
             };
+        // Dimensionless multiplier on display-space path offsets, never physical meters.
         let context_spacing_scale = if is_moon {
             1.0
         } else {
             display_scale.adaptive_context_spacing_scale()
         };
-        let map_offset = |physical_offset| {
+        let map_offset = |physical_offset: OrbitalPosition| {
+            if body.kind == BodyKind::MinorMoon
+                && body.parent == focused_major_moon_host_id
+                && let Some(scale) = focused_major_moon_orbit_scale
+            {
+                return scale_orbital_offset(physical_offset, scale);
+            }
             if let Some(parent_body) = orbit_parent_body {
                 map_moon_orbit_offset(
                     &display_scale,

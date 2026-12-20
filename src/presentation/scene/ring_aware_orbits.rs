@@ -4,8 +4,21 @@ use bevy::prelude::Vec3;
 
 #[derive(Clone, Copy)]
 pub(super) struct MoonOrbitMapping {
+    /// Host radius in system-scene display units.
     pub(super) parent_display_radius: f32,
+    /// Dimensionless multiplier applied after mapping an orbit offset into display units.
     pub(super) orbit_display_scale: f32,
+}
+
+/// Apply a scale measured in display units per physical display unit to a meter-valued offset.
+/// The returned offset is in system-scene display units; the conversion divides by meters/display unit.
+pub(super) fn scale_orbital_offset(physical_offset: OrbitalPosition, scale: f64) -> Vec3 {
+    let display_units_per_meter = scale / DisplayScale::METERS_PER_DISPLAY_UNIT;
+    Vec3::new(
+        (physical_offset.x_m * display_units_per_meter) as f32,
+        (physical_offset.y_m * display_units_per_meter) as f32,
+        (physical_offset.z_m * display_units_per_meter) as f32,
+    )
 }
 
 /// Return the parent radius and constant orbit expansion shared by moon positions and paths.
@@ -39,6 +52,7 @@ pub(super) fn moon_orbit_mapping(
 
     let ring_outer_display_radius =
         (profile.outer_radius_m / host.radius_m * f64::from(host_display_radius)) as f32;
+    // Dimensionless multiplier on the mapped system-scene orbit offset.
     let orbit_scale = display_scale.ring_clearance_orbit_scale(
         orbit,
         moon.kind,
@@ -77,6 +91,7 @@ pub(super) fn map_moon_orbit_offset(
         && mapping.parent_display_radius.is_finite()
         && mapping.parent_display_radius > 0.0
     {
+        // Host-local mapping from physical meters to system-scene display units (display units/meter).
         let host_display_per_meter = f64::from(mapping.parent_display_radius) / host.radius_m;
         return Vec3::new(
             (physical_offset.x_m * host_display_per_meter) as f32,

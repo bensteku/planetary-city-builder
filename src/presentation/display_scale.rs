@@ -6,12 +6,16 @@ use crate::universe::{
 };
 
 const PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = 0.3 * ASTRONOMICAL_UNIT_M;
+/// Presentation-mode logarithmic orbit coefficient, in system-scene display units.
 const PLANET_ORBIT_LOG_SCALE: f64 = 14.0;
 const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = ASTRONOMICAL_UNIT_M;
+/// Adaptive mapped distance in system-scene display units at the reference AU.
 const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE: f64 = 20.5;
 const ADAPTIVE_PLANET_ORBIT_EXPONENT: f64 = 0.43;
 const MOON_ORBIT_REFERENCE_DISTANCE_M: f64 = 100_000_000.0;
+/// Moon-orbit logarithmic coefficient, in system-scene display units.
 const MOON_ORBIT_LOG_SCALE: f64 = 0.35;
+/// Minimum center-to-center moon-orbit clearance, in system-scene display units.
 const MOON_ORBIT_CLEARANCE: f64 = 0.2;
 const FULL_PHYSICAL_BLEND_DISTANCE: f32 = 1.0e-4;
 const MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE: f32 = 32.0;
@@ -47,7 +51,9 @@ impl Default for DisplayScale {
 }
 
 impl DisplayScale {
+    /// Physical meters represented by one system-scene display-space unit.
     pub const METERS_PER_DISPLAY_UNIT: f64 = 10_000_000_000.0;
+    /// Dimensionless enlargement applied to physical radii when mapping meters into display units.
     pub const PHYSICAL_RADIUS_MULTIPLIER: f64 = 1.05;
     /// Matches the gas-giant close-up crop for detailed stellar surface views.
     pub const STAR_MAX_VIEW_FRACTION: f32 = 2.0;
@@ -55,6 +61,7 @@ impl DisplayScale {
     /// Gas-giant close views crop the opaque cloud-top sphere while keeping the camera outside it.
     pub const GAS_GIANT_MAX_VIEW_FRACTION: f32 = 2.0;
     pub const MINOR_BODY_MAX_VIEW_FRACTION: f32 = 0.85;
+    /// Dimensionless display-space radius multiplier for moons in adaptive mode.
     const ADAPTIVE_MOON_RADIUS_FACTOR: f32 = 0.80;
 
     const ADAPTIVE_ZOOM_WAYPOINTS: [(f32, f32); 10] = [
@@ -247,6 +254,7 @@ impl DisplayScale {
                     + MOON_ORBIT_LOG_SCALE * (distance_m / MOON_ORBIT_REFERENCE_DISTANCE_M).ln_1p()
             }
         };
+        // Maps physical orbital offsets in meters to system-scene display units (display units/meter).
         let factor = display_distance / distance_m;
         Vec3::new(
             (physical_offset_m.x_m * factor) as f32,
@@ -333,6 +341,7 @@ impl DisplayScale {
         let visible_gap = MOON_ORBIT_CLEARANCE as f32 * (1.0 - blend);
         let required_periapsis =
             ring_outer_display_radius + body_display_radius.max(0.0) + visible_gap;
+        // Dimensionless display-space multiplier: both distances are system-scene display units.
         let scale = required_periapsis / mapped_periapsis;
         if scale.is_finite() {
             scale.max(1.0)

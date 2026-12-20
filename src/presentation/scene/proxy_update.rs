@@ -74,6 +74,7 @@ pub(super) fn update_body_proxies(
             / DisplayScale::METERS_PER_DISPLAY_UNIT)
             .as_vec3();
         let physical_radius = (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32;
+        // Dimensionless mapping from system display units to physical display units.
         let physical_per_display_unit = physical_radius / display_radius;
         let physical_offset = physical_center - display_position * physical_per_display_unit;
         let position_transform = Vec4::new(
