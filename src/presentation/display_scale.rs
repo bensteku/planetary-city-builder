@@ -13,6 +13,10 @@ const ADAPTIVE_PLANET_ORBIT_EXPONENT: f64 = 0.43;
 const MOON_ORBIT_REFERENCE_DISTANCE_M: f64 = 100_000_000.0;
 const MOON_ORBIT_LOG_SCALE: f64 = 0.35;
 const MOON_ORBIT_CLEARANCE: f64 = 0.2;
+const FULL_PHYSICAL_BLEND_DISTANCE: f32 = 1.0e-4;
+const MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE: f32 = 32.0;
+const STANDARD_SCALE_BLEND_RATE: f32 = 8.0;
+const MINOR_FOCUS_SCALE_BLEND_RATE: f32 = 32.0;
 
 /// Chooses which display-space scale profile the system scene uses.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -83,7 +87,7 @@ impl DisplayScale {
         target_scale: f32,
     ) {
         let target = target_scale.clamp(1.0, 16.0);
-        let amount = 1.0 - (-8.0 * delta_seconds.max(0.0)).exp();
+        let amount = 1.0 - (-STANDARD_SCALE_BLEND_RATE * delta_seconds.max(0.0)).exp();
         self.adaptive_context_spacing_scale +=
             (target - self.adaptive_context_spacing_scale) * amount;
         if (target - self.adaptive_context_spacing_scale).abs() < 1.0e-4 {
@@ -138,13 +142,21 @@ impl DisplayScale {
     }
 
     /// Smooth the render-only scale toward the profile selected by camera zoom or mode.
-    pub fn advance(&mut self, delta_seconds: f32, camera_distance: f32) {
+    pub fn advance(&mut self, delta_seconds: f32, camera_distance: f32, minor_zoom_active: bool) {
         let target = match self.mode {
+            ScaleMode::Adaptive if minor_zoom_active => {
+                Self::minor_focus_adaptive_blend(camera_distance)
+            }
             ScaleMode::Adaptive => Self::adaptive_blend(camera_distance),
             ScaleMode::Presentation => 0.0,
             ScaleMode::Physical => 1.0,
         };
-        let amount = 1.0 - (-8.0 * delta_seconds.max(0.0)).exp();
+        let blend_rate = if minor_zoom_active {
+            MINOR_FOCUS_SCALE_BLEND_RATE
+        } else {
+            STANDARD_SCALE_BLEND_RATE
+        };
+        let amount = 1.0 - (-blend_rate * delta_seconds.max(0.0)).exp();
         self.blend += (target - self.blend) * amount;
         if (target - self.blend).abs() < 1.0e-5 {
             self.blend = target;
@@ -156,8 +168,15 @@ impl DisplayScale {
         if camera_distance >= Self::ADAPTIVE_ZOOM_WAYPOINTS[0].0 {
             return 0.0;
         }
-        if camera_distance <= Self::ADAPTIVE_ZOOM_WAYPOINTS[9].0 {
-            return Self::ADAPTIVE_ZOOM_WAYPOINTS[9].1;
+        let (physical_blend_start_distance, physical_blend_start) =
+            Self::ADAPTIVE_ZOOM_WAYPOINTS[9];
+        if camera_distance <= FULL_PHYSICAL_BLEND_DISTANCE {
+            return 1.0;
+        }
+        if camera_distance <= physical_blend_start_distance {
+            let amount = (physical_blend_start_distance / camera_distance.max(1.0e-30)).ln()
+                / (physical_blend_start_distance / FULL_PHYSICAL_BLEND_DISTANCE).ln();
+            return physical_blend_start + (1.0 - physical_blend_start) * smoothstep(amount);
         }
 
         for pair in Self::ADAPTIVE_ZOOM_WAYPOINTS.windows(2) {
@@ -170,6 +189,18 @@ impl DisplayScale {
             }
         }
         0.0
+    }
+
+    fn minor_focus_adaptive_blend(camera_distance: f32) -> f32 {
+        if !camera_distance.is_finite() || camera_distance >= MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE {
+            return 0.0;
+        }
+        if camera_distance <= FULL_PHYSICAL_BLEND_DISTANCE {
+            return 1.0;
+        }
+        let amount = (camera_distance / FULL_PHYSICAL_BLEND_DISTANCE).ln()
+            / (MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE / FULL_PHYSICAL_BLEND_DISTANCE).ln();
+        1.0 - smoothstep(amount)
     }
 
     /// Maps a parent-relative offset to display space while preserving its direction.

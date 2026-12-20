@@ -1,12 +1,13 @@
 use super::{
     appearance::CloudWindSpeedMultiplier,
+    camera_aim::{camera_transform, look_at_body, next_major_body_look_target},
     frame_edit::apply_frame_edit,
     navigation::{
         FocusFrame, body_candidates, focus_target_for_body, navigation_anchor_position,
         retarget_focused_body_for_scale_mode, vertical_fov,
     },
     ring_motion::RingMotionClock,
-    state::PresentationState,
+    state::{PresentationState, UiOverlayState},
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -82,6 +83,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
     logical_viewport: Vec2,
     physical_viewport: Vec2,
     presentation: &mut PresentationState,
+    ui_overlays: &mut UiOverlayState,
     body_records: &Query<&BodyRecord>,
 ) -> Result<(), String> {
     action.validate()?;
@@ -100,9 +102,10 @@ pub(in crate::presentation::scene) fn apply_game_action(
             body_candidates(presentation),
         ),
         GameAction::ZoomCamera { wheel_steps } => {
+            let current_camera_transform = camera_transform(navigation, presentation);
             let centered_body = camera
                 .viewport_to_world(
-                    &GlobalTransform::from(navigation.pose.transform()),
+                    &GlobalTransform::from(current_camera_transform),
                     logical_viewport * 0.5,
                 )
                 .ok()
@@ -134,11 +137,10 @@ pub(in crate::presentation::scene) fn apply_game_action(
                     );
                     let max_view_fraction =
                         display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
-                    let camera_position = navigation.pose.transform().translation;
-                    let view_direction =
-                        (navigation.pose.target - camera_position).try_normalize()?;
+                    let camera_position = current_camera_transform.translation;
+                    let view_direction = current_camera_transform.forward().as_vec3();
                     let body_depth_from_target =
-                        (body_center - navigation.pose.target).dot(view_direction);
+                        (body_center - camera_position).dot(view_direction);
                     let framing_distance =
                         radius / (max_view_fraction * (vertical_fov(projection) * 0.5).tan());
                     Some((framing_distance - body_depth_from_target).max(1.0e-5))
@@ -165,7 +167,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
             }
             let previous_scale = display_scale.mode();
             if target_kind == crate::universe::BodyKind::MinorMoon {
-                display_scale.set_mode(ScaleMode::Physical);
+                display_scale.set_mode(ScaleMode::Adaptive);
             }
             let focus_target = focus_target_for_body(
                 body_id,
@@ -186,14 +188,34 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 navigation.start_focus(focus_target);
             }
         }
+        GameAction::LookAtBody { body_id } => {
+            look_at_body(body_id, navigation, presentation, anchor_position)?;
+        }
+        GameAction::CycleMajorBodyLookTarget => {
+            let body_id = next_major_body_look_target(navigation, presentation)
+                .ok_or_else(|| "the current scene has no major bodies to look at".to_owned())?;
+            look_at_body(body_id, navigation, presentation, anchor_position)?;
+            info!("camera look target: {body_id}");
+        }
         GameAction::ReturnToOverview => navigation.return_to_overview(),
         GameAction::ClearSelection => navigation.clear_selection(),
+        GameAction::ToggleUiOverlays => {
+            ui_overlays.visible = !ui_overlays.visible;
+            info!(
+                "UI overlays: {}",
+                if ui_overlays.visible {
+                    "shown"
+                } else {
+                    "hidden"
+                }
+            );
+        }
         GameAction::CycleScaleMode => {
             if navigation.minor_closeup_restore_scale().is_some() {
                 display_scale.set_mode(navigation.minor_closeup_restore_scale().unwrap());
                 let selected = display_scale.cycle_mode();
                 navigation.set_minor_closeup_restore_scale(selected);
-                display_scale.set_mode(ScaleMode::Physical);
+                display_scale.set_mode(ScaleMode::Adaptive);
                 info!("scale mode after minor-body close-up: {selected:?}");
             } else {
                 info!("scale mode: {:?}", display_scale.cycle_mode());
@@ -235,7 +257,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
         GameAction::SetScaleMode { mode } => {
             if navigation.minor_closeup_restore_scale().is_some() {
                 navigation.set_minor_closeup_restore_scale(mode);
-                display_scale.set_mode(ScaleMode::Physical);
+                display_scale.set_mode(ScaleMode::Adaptive);
             } else {
                 display_scale.set_mode(mode);
                 retarget_focused_body_for_scale_mode(

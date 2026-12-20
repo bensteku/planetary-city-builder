@@ -4,6 +4,7 @@ use super::{
         GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial, StormMotionUniforms,
         evaluate_jet_phases, evaluate_storm_motion,
     },
+    camera_aim::camera_transform,
     geometry::{
         MINOR_BODY_LOD_LEVEL_COUNT, MinorBodyShapeMeshCache, smoothstep01,
         sphere_lod_for_projected_diameter,
@@ -11,9 +12,10 @@ use super::{
     navigation::vertical_fov,
     parent_shadow::parent_shadow_uniform,
     state::{
-        MinorBodyLocalView, MutableBodyRenderProxies, PresentationState, PrimaryWindowSingle,
-        SceneCameraSingle, SharedSphereMeshes,
+        MutableBodyRenderProxies, PresentationState, PrimaryWindowSingle, SceneCameraSingle,
+        SharedSphereMeshes,
     },
+    unresolved_visibility::evaluate_unresolved_marker,
 };
 use crate::presentation::{DisplayScale, navigation::NavigationState};
 use crate::universe::{BodyKind, BodyRecord, SandboxClock};
@@ -29,7 +31,7 @@ pub(super) fn update_body_proxies(
     window: PrimaryWindowSingle,
     sphere_meshes: Res<SharedSphereMeshes>,
     minor_body_mesh_cache: Res<MinorBodyShapeMeshCache>,
-    presentation: Res<PresentationState>,
+    mut presentation: ResMut<PresentationState>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     body_records: Query<&BodyRecord>,
     mut render_proxies: MutableBodyRenderProxies,
@@ -43,22 +45,14 @@ pub(super) fn update_body_proxies(
         )
         .y as f32;
     let vertical_fov_rad = vertical_fov(projection);
-    let camera_position = navigation.pose.transform().translation;
-    let view_direction = (navigation.pose.target - camera_position)
-        .try_normalize()
-        .unwrap_or(Vec3::NEG_Y);
+    let active_camera_transform = camera_transform(&navigation, &presentation);
+    let camera_position = active_camera_transform.translation;
+    let view_direction = active_camera_transform.forward().as_vec3();
     let simulated_frame_delta_seconds = if clock.is_paused() {
         0.0
     } else {
         (clock.time_scale() * time.delta_secs_f64()).max(0.0)
     };
-    let local_host_index = presentation.minor_body_local_view.and_then(|view| {
-        presentation
-            .bodies
-            .iter()
-            .position(|body| body.body_id == view.host_id)
-    });
-
     for index in 0..presentation.bodies.len() {
         let body_link = presentation.bodies[index].clone();
         let Ok(body) = body_records.get(body_link.domain_entity) else {
@@ -99,6 +93,17 @@ pub(super) fn update_body_proxies(
         } else {
             0.0
         };
+        let unresolved_marker = evaluate_unresolved_marker(
+            index,
+            projected_diameter_px,
+            camera_position,
+            &presentation,
+            &body_records,
+        );
+        presentation.bodies[index].projected_diameter_px = projected_diameter_px;
+        presentation.bodies[index].reflected_pixel_flux_estimate =
+            unresolved_marker.reflected_pixel_flux_estimate;
+        presentation.bodies[index].unresolved_marker_alpha = unresolved_marker.marker_alpha;
         let (requested_lod_index, requested_morph) =
             sphere_lod_for_projected_diameter(projected_diameter_px);
         let custom_shape_meshes = body
@@ -210,14 +215,7 @@ pub(super) fn update_body_proxies(
             render_proxies.get_mut(body_link.proxy_entity)
         {
             debug_assert_eq!(proxy.body_id, body_link.body_id);
-            *visibility = if presentation
-                .minor_body_local_view
-                .is_none_or(|view| is_local_context_body(&body_link, view, local_host_index))
-            {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
+            *visibility = Visibility::Visible;
             if proxy.mesh_lod_index != mesh_lod_index || mesh.0 != mesh_handle {
                 mesh.0 = mesh_handle;
                 proxy.mesh_lod_index = mesh_lod_index;
@@ -232,15 +230,4 @@ pub(super) fn update_body_proxies(
             );
         }
     }
-}
-
-fn is_local_context_body(
-    body: &super::state::PresentationBody,
-    view: MinorBodyLocalView,
-    host_index: Option<usize>,
-) -> bool {
-    body.kind == BodyKind::Star
-        || body.body_id == view.body_id
-        || body.body_id == view.host_id
-        || body.parent_index == host_index
 }

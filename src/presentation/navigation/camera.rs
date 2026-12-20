@@ -15,8 +15,6 @@ use super::camera_pose::MAX_CAMERA_DISTANCE;
 const OVERVIEW_MIN_DISTANCE: f32 = 10.0;
 const MAX_FOCUS_PAN_DISTANCE: f32 = 10.0;
 const FOCUS_TRANSITION_SECONDS: f32 = 0.75;
-pub(crate) const MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY: f32 = 64.0;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FocusTarget {
     pub(crate) body_id: BodyId,
@@ -54,6 +52,7 @@ pub(crate) struct NavigationState {
     pub(crate) mode: NavigationMode,
     pub(crate) selected_body: Option<BodyId>,
     pub(crate) pose: CameraPose,
+    camera_aim: Option<CameraAim>,
     focus: Option<FocusTarget>,
     overview_pose: Option<CameraPose>,
     overview_target_fraction: Vec3,
@@ -65,12 +64,19 @@ pub(crate) struct NavigationState {
     pub(crate) left_drag_distance: f32,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct CameraAim {
+    body_id: BodyId,
+    camera_position: Vec3,
+}
+
 impl Default for NavigationState {
     fn default() -> Self {
         Self {
             mode: NavigationMode::Overview,
             selected_body: None,
             pose: CameraPose::overview_default(),
+            camera_aim: None,
             focus: None,
             overview_pose: None,
             overview_target_fraction: Vec3::ZERO,
@@ -85,7 +91,31 @@ impl Default for NavigationState {
 }
 
 impl NavigationState {
+    pub(crate) fn camera_aim_body_id(&self) -> Option<BodyId> {
+        self.camera_aim.map(|aim| aim.body_id)
+    }
+
+    pub(crate) fn camera_aim_position(&self) -> Option<Vec3> {
+        self.camera_aim.map(|aim| aim.camera_position)
+    }
+
+    pub(crate) fn set_camera_aim(&mut self, body_id: BodyId, camera_position: Vec3) {
+        self.camera_aim = Some(CameraAim {
+            body_id,
+            camera_position,
+        });
+    }
+
+    pub(crate) fn clear_camera_aim(&mut self) {
+        self.camera_aim = None;
+    }
+
+    pub(crate) fn prepare_camera_aim(&mut self, anchor_position: Option<Vec3>) {
+        self.cancel_transition_for_input(anchor_position);
+    }
+
     pub(crate) fn start_focus(&mut self, target: FocusTarget) {
+        self.clear_camera_aim();
         if matches!(
             self.mode,
             NavigationMode::Focusing | NavigationMode::Focused
@@ -110,6 +140,7 @@ impl NavigationState {
     }
 
     pub(crate) fn return_to_overview(&mut self) {
+        self.clear_camera_aim();
         if self.mode == NavigationMode::Overview {
             return;
         }
@@ -170,6 +201,10 @@ impl NavigationState {
     pub(crate) fn enter_minor_local_frame(&mut self, origin_display: Vec3) {
         if self.minor_local_origin_display.is_none() {
             self.pose.target -= origin_display;
+            if let Some(mut aim) = self.camera_aim {
+                aim.camera_position -= origin_display;
+                self.camera_aim = Some(aim);
+            }
             self.minor_local_origin_display = Some(origin_display);
         }
     }
@@ -179,7 +214,13 @@ impl NavigationState {
     }
 
     pub(crate) fn update_minor_local_origin_display(&mut self, origin_display: Vec3) {
-        if self.minor_local_origin_display.is_some() {
+        if let Some(previous_origin) = self.minor_local_origin_display {
+            if let Some(mut aim) = self.camera_aim {
+                let coordinate_shift = previous_origin - origin_display;
+                aim.camera_position += coordinate_shift;
+                self.pose.target += coordinate_shift;
+                self.camera_aim = Some(aim);
+            }
             self.minor_local_origin_display = Some(origin_display);
         }
     }
@@ -206,6 +247,10 @@ impl NavigationState {
     fn leave_minor_local_frame(&mut self) {
         if let Some(origin_display) = self.minor_local_origin_display.take() {
             self.pose.target += origin_display;
+            if let Some(mut aim) = self.camera_aim {
+                aim.camera_position += origin_display;
+                self.camera_aim = Some(aim);
+            }
         }
     }
 
@@ -259,7 +304,7 @@ impl NavigationState {
             return;
         }
 
-        if self.mode == NavigationMode::Focused {
+        if self.mode == NavigationMode::Focused && self.camera_aim.is_none() {
             let Some(target) = self.focus else {
                 self.return_to_overview();
                 return;
@@ -279,6 +324,7 @@ impl NavigationState {
         viewport_size: Vec2,
         anchor_position: Option<Vec3>,
     ) {
+        self.clear_camera_aim();
         self.cancel_transition_for_input(anchor_position);
         self.pose.orbit(delta_pixels, viewport_size);
     }
@@ -291,6 +337,7 @@ impl NavigationState {
         overview_pan_radius: f32,
         obstacles: impl Iterator<Item = PickCandidate> + Clone,
     ) {
+        self.clear_camera_aim();
         self.cancel_transition_for_input(anchor_position);
         let old_camera_position = self.pose.transform().translation;
         let old_target = self.pose.target;
@@ -335,6 +382,7 @@ impl NavigationState {
         overview_minimum_distance: f32,
         obstacles: impl Iterator<Item = PickCandidate> + Clone,
     ) {
+        self.clear_camera_aim();
         self.cancel_transition_for_input(anchor_position);
         let minimum_distance = match self.mode {
             NavigationMode::Overview => overview_minimum_distance,
@@ -355,16 +403,10 @@ impl NavigationState {
             self.pose.distance =
                 old_distance + (self.pose.distance - old_distance) * allowed_fraction;
         }
-        if self.minor_closeup_restore_scale.is_some()
-            && self.mode == NavigationMode::Focused
-            && self.pose.distance >= MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY
-        {
-            self.return_to_overview();
-        }
     }
 
     pub(crate) fn update_overview_target_for_system(&mut self, system_radius: f32) {
-        if !system_radius.is_finite() {
+        if self.camera_aim.is_some() || !system_radius.is_finite() {
             return;
         }
         let target = self.overview_target_fraction * system_radius.max(0.0);

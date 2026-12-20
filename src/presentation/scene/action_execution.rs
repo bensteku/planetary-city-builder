@@ -6,7 +6,7 @@ use super::{
     ring_motion::RingMotionClock,
     state::{
         PendingReplacement, PendingSystemReplacement, PresentationState, PrimaryWindowSingle,
-        RegenerationDiagnostics, SceneCameraSingle,
+        RegenerationDiagnostics, SceneCameraSingle, UiOverlayState,
     },
 };
 use crate::presentation::{
@@ -34,6 +34,7 @@ pub(super) struct GameActionExecution<'w, 's> {
     ambient_light: ResMut<'w, GlobalAmbientLight>,
     actions: ResMut<'w, ActionQueue>,
     presentation: ResMut<'w, PresentationState>,
+    ui_overlays: ResMut<'w, UiOverlayState>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
     minor_body_mesh_cache: ResMut<'w, MinorBodyShapeMeshCache>,
     meshes: ResMut<'w, Assets<Mesh>>,
@@ -71,6 +72,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut ambient_light,
         mut actions,
         mut presentation,
+        mut ui_overlays,
         system_metadata,
         mut minor_body_mesh_cache,
         mut meshes,
@@ -150,6 +152,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 logical_viewport,
                 physical_viewport.as_vec2(),
                 &mut presentation,
+                &mut ui_overlays,
                 &body_records,
             )
         };
@@ -168,5 +171,9 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         }
     }
 
-    display_scale.advance(time.delta_secs(), navigation.pose.distance);
+    display_scale.advance(
+        time.delta_secs(),
+        navigation.pose.distance,
+        navigation.minor_closeup_restore_scale().is_some(),
+    );
 }

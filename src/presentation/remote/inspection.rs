@@ -9,13 +9,13 @@ use serde_json::{Value, json};
 use super::super::{
     DisplayScale,
     actions::{ACTION_SCHEMA_VERSION, ActionQueue},
-    navigation::{MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY, NavigationState},
+    navigation::NavigationState,
     scene::{
         CloudWindSpeedMultiplier, MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_GENERATOR_VERSION,
         MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache, PresentationState,
         RING_TIME_RATE_BLEND_END_MULTIPLIER, RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
-        RegenerationDiagnostics, RingMotionClock, SystemCamera, evaluate_jet_phases,
-        evaluate_storm_motion, minor_body_shape_axis_scales,
+        RegenerationDiagnostics, RingMotionClock, SystemCamera, UiOverlayState,
+        evaluate_jet_phases, evaluate_storm_motion, minor_body_shape_axis_scales,
         minor_body_shape_feature_axis_body_local, minor_body_shape_morphology,
         ring_effective_time_rate, ring_presentation_time_multiplier,
     },
@@ -76,6 +76,7 @@ pub(super) fn inspect_scene(
     let queue = world.resource::<ActionQueue>();
     let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
     let presentation = world.resource::<PresentationState>();
+    let ui_overlays = world.resource::<UiOverlayState>();
     let minor_shape_cache = world.resource::<MinorBodyShapeMeshCache>();
     let metadata = world.resource::<GeneratedSystemMetadata>();
     let regeneration = world.resource::<RegenerationDiagnostics>();
@@ -301,6 +302,11 @@ pub(super) fn inspect_scene(
                 "luminosity_is_override": record.luminosity_is_override,
                 "appearance": appearance,
                 "presentation_illumination_gain": body.lighting_gain,
+                "unresolved_body_marker": {
+                    "projected_diameter_px": body.projected_diameter_px,
+                    "reflected_pixel_flux_estimate": body.reflected_pixel_flux_estimate,
+                    "opacity": body.unresolved_marker_alpha
+                },
                 "parent_shadow_enabled": parent_shadow_enabled,
                 "spin": record.spin,
                 "spin_orientation_system_xyzw": record.spin.orientation_at_seconds(clock.elapsed_seconds()).map(|rotation| [rotation.x, rotation.y, rotation.z, rotation.w]),
@@ -366,6 +372,7 @@ pub(super) fn inspect_scene(
                 "yaw_rad": navigation.pose.yaw_rad,
                 "pitch_rad": navigation.pose.pitch_rad,
                 "distance": navigation.pose.distance,
+                "aim_body_id": navigation.camera_aim_body_id(),
                 "world_transform": camera_transform.map(|transform| json!({
                     "position": transform.translation.to_array(),
                     "rotation_xyzw": transform.rotation.to_array(),
@@ -386,7 +393,7 @@ pub(super) fn inspect_scene(
             "host_body_id": minor_local_view.map(|view| view.host_id),
             "origin_physical_m": minor_local_view.map(|view| view.origin_physical_m.to_array()),
             "meters_per_display_unit": crate::presentation::DisplayScale::METERS_PER_DISPLAY_UNIT,
-            "automatic_return_distance_display": MINOR_CLOSEUP_RETURN_DISTANCE_DISPLAY,
+            "physical_scale_blend": display_scale.blend(),
             "context_body_ids": minor_context_body_ids,
             "mesh_cache_entries": minor_shape_cache.entry_count(),
             "mesh_cache_capacity": minor_shape_cache.capacity(),
@@ -436,6 +443,7 @@ pub(super) fn inspect_scene(
             "brightness": ambient_light.brightness
         },
         "commands": {"pending": queue.pending_count()},
+        "ui_overlays_visible": ui_overlays.visible,
         "system": {
             "id": metadata.id,
             "seed": metadata.seed,

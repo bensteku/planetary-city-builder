@@ -54,8 +54,8 @@ pub(super) fn moon_orbit_mapping(
 }
 
 /// Map ring-host minor moons with the same host-relative scale used by the visible ring radii.
-/// This keeps their adaptive positions and orbit paths registered to the ring instead of using
-/// the more compressed generic moon-lane map.
+/// The rendered host radius already blends from its adaptive radius to its physical radius, so
+/// scaling the moon orbit by that same radius keeps gaps and bands registered throughout zoom.
 pub(super) fn map_moon_orbit_offset(
     display_scale: &DisplayScale,
     physical_offset: OrbitalPosition,
@@ -78,21 +78,11 @@ pub(super) fn map_moon_orbit_offset(
         && mapping.parent_display_radius > 0.0
     {
         let host_display_per_meter = f64::from(mapping.parent_display_radius) / host.radius_m;
-        let adaptive = Vec3::new(
+        return Vec3::new(
             (physical_offset.x_m * host_display_per_meter) as f32,
             (physical_offset.y_m * host_display_per_meter) as f32,
             (physical_offset.z_m * host_display_per_meter) as f32,
         );
-        if blend <= 0.0 {
-            return adaptive;
-        }
-
-        let physical = Vec3::new(
-            (physical_offset.x_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
-            (physical_offset.y_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
-            (physical_offset.z_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
-        );
-        return adaptive.lerp(physical, blend.clamp(0.0, 1.0));
     }
 
     display_scale.map_orbital_offset_blended(

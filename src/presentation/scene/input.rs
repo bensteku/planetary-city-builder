@@ -1,4 +1,5 @@
 use super::{
+    camera_aim::camera_transform,
     navigation::{body_candidates, vertical_fov},
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
 };
@@ -58,6 +59,14 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
 
     if keyboard.just_pressed(KeyCode::KeyS) {
         actions.push_local(GameAction::CycleScaleMode);
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyU) {
+        actions.push_local(GameAction::ToggleUiOverlays);
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyI) {
+        actions.push_local(GameAction::CycleMajorBodyLookTarget);
     }
 
     if keyboard.just_pressed(KeyCode::KeyT) {
@@ -121,7 +130,8 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         });
     }
 
-    let interaction_camera_transform = GlobalTransform::from(navigation.pose.transform());
+    let interaction_camera_transform =
+        GlobalTransform::from(camera_transform(&navigation, &presentation));
     let scroll_steps = mouse_wheel.read().fold(0.0, |sum, event| {
         sum + match event.unit {
             MouseScrollUnit::Line => event.y,

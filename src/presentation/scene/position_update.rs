@@ -6,7 +6,9 @@ use crate::presentation::{
     DisplayScale, ScaleMode,
     navigation::{NavigationMode, NavigationState},
 };
-use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord, SandboxClock};
+use crate::universe::{
+    BodyKind, BodyRecord, OrbitalFrameRecord, RingGenerationOutcome, SandboxClock,
+};
 use bevy::prelude::*;
 
 pub(super) fn update_scene_positions(
@@ -18,7 +20,9 @@ pub(super) fn update_scene_positions(
     body_records: Query<&BodyRecord>,
     frame_records: Query<&OrbitalFrameRecord>,
 ) {
-    let target_spacing_scale = if display_scale.mode() == ScaleMode::Adaptive {
+    let target_spacing_scale = if display_scale.mode() == ScaleMode::Adaptive
+        && navigation.minor_closeup_restore_scale().is_none()
+    {
         adaptive_focus_context_spacing_target(
             &display_scale,
             &navigation,
@@ -62,10 +66,16 @@ pub(super) fn update_scene_positions(
         &body_records,
         &frame_records,
     );
-    apply_minor_body_local_view(&mut navigation, &mut presentation, &body_records);
+    apply_minor_body_local_view(
+        &display_scale,
+        &mut navigation,
+        &mut presentation,
+        &body_records,
+    );
 }
 
 fn apply_minor_body_local_view(
+    display_scale: &DisplayScale,
     navigation: &mut NavigationState,
     presentation: &mut PresentationState,
     body_records: &Query<&BodyRecord>,
@@ -117,27 +127,53 @@ fn apply_minor_body_local_view(
         host_id,
         origin_physical_m,
     });
-    for (index, body_link) in presentation.bodies.iter_mut().enumerate() {
-        body_link.presentation_orbit_scale_factor = 1.0;
+    let physical_scale_active = display_scale.blend() >= 1.0;
+    for index in 0..presentation.bodies.len() {
+        let body_link = &presentation.bodies[index];
         let Some(physical_position_m) = presentation.physical_positions_m.get(index).copied()
         else {
             continue;
         };
-        presentation.display_positions[index] = ((physical_position_m - origin_physical_m)
+        let mapped_relative = presentation.display_positions[index] - origin_display;
+        let mut physical_relative = ((physical_position_m - origin_physical_m)
             / DisplayScale::METERS_PER_DISPLAY_UNIT)
             .as_vec3();
-        if let Ok(record) = body_records.get(body_link.domain_entity) {
-            let radius = (record.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT
-                * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER) as f32;
-            presentation.display_radii[index] = radius;
-            body_link.presentation_radius = radius;
+        if body_link.kind == BodyKind::MinorMoon
+            && let Some(parent_index) = body_link.parent_index
+            && let Some(parent_position_m) =
+                presentation.physical_positions_m.get(parent_index).copied()
+            && let Ok(host) = body_records.get(presentation.bodies[parent_index].domain_entity)
+            && matches!(
+                host.ring_generation.as_ref(),
+                Some(RingGenerationOutcome::Generated { .. })
+            )
+        {
+            let host_relative = ((parent_position_m - origin_physical_m)
+                / DisplayScale::METERS_PER_DISPLAY_UNIT)
+                .as_vec3();
+            let moon_from_host = ((physical_position_m - parent_position_m)
+                / DisplayScale::METERS_PER_DISPLAY_UNIT)
+                .as_vec3();
+            physical_relative =
+                host_relative + moon_from_host * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER as f32;
         }
+        presentation.display_positions[index] = if physical_scale_active {
+            physical_relative
+        } else {
+            mapped_relative
+        };
     }
     for (index, position) in presentation.frame_display_positions.iter_mut().enumerate() {
         if let Some(physical_position_m) = presentation.frame_physical_positions_m.get(index) {
-            *position = ((*physical_position_m - origin_physical_m)
+            let mapped_relative = *position - origin_display;
+            let physical_relative = ((*physical_position_m - origin_physical_m)
                 / DisplayScale::METERS_PER_DISPLAY_UNIT)
                 .as_vec3();
+            *position = if physical_scale_active {
+                physical_relative
+            } else {
+                mapped_relative
+            };
         }
     }
     presentation.system_pan_radius = presentation

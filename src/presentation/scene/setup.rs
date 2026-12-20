@@ -72,8 +72,12 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         .collect();
     selection_ring.linestrip(ring_points, Color::srgb(1.0, 0.92, 0.25));
     let selection_ring_handle = gizmo_assets.add(selection_ring);
+    let hidden_selection_handle = gizmo_assets.add(GizmoAsset::new());
     commands.spawn((
-        SelectionIndicator,
+        SelectionIndicator {
+            visible_handle: selection_ring_handle.clone(),
+            hidden_handle: hidden_selection_handle,
+        },
         Gizmo {
             handle: selection_ring_handle,
             line_config: GizmoLineConfig {
@@ -205,6 +209,9 @@ pub(in crate::presentation::scene) fn populate_presentation(
             appearance,
             interaction_envelope,
             lighting_gain: 1.0,
+            projected_diameter_px: 0.0,
+            reflected_pixel_flux_estimate: 0.0,
+            unresolved_marker_alpha: 0.0,
             material,
         });
         if let Some(crate::universe::RingGenerationOutcome::Generated { profile, .. }) =

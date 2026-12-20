@@ -94,11 +94,16 @@ pub(crate) enum GameAction {
     FocusBody {
         body_id: BodyId,
     },
+    LookAtBody {
+        body_id: BodyId,
+    },
+    CycleMajorBodyLookTarget,
     RegenerateMinorBodyAppearance {
         body_id: BodyId,
     },
     ReturnToOverview,
     ClearSelection,
+    ToggleUiOverlays,
     CycleScaleMode,
     CycleSimulationSpeed,
     CycleCloudWindSpeedMultiplier,
@@ -176,9 +181,12 @@ impl GameAction {
                 "zoom steps must be finite and at most {MAX_ZOOM_STEPS} in magnitude"
             )),
             Self::FocusBody { .. }
+            | Self::LookAtBody { .. }
+            | Self::CycleMajorBodyLookTarget
             | Self::RegenerateMinorBodyAppearance { .. }
             | Self::ReturnToOverview
             | Self::ClearSelection
+            | Self::ToggleUiOverlays
             | Self::CycleScaleMode
             | Self::CycleSimulationSpeed
             | Self::CycleCloudWindSpeedMultiplier

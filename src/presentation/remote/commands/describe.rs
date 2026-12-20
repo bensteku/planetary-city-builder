@@ -4,14 +4,15 @@ use serde_json::{Value, json};
 use super::super::super::actions::ACTION_SCHEMA_VERSION;
 use super::super::super::scene::{
     ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_ORBIT_TOLERANCE_RAD,
-    HILL_EXTENSION_MULTIPLIER, MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
+    FULL_MARKER_BODY_DIAMETER_PX, FULL_MARKER_PIXEL_FLUX, HILL_EXTENSION_MULTIPLIER,
+    MAX_HILL_EXTENSION_RING_WIDTH_FRACTION, MAX_UNRESOLVED_BODY_DIAMETER_PX,
     MAX_WAKE_REFILL_FLOW_SCALE_RADII, MAX_WAKE_REFILL_RING_WIDTH_FRACTION,
-    MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION, MINOR_BODY_SHAPE_GENERATOR_VERSION,
-    MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE,
+    MAX_WAKE_WING_LENGTH_RING_WIDTH_FRACTION, MIN_MARKER_PIXEL_FLUX,
+    MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING, PHYSICAL_SCALE_TOLERANCE,
     RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, RING_MOON_WAKE_SHADER_SLOTS,
-    WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII, WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII,
-    WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION, WAKE_CROSS_TRACK_SUPPORT_WIDTHS,
-    WAKE_DENSITY_ENVELOPE_RADII, WAKE_EXPANSION_RECOVERY_RADII,
+    UNRESOLVED_MARKER_DIAMETER_PX, WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII,
+    WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII, WAKE_CROSS_TRACK_CLEARANCE_HILL_FRACTION,
+    WAKE_CROSS_TRACK_SUPPORT_WIDTHS, WAKE_DENSITY_ENVELOPE_RADII, WAKE_EXPANSION_RECOVERY_RADII,
     WAKE_FLOW_EXPANSION_STRENGTH_MULTIPLIER, WAKE_FLOW_LONGITUDINAL_PUSH_GAIN,
     WAKE_FLOW_MAP_STRENGTH, WAKE_FLOW_RADIAL_PUSH_GAIN, WAKE_FLOW_RECOVERY_RADII,
     WAKE_FLOW_RESPONSE_FRACTION, WAKE_HEAD_SHOULDER_DENSITY_GAIN, WAKE_HEAD_SHOULDER_WIDTH_RADII,
@@ -165,7 +166,7 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene, generation provenance, physical values, overrides, spin, orbit, minor-body shape and mesh-cache state, physical close-up frame and context IDs, ring profiles, and ring presentation clock"
+                "result": "read-only scene, overlay visibility, per-body unresolved reflected-light marker estimates, generation provenance, physical values, overrides, spin, orbit, minor-body shape and mesh-cache state, physical close-up frame and context IDs, ring profiles, and ring presentation clock"
             },
             "game.capture": {
                 "params": {
@@ -176,9 +177,10 @@ pub(in crate::presentation::remote) fn describe(
             }
         },
         "actions": [
-            "orbit_camera", "pan_camera", "zoom_camera", "focus_body",
+            "orbit_camera", "pan_camera", "zoom_camera", "focus_body", "look_at_body",
+            "cycle_major_body_look_target",
             "regenerate_minor_body_appearance",
-            "return_to_overview", "clear_selection", "cycle_scale_mode",
+            "return_to_overview", "clear_selection", "toggle_ui_overlays", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
             "cycle_ring_wake_debug_mode", "set_ring_wake_debug_mode",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
@@ -187,6 +189,8 @@ pub(in crate::presentation::remote) fn describe(
             "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system"
         ],
         "keyboard_shortcuts": {
+            "I": "temporary lighting-debug action; aim at major system bodies from inside to outside, then wrap to the innermost body",
+            "U": "toggle selection and orbit indicators",
             "S": "cycle visual scale mode",
             "T": "cycle simulation speed: stopped, real time, 2x real time, 1/32 default, 1/16 default, 1/8 default, 1/4 default, half default, default",
             "W": "cycle gas giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000",
@@ -234,7 +238,7 @@ pub(in crate::presentation::remote) fn describe(
             "body_field": "bodies[].minor_body_shape",
             "adaptive_focused_visual_radius_factor": ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR,
             "adaptive_focused_visual_radius_scope": "one-third of the previous mapped radius when the host planet is focused in Adaptive mode; changes rendered/pick radius only, not physical radius or orbit positions",
-            "adaptive_ring_host_minor_moon_orbit_mapping": "ring-host minor-moon centers and orbit paths use their physical host-relative radius multiplied by host display radius / host physical radius, matching the rendered ring radii; this mapping blends to the shared linear physical scale with camera proximity",
+            "adaptive_ring_host_minor_moon_orbit_mapping": "ring-host minor-moon centers and orbit paths use the same host display-radius / host physical-radius factor as rendered ring radii at every zoom level, preserving their radial position relative to ring gaps and bands",
             "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded mesh with triaxial, bilobate, impact-sculpted, faceted, or equatorial-ridge morphology",
             "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the spin-invariant interaction envelope semiaxes in body radii, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
             "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",
@@ -254,12 +258,25 @@ pub(in crate::presentation::remote) fn describe(
                 "facet_plane_count": MINOR_BODY_SHAPE_TUNING.facet_plane_count,
                 "facet_plane_offset_range": MINOR_BODY_SHAPE_TUNING.facet_plane_offset_range
             },
-            "closeup_frame": "game.inspect.minor_body_closeup; focus switches to physical scale, rebases display coordinates around the selected body using DVec3 subtraction before f32 conversion, and keeps the host, direct satellite siblings, and system stars as context; automatic return threshold is reported in display units",
+            "closeup_frame": "game.inspect.minor_body_closeup; camera zoom continuously blends adaptive presentation toward physical scale. A selected minor body's local precision frame subtracts DVec3 positions before f32 conversion, but does not hide other bodies, orbit paths, or ring systems. Zooming out follows the same scale curve; ReturnToOverview remains an explicit camera action",
             "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",
             "is_ring_crossing_specimen": "true for the reserved inclined minor-moon ID slot that passes through the ring plane",
             "is_ring_embedded_specimen": "true for the reserved circular minor-moon ID slot embedded in the ring plane",
             "is_ring_fast_encounter_specimen": "true for the reserved coplanar eccentric minor moon, initialized at periapsis inside the ring annulus",
             "is_ring_retrograde_specimen": "true for the reserved circular minor moon orbiting opposite the host spin in the ring annulus"
+        },
+        "unresolved_body_markers": {
+            "body_diameter_threshold_px": MAX_UNRESOLVED_BODY_DIAMETER_PX,
+            "target_marker_diameter_px": UNRESOLVED_MARKER_DIAMETER_PX,
+            "full_marker_strength_below_body_diameter_px": FULL_MARKER_BODY_DIAMETER_PX,
+            "pixel_flux_estimate_for_alpha": {
+                "minimum": MIN_MARKER_PIXEL_FLUX,
+                "full_strength": FULL_MARKER_PIXEL_FLUX,
+                "reference": "one fully illuminated white pixel under one solar luminosity at 1 AU"
+            },
+            "reflectance": "linear luminance of the generated base-color palette; a visual proxy, not an authored physical albedo",
+            "illumination_and_phase": "stellar luminosity and physical star distance, weighted by a Lambert diffuse-sphere phase function",
+            "game_inspect_field": "bodies[].unresolved_body_marker"
         },
         "minor_moon_ring_wake_schema": minor_moon_ring_wake_schema,
         "minor_moon_generation_settings": {

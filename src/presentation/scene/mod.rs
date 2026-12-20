@@ -5,6 +5,7 @@ mod apparent_extent;
 mod appearance;
 mod body_edit;
 mod body_positions;
+mod camera_aim;
 mod frame_edit;
 mod frame_positions;
 mod geometry;
@@ -29,6 +30,7 @@ mod setup;
 mod state;
 #[cfg(test)]
 mod tests;
+mod unresolved_visibility;
 
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
 use crate::universe::SandboxClock;
@@ -91,7 +93,12 @@ pub(super) use ring_wakes::{
 pub(super) use state::RingPresentationTelemetry;
 #[cfg(feature = "dev-control")]
 pub(super) use state::SystemCamera;
-pub(super) use state::{PresentationState, RegenerationDiagnostics};
+pub(super) use state::{PresentationState, RegenerationDiagnostics, UiOverlayState};
+#[cfg(feature = "dev-control")]
+pub(super) use unresolved_visibility::{
+    FULL_MARKER_BODY_DIAMETER_PX, FULL_MARKER_PIXEL_FLUX, MAX_UNRESOLVED_BODY_DIAMETER_PX,
+    MIN_MARKER_PIXEL_FLUX, UNRESOLVED_MARKER_DIAMETER_PX,
+};
 
 #[derive(Default)]
 pub struct SystemScenePlugin {
@@ -123,6 +130,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<NavigationState>()
         .init_resource::<ActionQueue>()
         .init_resource::<PresentationState>()
+        .init_resource::<UiOverlayState>()
         .init_resource::<MinorBodyShapeMeshCache>()
         .init_resource::<PendingSystemReplacement>()
         .init_resource::<RegenerationDiagnostics>()

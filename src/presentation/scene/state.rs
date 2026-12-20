@@ -10,8 +10,22 @@ use bevy::window::PrimaryWindow;
 #[derive(Component)]
 pub(in crate::presentation) struct SystemCamera;
 
-#[derive(Component)]
-pub(in crate::presentation::scene) struct SelectionIndicator;
+#[derive(Component, Default)]
+pub(in crate::presentation::scene) struct SelectionIndicator {
+    pub(in crate::presentation::scene) visible_handle: Handle<GizmoAsset>,
+    pub(in crate::presentation::scene) hidden_handle: Handle<GizmoAsset>,
+}
+
+#[derive(Resource)]
+pub(in crate::presentation) struct UiOverlayState {
+    pub(in crate::presentation) visible: bool,
+}
+
+impl Default for UiOverlayState {
+    fn default() -> Self {
+        Self { visible: true }
+    }
+}
 
 #[derive(Component)]
 pub(in crate::presentation::scene) struct RenderProxy {
@@ -82,7 +96,12 @@ pub(in crate::presentation::scene) type MutableSceneCamera<'w, 's> = Single<
 pub(in crate::presentation::scene) type MutableSelectionIndicator<'w, 's> = Single<
     'w,
     's,
-    (&'static mut Transform, &'static mut Visibility),
+    (
+        &'static mut Transform,
+        &'static mut Visibility,
+        &'static mut Gizmo,
+        &'static SelectionIndicator,
+    ),
     (With<SelectionIndicator>, Without<SystemCamera>),
 >;
 pub(in crate::presentation::scene) type MutableBodyRenderProxies<'w, 's> = Query<
@@ -115,6 +134,11 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) interaction_envelope: Option<MinorBodyInteractionEnvelope>,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) lighting_gain: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) projected_diameter_px: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) reflected_pixel_flux_estimate: f32,
+    pub(in crate::presentation) unresolved_marker_alpha: f32,
     pub(in crate::presentation::scene) material: Handle<SolarMappedMaterial>,
 }
 

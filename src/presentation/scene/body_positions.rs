@@ -1,7 +1,7 @@
 use super::ring_aware_orbits::{MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping};
 use super::{
     apparent_extent::rendered_body_extent, appearance::presentation_illumination_gain,
-    state::PresentationState,
+    camera_aim::camera_transform, state::PresentationState,
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -22,10 +22,9 @@ pub(super) fn update_body_positions(
     body_records: &Query<&BodyRecord>,
     frame_records: &Query<&OrbitalFrameRecord>,
 ) {
-    let camera_position = navigation.pose.transform().translation;
-    let view_direction = (navigation.pose.target - camera_position)
-        .try_normalize()
-        .unwrap_or(Vec3::NEG_Y);
+    let active_camera_transform = camera_transform(navigation, presentation);
+    let camera_position = active_camera_transform.translation;
+    let view_direction = active_camera_transform.forward().as_vec3();
     let tan_half_fov = (std::f32::consts::FRAC_PI_4 * 0.5).tan();
     let focused_body_id = matches!(
         navigation.mode,
@@ -33,6 +32,7 @@ pub(super) fn update_body_positions(
     )
     .then_some(navigation.selected_body)
     .flatten();
+    let minor_zoom_active = navigation.minor_closeup_restore_scale().is_some();
     let focused_parent_id = focused_body_id.and_then(|body_id| {
         let body_link = presentation
             .bodies
@@ -111,7 +111,7 @@ pub(super) fn update_body_positions(
             && is_moon
             && (focused_body_id == Some(body_link.body_id)
                 || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id)));
-        let body_orbit_blend = if preserves_focused_moon_context {
+        let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
             0.0
         } else {
             display_scale.blend()
@@ -273,8 +273,10 @@ pub(super) fn update_body_positions(
                 || focused_parent_id == Some(body_link.body_id)
                 || (is_moon
                     && focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))));
-        let radius_blend = if holds_adaptive_context {
+        let radius_blend = if holds_adaptive_context && !minor_zoom_active {
             0.0
+        } else if minor_zoom_active {
+            display_scale.blend()
         } else {
             display_scale.body_radius_blend(
                 display_position,

@@ -2,7 +2,8 @@ use super::{
     appearance::solar_luminous_power_lm,
     geometry::{adaptive_orbit_path_points, orbit_color},
     ring_aware_orbits::{MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping},
-    state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight},
+    state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight, UiOverlayState},
+    unresolved_visibility::draw_unresolved_markers,
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -18,12 +19,13 @@ pub(super) fn update_orbit_visuals(
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
     presentation: Res<PresentationState>,
+    ui_overlays: Res<UiOverlayState>,
     body_records: Query<&BodyRecord>,
     mut star_lights: Query<(&StarLight, &mut Transform, &mut PointLight)>,
     mut gizmos: Gizmos,
     mut orbit_points: Local<Vec<Vec3>>,
 ) {
-    let (camera, camera_transform, _) = *camera;
+    let (camera, camera_transform, projection) = *camera;
     let viewport_size = camera
         .physical_viewport_size()
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
@@ -34,20 +36,14 @@ pub(super) fn update_orbit_visuals(
     )
     .then_some(navigation.selected_body)
     .flatten();
-    let local_host_index = presentation.minor_body_local_view.and_then(|view| {
-        presentation
-            .bodies
-            .iter()
-            .position(|body| body.body_id == view.host_id)
-    });
-
-    for index in 0..presentation.bodies.len() {
+    let minor_zoom_active = navigation.minor_closeup_restore_scale().is_some();
+    let visible_body_count = if ui_overlays.visible {
+        presentation.bodies.len()
+    } else {
+        0
+    };
+    for index in 0..visible_body_count {
         let body_link = &presentation.bodies[index];
-        if presentation.minor_body_local_view.is_some()
-            && body_link.parent_index != local_host_index
-        {
-            continue;
-        }
         let Ok(body) = body_records.get(body_link.domain_entity) else {
             continue;
         };
@@ -62,7 +58,7 @@ pub(super) fn update_orbit_visuals(
             && is_moon
             && (focused_body_id == Some(body_link.body_id)
                 || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id)));
-        let body_orbit_blend = if preserves_focused_moon_context {
+        let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
             0.0
         } else {
             display_scale.blend()
@@ -156,6 +152,15 @@ pub(super) fn update_orbit_visuals(
         );
         gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));
     }
+
+    draw_unresolved_markers(
+        camera,
+        camera_transform,
+        projection,
+        viewport_size.y as f32,
+        &presentation,
+        &mut gizmos,
+    );
 
     for (star_light, mut transform, mut light) in &mut star_lights {
         let Some(body_index) = presentation

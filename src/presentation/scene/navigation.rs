@@ -1,6 +1,10 @@
 use super::{
+    camera_aim::camera_transform,
     ring_aware_orbits::moon_orbit_mapping,
-    state::{MutableSceneCamera, MutableSelectionIndicator, PresentationState},
+    state::{
+        MutableSceneCamera, MutableSelectionIndicator, PresentationState, SelectionIndicator,
+        UiOverlayState,
+    },
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -12,26 +16,11 @@ use bevy::prelude::*;
 pub(in crate::presentation::scene) fn body_candidates(
     presentation: &PresentationState,
 ) -> impl Iterator<Item = PickCandidate> + Clone + '_ {
-    let local_view = presentation.minor_body_local_view;
-    let host_index = local_view.and_then(|view| {
-        presentation
-            .bodies
-            .iter()
-            .position(|body| body.body_id == view.host_id)
-    });
     presentation
         .bodies
         .iter()
         .zip(presentation.display_positions.iter())
         .zip(presentation.display_radii.iter())
-        .filter(move |((body, _), _)| {
-            local_view.is_none_or(|view| {
-                body.kind == BodyKind::Star
-                    || body.body_id == view.body_id
-                    || body.body_id == view.host_id
-                    || body.parent_index == host_index
-            })
-        })
         .map(|((body, center), radius)| PickCandidate {
             body_id: body.body_id,
             center: *center,
@@ -50,41 +39,49 @@ pub(in crate::presentation::scene) fn advance_navigation_state(
     navigation.advance(time.delta_secs(), anchor_position);
 }
 
+fn set_selection_indicator_visible(
+    indicator: &SelectionIndicator,
+    gizmo: &mut Gizmo,
+    visibility: &mut Visibility,
+    visible: bool,
+) {
+    let target_handle = if visible {
+        &indicator.visible_handle
+    } else {
+        &indicator.hidden_handle
+    };
+    if gizmo.handle.id() != target_handle.id() {
+        gizmo.handle = target_handle.clone();
+    }
+    *visibility = if visible {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
+}
+
 pub(in crate::presentation::scene) fn update_navigation_camera(
     mut navigation: ResMut<NavigationState>,
     presentation: Res<PresentationState>,
     body_records: Query<&BodyRecord>,
     mut camera: MutableSceneCamera,
     mut selection_indicator: MutableSelectionIndicator,
+    ui_overlays: Res<UiOverlayState>,
 ) {
     let (camera, transform, projection) = &mut *camera;
     let camera = *camera;
-    let camera_transform = navigation.pose.transform();
-    **transform = camera_transform;
+    let active_camera_transform = camera_transform(&navigation, &presentation);
+    **transform = active_camera_transform;
     if let Projection::Perspective(perspective) = &mut **projection {
         let is_minor_local_view = presentation.minor_body_local_view.is_some();
         let near_floor = if is_minor_local_view { 1.0e-12 } else { 1.0e-5 };
         perspective.near = (navigation.pose.distance * 0.001).clamp(near_floor, 0.1);
-        let camera_position = camera_transform.translation;
-        let local_host_index = presentation.minor_body_local_view.and_then(|view| {
-            presentation
-                .bodies
-                .iter()
-                .position(|body| body.body_id == view.host_id)
-        });
+        let camera_position = active_camera_transform.translation;
         let farthest_body = presentation
             .bodies
             .iter()
             .zip(&presentation.display_positions)
             .zip(&presentation.display_radii)
-            .filter(|((body, _), _)| {
-                presentation.minor_body_local_view.is_none_or(|view| {
-                    body.kind == crate::universe::BodyKind::Star
-                        || body.body_id == view.body_id
-                        || body.body_id == view.host_id
-                        || body.parent_index == local_host_index
-                })
-            })
             .map(|((_, position), radius)| camera_position.distance(*position) + radius)
             .fold(0.0_f32, f32::max);
         perspective.far = if is_minor_local_view {
@@ -94,9 +91,14 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
         };
     }
 
-    let (indicator_transform, indicator_visibility) = &mut *selection_indicator;
+    let (indicator_transform, indicator_visibility, indicator_gizmo, indicator) =
+        &mut *selection_indicator;
+    if !ui_overlays.visible {
+        set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
+        return;
+    }
     let Some(selected_body_id) = navigation.selected_body else {
-        **indicator_visibility = Visibility::Hidden;
+        set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
         return;
     };
     let Some(selected_index) = presentation
@@ -107,7 +109,7 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
         if navigation.mode == NavigationMode::Overview {
             navigation.clear_selection();
         }
-        **indicator_visibility = Visibility::Hidden;
+        set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
         return;
     };
     let selected_body = &presentation.bodies[selected_index];
@@ -115,18 +117,18 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
         if navigation.mode == NavigationMode::Overview {
             navigation.clear_selection();
         }
-        **indicator_visibility = Visibility::Hidden;
+        set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
         return;
     }
     let Some(&selected_position) = presentation.display_positions.get(selected_index) else {
-        **indicator_visibility = Visibility::Hidden;
+        set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
         return;
     };
 
-    **indicator_visibility = Visibility::Visible;
+    set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, true);
     indicator_transform.translation = selected_position;
-    indicator_transform.rotation = camera_transform.rotation;
-    let camera_position = camera_transform.translation;
+    indicator_transform.rotation = active_camera_transform.rotation;
+    let camera_position = active_camera_transform.translation;
     let depth = camera_position.distance(selected_position).max(
         if presentation.minor_body_local_view.is_some() {
             1.0e-12
@@ -228,11 +230,16 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
         .position(|body| body.body_id == body_id)?;
     let body_link = presentation.bodies.get(body_index)?;
     let body = body_records.get(body_link.domain_entity).ok()?;
-    let focal_body_radius = display_scale.map_body_radius_blended(
-        body.radius_m,
-        body.kind,
-        display_scale.focus_radius_blend(),
-    );
+    let focal_body_radius = if body.kind == BodyKind::MinorMoon {
+        (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT
+            * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER) as f32
+    } else {
+        display_scale.map_body_radius_blended(
+            body.radius_m,
+            body.kind,
+            display_scale.focus_radius_blend(),
+        )
+    };
     let max_view_fraction = display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
     let tangent_half_fov = (vertical_fov_rad * 0.5).tan();
     let minimum_distance = focal_body_radius / (max_view_fraction * tangent_half_fov);

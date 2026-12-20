@@ -4,6 +4,7 @@ use super::{
         RING_GRAIN_SPACING_SCALE, RING_MOON_WAKE_SHADER_SLOTS, RING_PARTICLE_DIAMETER_SCALE,
         RingDisplayMaterial, RingDisplayUniform, RingMoonWakeUniform, SolarMappedMaterial,
     },
+    camera_aim::camera_transform,
     geometry::smoothstep01,
     navigation::vertical_fov,
     ring_lighting::ring_lighting_uniform,
@@ -53,9 +54,9 @@ pub(super) fn update_ring_proxies(
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
     let viewport_height = viewport.y as f32;
     let viewport_diagonal_px = Vec2::new(viewport.x as f32, viewport_height).length();
-    let camera_transform = navigation.pose.transform();
-    let camera_position = camera_transform.translation;
-    let view_direction = camera_transform.forward().as_vec3();
+    let active_camera_transform = camera_transform(&navigation, &presentation);
+    let camera_position = active_camera_transform.translation;
+    let view_direction = active_camera_transform.forward().as_vec3();
     let focal_pixels = viewport_focal_pixels(viewport_height, vertical_fov(projection));
     let elapsed_seconds = ring_motion_clock.elapsed_seconds();
 
@@ -120,9 +121,6 @@ pub(super) fn update_ring_proxies(
         );
         let physical_per_display_unit =
             (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32 / display_radius;
-        let is_local_host_ring = presentation
-            .minor_body_local_view
-            .is_none_or(|view| body_id == view.host_id);
         let local_origin_m = presentation
             .minor_body_local_view
             .map_or(DVec3::ZERO, |view| view.origin_physical_m);
@@ -213,7 +211,7 @@ pub(super) fn update_ring_proxies(
             camera_position,
             view_direction,
             focal_pixels,
-            is_local_host_ring,
+            true,
             &clock,
             &presentation,
             &body_records,
@@ -263,11 +261,7 @@ pub(super) fn update_ring_proxies(
         }
         if let Ok((proxy, mut transform, mut visibility)) = ring_proxies.get_mut(proxy_entity) {
             debug_assert_eq!(proxy.body_id, body_id);
-            *visibility = if is_local_host_ring {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
+            *visibility = Visibility::Visible;
             transform.translation = display_position;
             transform.rotation = rotation;
             transform.scale = Vec3::splat(outer_radius);

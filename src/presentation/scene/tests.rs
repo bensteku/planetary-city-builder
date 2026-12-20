@@ -1,7 +1,7 @@
 use super::{
     input::process_navigation_input,
     navigation::update_navigation_camera,
-    state::{PresentationState, SelectionIndicator, SystemCamera},
+    state::{PresentationState, SelectionIndicator, SystemCamera, UiOverlayState},
 };
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
 use crate::universe::SandboxClock;
@@ -17,6 +17,7 @@ fn navigation_systems_run_in_a_headless_world() {
         .init_resource::<ActionQueue>()
         .init_resource::<DisplayScale>()
         .init_resource::<PresentationState>()
+        .init_resource::<UiOverlayState>()
         .add_systems(
             Update,
             (process_navigation_input, update_navigation_camera).chain(),
@@ -29,8 +30,12 @@ fn navigation_systems_run_in_a_headless_world() {
         Transform::default(),
         SystemCamera,
     ));
-    app.world_mut()
-        .spawn((SelectionIndicator, Transform::default(), Visibility::Hidden));
+    app.world_mut().spawn((
+        SelectionIndicator::default(),
+        Gizmo::default(),
+        Transform::default(),
+        Visibility::Hidden,
+    ));
 
     app.update();
 }
