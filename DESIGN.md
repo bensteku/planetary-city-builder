@@ -4,7 +4,7 @@
 
 - **Original design version:** 0.2 (initial development handoff)
 - **Original design date:** 2026-11-24
-- **Status:** Pre-production; the M1.5 planetary-appearance review remains open overall. Minor-moon base scope is accepted, and its approved material-aware palettes, procedural texture detail and crater features are implemented; the appearance update and zoom-out wake fade await visual review. Major-moon budget generation is implemented in generator v16 and awaits owner review. Ring presentation is owner-accepted, and system-view GPU profiling is deferred unless a slowdown appears.
+- **Status:** Pre-production; the M1.5 planetary-appearance review remains open for rocky-planet visuals. Gas-giant appearance and moon generation/presentation are accepted and complete for current scope, including major-moon budgets, minor-moon populations and surfaces, continuous zoom, ring-plane moonlets and ring wakes. The owner reports smooth playback in the default 164-minor-moon system; quantified release performance is unmeasured. System-view GPU profiling is deferred unless a slowdown appears.
 - **Audience:** Project owner and Codex (AI-assisted engineering)
 - **Working title:** Planetary City-Builder (placeholder, not a branding decision)
 

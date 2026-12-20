@@ -48,7 +48,7 @@ A seed is not a save format by itself. Future saves must preserve player modific
 
 ### 5.5 Celestial-body naming
 
-**DECIDED — generated names.** Planets, moons and minor moons receive names by weighted random selection from offline, static name lists. The lists are authored through iterative work with the project owner and AI agent, rather than fetched from an online service. They may cover themes such as mythologies (Greek, Chinese, Mesopotamian, Polynesian and others), historical figures (including scientists, generals, statespeople and businesspeople), and cultural identities at both broad and local scales (for example, Italian, German, Bantu, Arabian, Venetian, Florentine or Singaporean).
+**DECIDED — generated names (not implemented).** Planets, moons and minor moons are intended to receive names by weighted random selection from offline, static name lists rather than from an online service. The lists may cover themes such as mythologies (Greek, Chinese, Mesopotamian, Polynesian and others), historical figures (including scientists, generals, statespeople and businesspeople), and cultural identities at both broad and local scales (for example, Italian, German, Bantu, Arabian, Venetian, Florentine or Singaporean).
 
 Lists must use an easy-to-edit plaintext or similarly lightweight format. The game discovers available lists in a designated folder and displays and uses the discovered lists without requiring each list to be registered in code. The exact file format and schema remain open until implementation.
 

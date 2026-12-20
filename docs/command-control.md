@@ -135,7 +135,7 @@ Minor-body shape descriptors drive deterministic irregular mesh and rocky surfac
 
 `game.run_scenario` accepts a JSON file containing an ordered action list. Each step can wait a bounded number of rendered update frames before enqueueing its action. Commands then flow through the same action queue and executor as live requests and normal controls.
 
-Press `J` while a minor moon is fully focused to regenerate its seeded mesh shape and rocky surface appearance. The same operation is available remotely through `game.action` with these params; the body must be the current focused minor moon:
+Press `J` while a minor moon is fully focused to regenerate its seeded mesh shape and material-aware surface appearance. The same operation is available remotely through `game.action` with these params; the body must be the current focused minor moon:
 
 ```json
 {"schema_version":2,"request_id":"regenerate-minor-moon-0","action":{"type":"regenerate_minor_body_appearance","body_id":"system-1/planet-0/minor-moon-0"}}

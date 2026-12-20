@@ -4,7 +4,7 @@ This folder contains feature-specific implementation guides and accepted subsyst
 
 | Guide | Scope |
 |---|---|
-| [Gas-storm implementation](gas-storm-implementation.md) | Concrete gas-giant storm shader and verification guide. |
-| [Moons and rings implementation](moons-and-rings-implementation.md) | Budget-driven major-moon generation and closed current-scope minor-body generation, representation and close-up behavior. |
-| [Ring systems and minor-moon wakes](ring-systems.md) | Accepted ring presentation and 2D moon-wake implementation. |
+| [Gas-giant appearance](gas-storm-implementation.md) | Current gas-giant palette, cloud-band and storm rendering implementation. |
+| [Moon systems and ring interactions](moons-and-rings-implementation.md) | Current implementation of major and minor moon generation, presentation, controls and ring relationships. |
+| [Ring systems and minor-moon wakes](ring-systems.md) | Accepted ring profile, rendering and 2D moon-wake behavior. |
 | [Visual star design](visual-star-design.md) | Star-specific appearance direction and prototype implementation path. |

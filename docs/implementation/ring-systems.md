@@ -1,38 +1,29 @@
 # Ring systems and minor-moon wakes
 
-**Status (2026-12-20):** The owner has accepted ring presentation and the 2D minor-moon wake behavior after visual review. A zoom-out wake fade has since been added to the physical-to-presentation scale handoff; visual review of that follow-up is pending. This page records the current implementation contract. It does not redefine milestone allocation.
+**Status — Accepted current presentation behavior.** Ring rendering and minor-moon wakes are implemented and owner-reviewed, including the smooth wake fade through zoom-scale changes.
 
 ## Ring profile and presentation
 
-A generated ring is compact, deterministic, versioned host data: a seeded radial profile with bounded inner and outer extents, material appearance, bands, gaps and optical-depth values. The default development startup forces a ring on its innermost eligible gas giant through the ordinary generation configuration; general ring occurrence remains independently configurable. Major moons are kept outside the complete dense annulus. Minor moons may occupy or cross it.
+A ring is compact deterministic host data containing radial bounds, material appearance, bands, gaps and optical-depth values. The default development system assigns a ring to its innermost eligible gas giant; occurrence remains configurable for generated systems.
 
-The ring uses a flat annulus carrier. The close-particle field and smooth annulus share the same ring-local radial profile and authored gaps. Distant views remain smooth; seeded particle detail is limited to the camera-local close region and fades back to the annulus by camera distance. Particle sites and detail tiers are deterministic shader evaluations, not authoritative particles, entities or a simulated buffer. The disk has no geometric thickness.
+The visible disk uses a flat annulus carrier. Smooth annulus and close-particle views share the same ring-local radial profile and gaps. Particle detail is generated deterministically near the camera and fades into the smooth annulus with distance; it is not represented by persistent particle entities. Differential motion, analytic host and ring shadows, and ringshine use the shared profile.
 
-Ring material coordinates remain fixed as detail and motion change. Local Keplerian phase drives visible differential motion, with the presentation clock limiting fine-pattern speed at accelerated simulation rates. A phase-quality fade avoids unsafe interpolation at high rates. Analytic shadows and ringshine use the shared radial profile so their band and gap structure agrees with the visible ring.
+Major moons remain outside the full dense annulus, including its gaps. Minor moons may orbit inside it or cross it. Where stable ring-plane orbital space exists, generation embeds two coplanar minor moonlets when the population cap permits and may add a third. Full orbit details are in [Moon systems and ring interactions](moons-and-rings-implementation.md).
 
 ## Minor-moon wakes
 
-Wakes are enabled for eligible minor moons in close-particle views. Their weight combines camera proximity, ring-plane proximity for inclined crossings, and a smooth physical-scale match fade. The last fades from full strength to zero as the maximum relative deviation in orbit, host radius or moon radius mapping reaches 25%; this prevents a hard cutoff on the first zoom frame that leaves physical scale. In a ring-host minor-moon local view, orbit offsets are intentionally scaled by `DisplayScale::PHYSICAL_RADIUS_MULTIPLIER` so moons remain aligned with displayed ring bands. The CPU evaluates all ring-host minor-moon candidates, then packs at most eight camera-relevant eligible wake descriptors per ring.
+Eligible minor moons shape seeded ring-site positions through a stateless 2D wake map. The map uses the moon's current analytic position, velocity and sandbox time to create radial expansion, relative-flow shear and a contact opening. It does not create persistent trails, 3D grains, local wake meshes or per-particle simulation.
 
-The shader transports seeded ring-site centers through the existing 2D wake map: radial expansion, shear aligned to moon velocity relative to local ring flow, and diversion around the fitted moon contact footprint. Ring bands and authored gaps remain in material coordinates. The map changes particle positions and expected site density while preserving the rigid grain silhouettes and rendered moon occlusion.
+For inclined moons, analytic orbit nodes determine whether a crossing enters the dense ring band. The fitted spin-invariant body envelope supplies the ring-plane contact ellipse. Wake weight combines camera proximity, distance from the ring plane and a smooth scale-match fade; the fade reaches zero when the maximum relative deviation in orbit or displayed host/moon radius mapping reaches 25%. Up to eight camera-relevant wake descriptors are packed per ring for the shader.
 
-For an inclined moon, analytic ascending and descending nodes determine eligibility; at least one node must enter the dense ring band. The spin-invariant fitted ellipsoid is intersected with the ring plane to produce the instantaneous contact ellipse. Its center and axes define the clearance footprint as it grows toward contact and shrinks to zero at tangency.
+Shader slots are ranked by combined wake relevance. Focusing a moon does not reserve a slot if more than eight candidates are simultaneously relevant.
 
-Let `d` be the moon center's absolute distance from the ring plane, `h_c` the fitted body's vertical half-extent, and `R_w` the finite wake support. The inclined response weight is one through `h_c`, fades with `1 - smoothstep(h_c, R_w, d)`, and is zero at or beyond `R_w`. It multiplies the existing close-camera weight. Coplanar moons retain unit plane weight and the accepted coplanar response. As an inclined moon departs, the planar map weakens continuously and the ordinary ring field closes the opening.
-
-The wake is a stateless rendering approximation from the current analytic moon position, velocity and sandbox time. It follows the moon's current projection on the ring. It does not create lifted particles, 3D grains, local wake meshes, annulus deformation, persistent crossing trails or per-particle simulation.
-
-## Inspection and verification
-
-`game.inspect` reports candidate eligibility, node geometry, contact-section axes and offset, `scale_match_weight`, `ring_plane_distance_weight`, overall wake weight and shader-slot selection. A candidate rejected because of shader capacity reports `eligible_but_outside_top_visible_wakes`; a wake that fades with zoom reports the scale deviation and match weight. `game.describe` documents supported ring and wake behavior. Shared game actions remain the only supported mutation path.
-
-Headless checks cover node geometry and dense-band eligibility, fitted-ellipsoid contact sections, plane-distance fade bounds and invalid inputs. A release renderer load compiled the WESL path without logged shader errors. The owner visually reviewed crossing approach, contact and departure, both crossing directions, varied inclinations, ring edges, authored gaps and repeated time seeks; the accepted 2D feature is closed. Work remains bounded by finite wake support and the existing eight shader slots.
+`game.inspect` reports candidate eligibility, node and contact geometry, scale-match and ring-plane weights, total wake weight, and shader-slot selection. `game.describe` documents supported ring and wake behavior.
 
 ## Implementation references
 
 - [Ring material shader](../../assets/shaders/ring_material.wesl)
-- [Wake candidate evaluation](../../src/presentation/scene/ring_wakes/candidate.rs)
-- [Wake math and plane-distance fade](../../src/presentation/scene/ring_wakes/math.rs)
+- [Wake selection](../../src/presentation/scene/ring_wakes/evaluate.rs) and [candidate evaluation](../../src/presentation/scene/ring_wakes/candidate.rs)
+- [Wake scale and plane-distance math](../../src/presentation/scene/ring_wakes/math.rs)
 - [Ring-plane contact geometry](../../src/presentation/scene/ring_wakes/encounters/contact.rs) and [node geometry](../../src/presentation/scene/ring_wakes/encounters/geometry.rs)
 - [Shared actions and inspection API](../command-control.md)
-- [Satellite and minor-body implementation](moons-and-rings-implementation.md)
