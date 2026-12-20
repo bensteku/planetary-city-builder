@@ -118,7 +118,6 @@ pub(super) fn update_ring_proxies(
             ring_frame.z as f32,
             ring_frame.w as f32,
         );
-
         let physical_per_display_unit =
             (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32 / display_radius;
         let is_local_host_ring = presentation

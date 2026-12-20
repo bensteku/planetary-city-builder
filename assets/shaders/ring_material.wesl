@@ -86,6 +86,7 @@ struct RingMoonWakeUniform {
     center_weight: vec4<f32>,
     shape_reach: vec4<f32>,
     relative_velocity: vec4<f32>,
+    contact_section: vec4<f32>,
     clearance_geometry: vec4<f32>,
     clearance_profile: vec4<f32>,
     motion_axis: vec4<f32>,
@@ -512,6 +513,42 @@ fn ring_particle_tier_split_full_diameters(detail_tier: u32) -> f32 {
     return RING_PARTICLE_TIER_3_SPLIT_FULL_DIAMETERS;
 }
 
+fn ring_particle_tier_weight_for_distance(distance_in_parent_diameters: f32, detail_tier: u32) -> f32 {
+    let child_scale = ring_particle_tier_spacing_scale(1u);
+    let fine_scale = ring_particle_tier_spacing_scale(2u);
+    let finer_scale = ring_particle_tier_spacing_scale(3u);
+    var lower_tier = 0u;
+    if distance_in_parent_diameters < ring_particle_tier_split_start_diameters(1u) * child_scale {
+        lower_tier = 1u;
+    }
+    if distance_in_parent_diameters < ring_particle_tier_split_start_diameters(2u) * fine_scale {
+        lower_tier = 2u;
+    }
+    if distance_in_parent_diameters < ring_particle_tier_split_start_diameters(3u) * finer_scale {
+        lower_tier = 3u;
+    }
+    let lower_scale = ring_particle_tier_spacing_scale(lower_tier);
+    let split_weight = smoothstep(
+        RING_PARTICLE_BLEND_WEIGHT_START,
+        RING_PARTICLE_BLEND_WEIGHT_END,
+        1.0 - smoothstep(
+            ring_particle_tier_split_full_diameters(lower_tier),
+            ring_particle_tier_split_start_diameters(lower_tier),
+            distance_in_parent_diameters / lower_scale,
+        ),
+    );
+    if split_weight >= 0.999 {
+        return select(0.0, 1.0, detail_tier == lower_tier + 1u);
+    }
+    if detail_tier == lower_tier {
+        return 1.0 - split_weight;
+    }
+    if detail_tier == lower_tier + 1u {
+        return split_weight;
+    }
+    return 0.0;
+}
+
 fn ring_particle_field_at_tier(
     point: vec2<f32>,
     reference_point: vec2<f32>,
@@ -838,24 +875,54 @@ fn ring_moon_contact_clearance(
     if distance > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
         radial_direction = relative_position / distance;
     }
-    let equatorial_axis = max(
-        wake.shape_reach.x,
+    let parallel_axis = max(
+        wake.contact_section.z,
         RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
     );
-    let polar_axis = max(
-        wake.shape_reach.y,
+    let perpendicular_axis = max(
+        wake.contact_section.w,
         RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
     );
-    let spin_projection = dot(radial_direction, wake.motion_axis.zw);
-    let inverse_radius_squared = 1.0 / (equatorial_axis * equatorial_axis)
-        + (1.0 / (polar_axis * polar_axis) - 1.0 / (equatorial_axis * equatorial_axis))
-            * spin_projection * spin_projection;
+    if wake.contact_section.z <= RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS
+        || wake.contact_section.w <= RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS
+    {
+        return 0.0;
+    }
+    var projected_spin_axis = wake.motion_axis.zw;
+    let projected_spin_length = length(projected_spin_axis);
+    if projected_spin_length > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
+        projected_spin_axis /= projected_spin_length;
+    } else {
+        projected_spin_axis = radial_axis;
+    }
+    let perpendicular_spin_axis = vec2<f32>(
+        -projected_spin_axis.y,
+        projected_spin_axis.x,
+    );
+    let parallel_projection = dot(radial_direction, projected_spin_axis);
+    let perpendicular_projection = dot(radial_direction, perpendicular_spin_axis);
+    let inverse_radius_squared = parallel_projection * parallel_projection
+        / (parallel_axis * parallel_axis)
+        + perpendicular_projection * perpendicular_projection
+            / (perpendicular_axis * perpendicular_axis);
     let proxy_radius = 1.0 / sqrt(max(inverse_radius_squared, 1.0e-24));
     return min(
         proxy_radius * RING_MOON_CONTACT_CLEARANCE_FACTOR / max(flow_scale, 1.0e-12)
             * wake_weight,
         0.30 * RING_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII,
     );
+}
+
+fn ring_moon_contact_center_local(
+    radial_axis: vec2<f32>,
+    along_track_axis: vec2<f32>,
+    wake: RingMoonWakeUniform,
+    flow_scale: f32,
+) -> vec2<f32> {
+    return vec2<f32>(
+        dot(wake.contact_section.xy, radial_axis),
+        dot(wake.contact_section.xy, along_track_axis),
+    ) / max(flow_scale, RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS);
 }
 
 fn ring_moon_contact_motion_coordinates(
@@ -1102,8 +1169,15 @@ fn ring_moon_apply_wake_map(
 
     local_position = ring_moon_radial_expansion(local_position, wake, wake_weight);
     local_position.y += ring_moon_shear_displacement(local_position, wake, wake_weight);
+    let contact_center = ring_moon_contact_center_local(
+        radial_axis,
+        along_track_axis,
+        wake,
+        flow_scale,
+    );
+    var contact_local_position = local_position - contact_center;
     let contact_clearance = ring_moon_contact_clearance(
-        local_position,
+        contact_local_position,
         radial_axis,
         along_track_axis,
         wake,
@@ -1111,7 +1185,7 @@ fn ring_moon_apply_wake_map(
         flow_scale,
     );
     let contact_motion_coordinates = ring_moon_contact_motion_coordinates(
-        local_position,
+        contact_local_position,
         radial_axis,
         along_track_axis,
         wake,
@@ -1127,10 +1201,11 @@ fn ring_moon_apply_wake_map(
     );
     let diverted_radius = ring_moon_contact_push_radius(contact_radius, normalized_clearance);
     if contact_radius > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
-        local_position *= diverted_radius / contact_radius;
+        contact_local_position *= diverted_radius / contact_radius;
     } else if contact_clearance > 0.0 {
-        local_position = vec2<f32>(contact_clearance, 0.0);
+        contact_local_position = vec2<f32>(contact_clearance, 0.0);
     }
+    local_position = contact_local_position + contact_center;
     return wake.center_weight.xy
         + (radial_axis * local_position.x + along_track_axis * local_position.y) * flow_scale;
 }
@@ -1148,8 +1223,15 @@ fn ring_moon_inverse_wake_map(
         dot(relative_position, radial_axis),
         dot(relative_position, along_track_axis),
     ) / flow_scale;
+    let contact_center = ring_moon_contact_center_local(
+        radial_axis,
+        along_track_axis,
+        wake,
+        flow_scale,
+    );
+    var contact_local_position = local_position - contact_center;
     let contact_clearance = ring_moon_contact_clearance(
-        local_position,
+        contact_local_position,
         radial_axis,
         along_track_axis,
         wake,
@@ -1157,7 +1239,7 @@ fn ring_moon_inverse_wake_map(
         flow_scale,
     );
     let contact_motion_coordinates = ring_moon_contact_motion_coordinates(
-        local_position,
+        contact_local_position,
         radial_axis,
         along_track_axis,
         wake,
@@ -1177,11 +1259,12 @@ fn ring_moon_inverse_wake_map(
             normalized_clearance,
         );
         if contact_destination_radius > RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS {
-            local_position *= contact_source_radius / contact_destination_radius;
+            contact_local_position *= contact_source_radius / contact_destination_radius;
         } else {
-            local_position = vec2<f32>(0.0);
+            contact_local_position = vec2<f32>(0.0);
         }
     }
+    local_position = contact_local_position + contact_center;
     let destination_along_track = local_position.y;
     let cross_extent = max(
         wake.clearance_geometry.z / flow_scale,

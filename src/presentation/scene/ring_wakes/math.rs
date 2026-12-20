@@ -50,8 +50,59 @@ pub(super) fn smoothstep01_f64(value: f64) -> f64 {
     amount * amount * (3.0 - 2.0 * amount)
 }
 
+pub(super) fn ring_plane_distance_weight(
+    distance_m: f64,
+    contact_half_extent_m: f64,
+    support_radius_m: f64,
+) -> f64 {
+    if !distance_m.is_finite()
+        || !contact_half_extent_m.is_finite()
+        || !support_radius_m.is_finite()
+        || distance_m < 0.0
+        || contact_half_extent_m < 0.0
+        || support_radius_m < 0.0
+    {
+        return 0.0;
+    }
+    if distance_m <= contact_half_extent_m {
+        return 1.0;
+    }
+    let fade_range_m = support_radius_m - contact_half_extent_m;
+    if fade_range_m <= 0.0 || distance_m >= support_radius_m {
+        return 0.0;
+    }
+    1.0 - smoothstep01_f64((distance_m - contact_half_extent_m) / fade_range_m)
+}
+
 pub(super) fn physical_radius_scale_factor(display_radius: f32, physical_radius_m: f64) -> f64 {
     let physical_radius_display = physical_radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT
         * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER;
     f64::from(display_radius) / physical_radius_display
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ring_plane_distance_weight;
+
+    #[test]
+    fn ring_plane_weight_is_full_through_contact_and_smoothly_fades_to_support() {
+        assert_eq!(ring_plane_distance_weight(0.0, 10.0, 100.0), 1.0);
+        assert_eq!(ring_plane_distance_weight(10.0, 10.0, 100.0), 1.0);
+        assert!(ring_plane_distance_weight(25.0, 10.0, 100.0) < 1.0);
+        assert!(ring_plane_distance_weight(25.0, 10.0, 100.0) > 0.0);
+        assert!(
+            ring_plane_distance_weight(70.0, 10.0, 100.0)
+                < ring_plane_distance_weight(25.0, 10.0, 100.0)
+        );
+        assert_eq!(ring_plane_distance_weight(100.0, 10.0, 100.0), 0.0);
+        assert_eq!(ring_plane_distance_weight(110.0, 10.0, 100.0), 0.0);
+    }
+
+    #[test]
+    fn ring_plane_weight_rejects_non_finite_or_negative_geometry() {
+        assert_eq!(ring_plane_distance_weight(f64::NAN, 1.0, 2.0), 0.0);
+        assert_eq!(ring_plane_distance_weight(1.0, f64::INFINITY, 2.0), 0.0);
+        assert_eq!(ring_plane_distance_weight(-1.0, 1.0, 2.0), 0.0);
+        assert_eq!(ring_plane_distance_weight(1.0, 2.0, 1.0), 1.0);
+    }
 }

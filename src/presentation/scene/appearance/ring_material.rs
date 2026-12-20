@@ -84,6 +84,8 @@ pub(in crate::presentation::scene) struct RingMoonWakeUniform {
     pub(in crate::presentation::scene) shape_reach: Vec4,
     /// Relative ring-local velocity in meters per second; W repeats its magnitude.
     pub(in crate::presentation::scene) relative_velocity: Vec4,
+    /// Contact-section offset from the projected moon center and its two in-plane semiaxes, in display units.
+    pub(in crate::presentation::scene) contact_section: Vec4,
     /// Leading, trailing, cross-track and vertical half-extents of the asymmetric wake head.
     pub(in crate::presentation::scene) clearance_geometry: Vec4,
     /// Head taper, trailing fullness, radial expansion gain and longitudinal expansion gain.

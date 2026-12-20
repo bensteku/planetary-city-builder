@@ -1,4 +1,5 @@
 use super::appearance::{RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS, RingMoonWakeUniform};
+use super::ring_wakes::RingPlaneContactSection;
 use crate::universe::BodyId;
 use bevy::prelude::Vec3;
 
@@ -14,6 +15,23 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) scale_deviation: Option<f64>,
     pub(in crate::presentation) scale_tolerance: f64,
     pub(in crate::presentation) plane_alignment_dot: Option<f64>,
+    pub(in crate::presentation) inclination_from_ring_rad: Option<f64>,
+    pub(in crate::presentation) signed_ring_plane_distance_host_radii: Option<f64>,
+    pub(in crate::presentation) ring_normal_velocity_m_s: Option<f64>,
+    pub(in crate::presentation) inclined_node_intersects_dense_ring: Option<bool>,
+    pub(in crate::presentation) ascending_node_radius_host_radii: Option<f64>,
+    pub(in crate::presentation) descending_node_radius_host_radii: Option<f64>,
+    pub(in crate::presentation) ascending_node_position_host_radii: Option<[f64; 3]>,
+    pub(in crate::presentation) descending_node_position_host_radii: Option<[f64; 3]>,
+    pub(in crate::presentation) ascending_node_relative_velocity_m_s: Option<[f64; 3]>,
+    pub(in crate::presentation) descending_node_relative_velocity_m_s: Option<[f64; 3]>,
+    pub(in crate::presentation) ascending_node_normal_velocity_m_s: Option<f64>,
+    pub(in crate::presentation) descending_node_normal_velocity_m_s: Option<f64>,
+    pub(in crate::presentation) ascending_node_previous_time_seconds: Option<f64>,
+    pub(in crate::presentation) ascending_node_next_time_seconds: Option<f64>,
+    pub(in crate::presentation) descending_node_previous_time_seconds: Option<f64>,
+    pub(in crate::presentation) descending_node_next_time_seconds: Option<f64>,
+    pub(in crate::presentation) ring_plane_contact_section: Option<RingPlaneContactSection>,
     pub(in crate::presentation) ring_local_position_display_units: Option<[f64; 3]>,
     pub(in crate::presentation) ring_local_position_host_radii: Option<[f64; 3]>,
     pub(in crate::presentation) spin_axis_ring_local: Option<[f64; 3]>,
@@ -37,6 +55,7 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) refill_length_host_radii: Option<f64>,
     pub(in crate::presentation) camera_distance_to_wake_support_host_radii: Option<f64>,
     pub(in crate::presentation) close_particle_weight: f32,
+    pub(in crate::presentation) ring_plane_distance_weight: f32,
     pub(in crate::presentation) effective_reach_host_radii: Option<f64>,
     pub(in crate::presentation) wake_weight: f32,
     pub(in crate::presentation) shader_uniform_center_display_units: Option<[f32; 3]>,
@@ -45,6 +64,7 @@ pub(in crate::presentation) struct RingWakeDiagnostics {
     pub(in crate::presentation) shader_uniform_clearance_geometry_display_units: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_clearance_profile: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_motion_axis: Option<[f32; 4]>,
+    pub(in crate::presentation) shader_uniform_contact_section_display_units: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_basis: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_geometry_display_units: Option<[f32; 4]>,
     pub(in crate::presentation) shader_uniform_wing_flow: Option<[f32; 4]>,
@@ -71,6 +91,23 @@ impl Default for RingWakeDiagnostics {
             scale_deviation: None,
             scale_tolerance: super::ring_wakes::PHYSICAL_SCALE_TOLERANCE,
             plane_alignment_dot: None,
+            inclination_from_ring_rad: None,
+            signed_ring_plane_distance_host_radii: None,
+            ring_normal_velocity_m_s: None,
+            inclined_node_intersects_dense_ring: None,
+            ascending_node_radius_host_radii: None,
+            descending_node_radius_host_radii: None,
+            ascending_node_position_host_radii: None,
+            descending_node_position_host_radii: None,
+            ascending_node_relative_velocity_m_s: None,
+            descending_node_relative_velocity_m_s: None,
+            ascending_node_normal_velocity_m_s: None,
+            descending_node_normal_velocity_m_s: None,
+            ascending_node_previous_time_seconds: None,
+            ascending_node_next_time_seconds: None,
+            descending_node_previous_time_seconds: None,
+            descending_node_next_time_seconds: None,
+            ring_plane_contact_section: None,
             ring_local_position_display_units: None,
             ring_local_position_host_radii: None,
             spin_axis_ring_local: None,
@@ -94,6 +131,7 @@ impl Default for RingWakeDiagnostics {
             refill_length_host_radii: None,
             camera_distance_to_wake_support_host_radii: None,
             close_particle_weight: 0.0,
+            ring_plane_distance_weight: 0.0,
             effective_reach_host_radii: None,
             wake_weight: 0.0,
             shader_uniform_center_display_units: None,
@@ -102,6 +140,7 @@ impl Default for RingWakeDiagnostics {
             shader_uniform_clearance_geometry_display_units: None,
             shader_uniform_clearance_profile: None,
             shader_uniform_motion_axis: None,
+            shader_uniform_contact_section_display_units: None,
             shader_uniform_wing_basis: None,
             shader_uniform_wing_geometry_display_units: None,
             shader_uniform_wing_flow: None,
@@ -145,6 +184,8 @@ impl RingWakeDiagnostics {
             Some(uniform.clearance_geometry.to_array());
         self.shader_uniform_clearance_profile = Some(uniform.clearance_profile.to_array());
         self.shader_uniform_motion_axis = Some(uniform.motion_axis.to_array());
+        self.shader_uniform_contact_section_display_units =
+            Some(uniform.contact_section.to_array());
         self.shader_uniform_wing_basis = Some(uniform.wing_basis.to_array());
         self.shader_uniform_wing_geometry_display_units = Some(uniform.wing_geometry.to_array());
         self.shader_uniform_wing_flow = Some(uniform.wing_flow.to_array());

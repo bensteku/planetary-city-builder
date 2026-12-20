@@ -52,7 +52,7 @@ pub(in crate::presentation) fn evaluate_ring_wakes(
         );
         let diagnostics_index = diagnostics.len();
         if wake_diagnostics.eligible {
-            let relevance_weight = wake_diagnostics.close_particle_weight;
+            let relevance_weight = wake_diagnostics.wake_weight;
             let insertion_index = selected_weights[..selected_count]
                 .iter()
                 .position(|selected_weight| relevance_weight > *selected_weight)

@@ -26,7 +26,7 @@ pub(super) fn to_json(
         .iter()
         .filter(|wake| wake.shader_slot_selected)
         .count();
-    json!({
+    let result = json!({
         "display_inner_radius": telemetry.display_inner_radius,
         "display_outer_radius": telemetry.display_outer_radius,
         "physical_reference_mean_motion_rad_s": reference_mean_motion_rad_s,
@@ -66,11 +66,47 @@ pub(super) fn to_json(
         "minor_moon_wake_count": minor_moon_wakes.len(),
         "shader_selected_wake_count": shader_selected_wake_count,
         "minor_moon_wakes": minor_moon_wakes
-    })
+    });
+    result
 }
 
 fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
-    json!({
+    let ascending_node = json!({
+        "radius_host_radii": wake.ascending_node_radius_host_radii,
+        "position_host_radii": wake.ascending_node_position_host_radii,
+        "relative_velocity_m_s": wake.ascending_node_relative_velocity_m_s,
+        "normal_velocity_m_s": wake.ascending_node_normal_velocity_m_s,
+        "previous_time_seconds": wake.ascending_node_previous_time_seconds,
+        "next_time_seconds": wake.ascending_node_next_time_seconds
+    });
+    let descending_node = json!({
+        "radius_host_radii": wake.descending_node_radius_host_radii,
+        "position_host_radii": wake.descending_node_position_host_radii,
+        "relative_velocity_m_s": wake.descending_node_relative_velocity_m_s,
+        "normal_velocity_m_s": wake.descending_node_normal_velocity_m_s,
+        "previous_time_seconds": wake.descending_node_previous_time_seconds,
+        "next_time_seconds": wake.descending_node_next_time_seconds
+    });
+    let inclined_node_geometry = json!({
+        "inclination_from_ring_rad": wake.inclination_from_ring_rad,
+        "signed_ring_plane_distance_host_radii": wake.signed_ring_plane_distance_host_radii,
+        "ring_normal_velocity_m_s": wake.ring_normal_velocity_m_s,
+        "intersects_dense_ring": wake.inclined_node_intersects_dense_ring,
+        "ascending": ascending_node,
+        "descending": descending_node
+    });
+    let ring_plane_contact_section = wake.ring_plane_contact_section.map(|section| {
+        json!({
+            "intersects_ring_plane": section.intersects_ring_plane,
+            "center_offset_ring_local_m": section.center_offset_ring_local_m.to_array(),
+            "semiaxis_parallel_to_spin_projection_m": section.parallel_semiaxis_m,
+            "semiaxis_perpendicular_to_spin_projection_m": section.perpendicular_semiaxis_m,
+            "parallel_axis_ring_local_xy": section.parallel_axis_ring_local.to_array(),
+            "signed_plane_offset_m": section.signed_plane_offset_m,
+            "ellipsoid_vertical_half_extent_m": section.vertical_half_extent_m
+        })
+    });
+    let mut output = json!({
         "candidate_body_id": wake.candidate_body_id,
         "eligible": wake.eligible,
         "reason": wake.reason,
@@ -81,12 +117,16 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
         "scale_tolerance": wake.scale_tolerance,
         "scale_measurement_roundoff_epsilon": SCALE_MEASUREMENT_ROUNDOFF,
         "orbit_plane_alignment_dot": wake.plane_alignment_dot,
+        "inclined_node_geometry": inclined_node_geometry,
+        "ring_plane_contact_section": ring_plane_contact_section,
         "ring_local_position_display_units": wake.ring_local_position_display_units,
         "ring_local_position_host_radii": wake.ring_local_position_host_radii,
         "spin_axis_ring_local": wake.spin_axis_ring_local,
         "proxy_equatorial_semiaxis_host_radii": wake.proxy_equatorial_semiaxis_host_radii,
         "proxy_polar_semiaxis_host_radii": wake.proxy_polar_semiaxis_host_radii,
-        "current_orbital_radius_host_radii": wake.current_orbital_radius_host_radii,
+        "current_orbital_radius_host_radii": wake.current_orbital_radius_host_radii
+    });
+    let Value::Object(details) = json!({
         "directional_clearance_and_wing_host_radii": {
             "hill_radius": wake.hill_radius_host_radii,
             "hill_extension": wake.hill_extension_host_radii,
@@ -106,6 +146,7 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
         "refill_length_host_radii": wake.refill_length_host_radii,
         "camera_distance_to_wake_support_host_radii": wake.camera_distance_to_wake_support_host_radii,
         "close_particle_weight": wake.close_particle_weight,
+        "ring_plane_distance_weight": wake.ring_plane_distance_weight,
         "effective_reach_host_radii": wake.effective_reach_host_radii,
         "wake_weight": wake.wake_weight,
         "shader_uniform_center_display_units": wake.shader_uniform_center_display_units,
@@ -114,6 +155,7 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
             "proxy_semiaxes": wake.shader_uniform_semiaxes_display_units,
             "flow_recovery_length": wake.shader_uniform_refill_length_display_units,
             "directional_clearance_geometry": wake.shader_uniform_clearance_geometry_display_units,
+            "contact_section": wake.shader_uniform_contact_section_display_units,
             "clearance_profile": wake.shader_uniform_clearance_profile,
             "motion_axis": wake.shader_uniform_motion_axis,
             "wing_basis": wake.shader_uniform_wing_basis,
@@ -131,5 +173,12 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
             "evaluated": wake.high_motion_suppression_evaluated,
             "suppressed": wake.high_motion_suppressed
         }
-    })
+    }) else {
+        unreachable!("wake diagnostic details are a JSON object")
+    };
+    output
+        .as_object_mut()
+        .expect("wake diagnostics are a JSON object")
+        .extend(details);
+    output
 }
