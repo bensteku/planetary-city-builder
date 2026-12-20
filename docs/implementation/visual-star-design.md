@@ -142,10 +142,13 @@ The order below isolates the appearance work from the active planet, moon and ri
 
 ### Step 3 — Make the star read as a 3D active object
 
-1. Add a separate corona layer with an irregular, animated boundary and depth-aware fading.
-2. Prototype a few off-limb loops or prominences using explicit 3D placement and motion.
-3. Add occasional eruptions only after continuous surface and corona motion read clearly.
-4. Review the effects while orbiting the camera. Reject implementations that only look spatial from one fixed view.
+1. Define a seeded, procedural stellar-activity complex as the generation unit rather than placing a fixed count of unrelated loops. Give each complex paired surface footpoint groups and stable parameters for orientation, extent, activity and internal variation. Associate it visually with an active surface region without claiming to simulate or store the star’s magnetic field.
+2. Keep the visible phenomena distinct. A loop arcade is a related bundle of hot, closed structures near an active region. A prominence or filament is a denser, cooler structure suspended in the corona; the same feature should read with different contrast against the photosphere and beyond the limb. An eruption is a lifecycle in which a coherent structure expands, partly returns or escapes, then fades, rather than a loop that simply grows taller. Use NASA’s [paired prominence and filament views](https://science.nasa.gov/earth/earth-observatory/solar-prominence-40771/) and [SDO eruption sequence](https://science.nasa.gov/earth/earth-observatory/prominence-from-the-solar-dynamics-observatory-43717/) alongside the references in §3.
+3. Keep the render representation open. Drive candidate renderers from the same seeded activity description, then compare a varied bundle of tapered strands or ribbons with a softer procedural density or volume treatment. A hybrid is also possible. Do not select an approach just because the current implementation uses mesh topology or vertex shaders.
+4. Build organic variation into the complex: asymmetric paths, nested strands or curtains, changing width and density, uneven brightness, and motion that follows the structure. Avoid repeated smooth arches with uniform cross-sections, identical additive glow, and independent bobbing. The visible plasma is the structure; it should not look like a bright outline of an invisible field line.
+5. Animate continuously from explicit time and stable seeds. Combine slow, coherent changes to the complex with finer plasma flow along its structures. Eruptions should transition smoothly through their lifecycle; do not use per-frame random changes or phase jumps. Keep the source of animation time open for review and preserve deterministic pause and time-seek behavior.
+6. Make the effect spatially convincing from multiple views. Preserve parallax and photosphere occlusion, and support both emission beyond the limb and reduced or absorbed contrast when dense material crosses the bright disk. An additive-only treatment is insufficient for this view-dependent behavior.
+7. Review a quiet star, one active complex and one eruption at full-disk, disk-crossing and limb views while moving the camera. Reject a result that reads as a handful of attached tubes, works only from one angle, or changes discontinuously over time. Add more complexes only after one reads clearly and organically.
 
 ### Step 4 — Add distant and multi-star presentation
 

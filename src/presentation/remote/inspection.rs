@@ -17,7 +17,7 @@ use super::super::{
         RegenerationDiagnostics, RingMotionClock, SystemCamera, UiOverlayState,
         evaluate_jet_phases, evaluate_storm_motion, minor_body_shape_axis_scales,
         minor_body_shape_feature_axis_body_local, minor_body_shape_morphology,
-        ring_effective_time_rate, ring_presentation_time_multiplier,
+        ring_effective_time_rate, ring_presentation_time_multiplier, star_presentation_input,
     },
 };
 mod ring_presentation;
@@ -84,6 +84,24 @@ pub(super) fn inspect_scene(
         .enumerate()
         .filter_map(|(index, body)| {
             let record = world.get::<BodyRecord>(body.domain_entity)?;
+            let star_presentation = star_presentation_input(metadata.seed, record).map(|star| {
+                json!({
+                    "appearance_version": star.appearance_version,
+                    "appearance_seed": star.appearance_seed,
+                    "radius_m": star.radius_m,
+                    "luminosity_w": star.luminosity_w,
+                    "effective_temperature_k": star.effective_temperature_k,
+                    "effective_temperature_source": "derived_from_luminosity_and_radius",
+                    "color_mapping_temperature_k": star.color_mapping_temperature_k,
+                    "blackbody_color_srgb": star.blackbody_color_srgb
+                })
+            });
+            let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| json!({
+                "corona_layer": true,
+                "corona_representation": "integrated_surface_hull",
+                "prominence_loop_count": effects.prominence_loop_count,
+                "eruption_layer": false
+            }));
             let parent_shadow_enabled = matches!(
                 body.kind,
                 BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
@@ -270,6 +288,8 @@ pub(super) fn inspect_scene(
                 "surface_gravity_m_s2": record.surface_gravity_m_s2(),
                 "luminosity_w": record.luminosity_w,
                 "luminosity_is_override": record.luminosity_is_override,
+                "star_presentation": star_presentation,
+                "star_visual_effects": star_visual_effects,
                 "appearance": appearance,
                 "presentation_illumination_gain": body.lighting_gain,
                 "unresolved_body_marker": {
