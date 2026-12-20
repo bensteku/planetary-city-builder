@@ -114,6 +114,7 @@ fn wake_to_json(wake: &RingWakeDiagnostics) -> Value {
         "host_radius_scale_factor": wake.host_radius_scale_factor,
         "moon_radius_scale_factor": wake.moon_radius_scale_factor,
         "scale_deviation": wake.scale_deviation,
+        "scale_match_weight": wake.scale_match_weight,
         "scale_tolerance": wake.scale_tolerance,
         "scale_measurement_roundoff_epsilon": SCALE_MEASUREMENT_ROUNDOFF,
         "orbit_plane_alignment_dot": wake.plane_alignment_dot,

@@ -105,6 +105,7 @@ pub(super) fn generate_planets(
             minor_body_shape: None,
             minor_moon_properties: None,
             ring_generation: None,
+            major_moon_population: None,
         });
     }
     Ok(planets)

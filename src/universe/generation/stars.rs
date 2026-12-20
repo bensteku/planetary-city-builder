@@ -90,6 +90,7 @@ pub(super) fn generate_stars(
             minor_body_shape: None,
             minor_moon_properties: None,
             ring_generation: None,
+            major_moon_population: None,
         });
     }
     let total_mass_kg = stars.iter().map(|star| star.mass_kg).sum::<f64>();

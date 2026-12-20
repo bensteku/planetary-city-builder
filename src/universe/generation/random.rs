@@ -7,8 +7,6 @@ use super::super::model::{BodyPath, CountRange, OrbitalFrameId, ValueRange};
 #[repr(u8)]
 pub(super) enum GenerationStage {
     PlanetCount = 1,
-    MoonCount = 2,
-    MoonHostOrder = 3,
     StarPhysical = 4,
     PlanetKind = 5,
     PlanetPhysical = 6,
@@ -58,6 +56,8 @@ pub(super) enum GenerationStage {
     MinorMoonSpinPole = 55,
     MinorMoonRingPlane = 56,
     MinorMoonTidalLock = 57,
+    MoonBudget = 58,
+    MoonMass = 59,
 }
 
 pub(super) fn sample_profiled_count(

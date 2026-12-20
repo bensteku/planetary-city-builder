@@ -3,6 +3,7 @@ mod gas_giant;
 mod gas_palette;
 mod jet_phase;
 mod lighting;
+mod minor_moon_palette;
 mod ring_material;
 mod seed;
 mod storm_motion;

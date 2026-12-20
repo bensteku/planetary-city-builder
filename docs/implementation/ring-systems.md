@@ -1,6 +1,6 @@
 # Ring systems and minor-moon wakes
 
-**Status (2026-12-20):** The owner has accepted the current ring presentation and the 2D minor-moon wake behavior after visual review. This page records the implementation contract. It does not redefine milestone allocation.
+**Status (2026-12-20):** The owner has accepted ring presentation and the 2D minor-moon wake behavior after visual review. A zoom-out wake fade has since been added to the physical-to-presentation scale handoff; visual review of that follow-up is pending. This page records the current implementation contract. It does not redefine milestone allocation.
 
 ## Ring profile and presentation
 
@@ -12,7 +12,7 @@ Ring material coordinates remain fixed as detail and motion change. Local Kepler
 
 ## Minor-moon wakes
 
-Wakes are enabled for eligible minor moons in close-particle views when physical and displayed scales agree within the configured tolerance. In a ring-host minor-moon local view, orbit offsets are intentionally scaled by `DisplayScale::PHYSICAL_RADIUS_MULTIPLIER` so moons remain aligned with displayed ring bands. Eligibility compares the orbit mapping against that host-relative multiplier while keeping host and moon radii at physical scale; the remaining tolerance admits floating-point roundoff. The CPU evaluates all ring-host minor-moon candidates, then packs at most eight camera-relevant eligible wake descriptors per ring.
+Wakes are enabled for eligible minor moons in close-particle views. Their weight combines camera proximity, ring-plane proximity for inclined crossings, and a smooth physical-scale match fade. The last fades from full strength to zero as the maximum relative deviation in orbit, host radius or moon radius mapping reaches 25%; this prevents a hard cutoff on the first zoom frame that leaves physical scale. In a ring-host minor-moon local view, orbit offsets are intentionally scaled by `DisplayScale::PHYSICAL_RADIUS_MULTIPLIER` so moons remain aligned with displayed ring bands. The CPU evaluates all ring-host minor-moon candidates, then packs at most eight camera-relevant eligible wake descriptors per ring.
 
 The shader transports seeded ring-site centers through the existing 2D wake map: radial expansion, shear aligned to moon velocity relative to local ring flow, and diversion around the fitted moon contact footprint. Ring bands and authored gaps remain in material coordinates. The map changes particle positions and expected site density while preserving the rigid grain silhouettes and rendered moon occlusion.
 
@@ -24,7 +24,7 @@ The wake is a stateless rendering approximation from the current analytic moon p
 
 ## Inspection and verification
 
-`game.inspect` reports candidate eligibility, node geometry, contact-section axes and offset, `ring_plane_distance_weight`, overall wake weight and shader-slot selection. `game.describe` documents supported ring and wake behavior. Shared game actions remain the only supported mutation path.
+`game.inspect` reports candidate eligibility, node geometry, contact-section axes and offset, `scale_match_weight`, `ring_plane_distance_weight`, overall wake weight and shader-slot selection. A candidate rejected because of shader capacity reports `eligible_but_outside_top_visible_wakes`; a wake that fades with zoom reports the scale deviation and match weight. `game.describe` documents supported ring and wake behavior. Shared game actions remain the only supported mutation path.
 
 Headless checks cover node geometry and dense-band eligibility, fitted-ellipsoid contact sections, plane-distance fade bounds and invalid inputs. A release renderer load compiled the WESL path without logged shader errors. The owner visually reviewed crossing approach, contact and departure, both crossing directions, varied inclinations, ring edges, authored gaps and repeated time seeks; the accepted 2D feature is closed. Work remains bounded by finite wake support and the existing eight shader slots.
 

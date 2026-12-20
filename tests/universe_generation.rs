@@ -1,9 +1,11 @@
 use bevy::prelude::World;
 use planetary_city_builder::universe::{
-    BodyId, BodyKind, BodyPath, BodyRecord, CountRange, GeneratedSystemMetadata, GenerationConfig,
-    GenerationConfigError, GenerationOverrides, InstallError, MAX_MOONS_PER_PLANET,
-    MAX_MOONS_PER_SYSTEM, MAX_PLANETS, MIN_PLANET_SPACING_RATIO, MOON_SPACING_RATIO, SystemId,
-    ValueRange, format_system_summary, generate_system, install_generated_system,
+    BodyId, BodyKind, BodyPath, BodyRecord, CountRange, EARTH_RADIUS_M, GeneratedSystemMetadata,
+    GeneratedSystemSnapshot, GenerationConfig, GenerationConfigError, GenerationOverrides,
+    InstallError, MAX_MINOR_MOONS_PER_PLANET, MAX_MOONS_PER_PLANET, MAX_MOONS_PER_SYSTEM,
+    MAX_PLANETS, MIN_PLANET_SPACING_RATIO, MOON_SPACING_RATIO, MajorMoonGenerationSettings,
+    MinorMoonGenerationSettings, SystemId, ValueRange, format_system_summary, generate_system,
+    install_generated_system,
 };
 
 fn generated(seed: u64) -> planetary_city_builder::universe::GeneratedSystem {
@@ -25,6 +27,130 @@ fn same_seed_and_config_produce_identical_ordered_records() {
 #[test]
 fn different_seed_changes_the_generated_model() {
     assert_ne!(generated(42).bodies, generated(43).bodies);
+}
+
+#[test]
+fn host_mass_budgets_are_applied_to_rocky_and_gas_giant_planets() {
+    let major_moons = MajorMoonGenerationSettings {
+        rocky_host_occurrence_probability: 1.0,
+        gas_giant_host_occurrence_probability: 1.0,
+        rocky_mass_budget_fraction: ValueRange::new(0.01, 0.01),
+        gas_giant_mass_budget_fraction: ValueRange::new(1.0e-4, 1.0e-4),
+        rocky_moon_mass_kg: ValueRange::new(1.0e22, 1.0e22),
+        gas_giant_moon_mass_kg: ValueRange::new(1.0e22, 1.0e22),
+        icy_moon_probability: 0.0,
+        icy_density_kg_m3: ValueRange::new(1_000.0, 2_000.0),
+        rocky_density_kg_m3: ValueRange::new(4_000.0, 4_000.0),
+    };
+    let config_for = |gas_giant: bool| GenerationConfig {
+        overrides: GenerationOverrides {
+            planet_count: Some(CountRange::new(1, 1)),
+            gas_giant_probability: Some(if gas_giant { 1.0 } else { 0.0 }),
+            major_moons: Some(major_moons),
+            planet_orbit_radius_m: Some(ValueRange::new(10.0e11, 10.0e11)),
+            rocky_planet_radius_m: Some(ValueRange::new(EARTH_RADIUS_M, EARTH_RADIUS_M)),
+            rocky_planet_density_kg_m3: Some(ValueRange::new(5_500.0, 5_500.0)),
+            gas_giant_radius_m: Some(ValueRange::new(
+                10.0 * EARTH_RADIUS_M,
+                10.0 * EARTH_RADIUS_M,
+            )),
+            gas_giant_density_kg_m3: Some(ValueRange::new(1_500.0, 1_500.0)),
+            ..Default::default()
+        },
+        minor_moons: MinorMoonGenerationSettings {
+            count_per_planet: CountRange::new(0, 0),
+            ..Default::default()
+        },
+        ..GenerationConfig::default()
+    };
+
+    for gas_giant in [false, true] {
+        let system = generate_system(
+            SystemId(if gas_giant { 11 } else { 10 }),
+            80,
+            &config_for(gas_giant),
+        )
+        .expect("host budget fixture");
+        let host = system
+            .bodies
+            .iter()
+            .find(|body| matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant))
+            .expect("one generated host");
+        let population = host
+            .major_moon_population
+            .expect("generated host records its budget");
+        let moons: Vec<_> = system
+            .bodies
+            .iter()
+            .filter(|body| {
+                body.parent == Some(host.id)
+                    && matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+            })
+            .collect();
+        assert!(population.occurrence_passed);
+        assert_eq!(population.generated_count as usize, moons.len());
+        assert!(population.generated_mass_kg <= population.budget_kg);
+        assert!(
+            (population.generated_mass_kg + population.unused_mass_kg - population.budget_kg).abs()
+                <= population.budget_kg.max(1.0) * 1.0e-12
+        );
+        let snapshot = GeneratedSystemSnapshot::from_system(system.clone())
+            .expect("generated system snapshot");
+        let decoded =
+            GeneratedSystemSnapshot::from_json(&snapshot.to_json().expect("serialize snapshot"))
+                .expect("round-trip snapshot");
+        for (original, restored) in system.bodies.iter().zip(&decoded.system.bodies) {
+            assert_eq!(restored.id, original.id);
+            assert_eq!(
+                restored.major_moon_population,
+                original.major_moon_population
+            );
+        }
+    }
+}
+
+#[test]
+fn larger_gas_giant_mass_supports_more_moons_with_the_same_population_prior() {
+    let major_moons = MajorMoonGenerationSettings {
+        rocky_host_occurrence_probability: 0.0,
+        gas_giant_host_occurrence_probability: 1.0,
+        gas_giant_mass_budget_fraction: ValueRange::new(1.0e-4, 1.0e-4),
+        gas_giant_moon_mass_kg: ValueRange::new(2.0e22, 2.0e22),
+        ..MajorMoonGenerationSettings::default()
+    };
+    let make_config = |radius_m, density_kg_m3| GenerationConfig {
+        overrides: GenerationOverrides {
+            planet_count: Some(CountRange::new(1, 1)),
+            gas_giant_probability: Some(1.0),
+            gas_giant_radius_m: Some(ValueRange::new(radius_m, radius_m)),
+            gas_giant_density_kg_m3: Some(ValueRange::new(density_kg_m3, density_kg_m3)),
+            planet_orbit_radius_m: Some(ValueRange::new(1.0e12, 1.0e12)),
+            major_moons: Some(major_moons),
+            ..Default::default()
+        },
+        minor_moons: MinorMoonGenerationSettings {
+            count_per_planet: CountRange::new(0, 0),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let count = |system: &planetary_city_builder::universe::GeneratedSystem| {
+        system
+            .bodies
+            .iter()
+            .filter(|body| matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
+            .count()
+    };
+    let smaller = generate_system(SystemId(12), 81, &make_config(5.0 * EARTH_RADIUS_M, 500.0))
+        .expect("smaller giant");
+    let larger = generate_system(
+        SystemId(13),
+        81,
+        &make_config(14.0 * EARTH_RADIUS_M, 2_500.0),
+    )
+    .expect("larger giant");
+    assert_eq!(count(&smaller), 0);
+    assert_eq!(count(&larger), usize::from(MAX_MOONS_PER_PLANET));
 }
 
 #[test]
@@ -59,6 +185,7 @@ fn default_generation_succeeds_within_bounds_for_many_seeds() {
                 <= usize::from(planetary_city_builder::universe::MAX_STARS)
                     + usize::from(MAX_PLANETS)
                     + usize::from(MAX_MOONS_PER_SYSTEM)
+                    + usize::from(MAX_PLANETS) * usize::from(MAX_MINOR_MOONS_PER_PLANET)
         );
         assert!(
             system
@@ -99,10 +226,6 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
     assert!(
         (usize::from(settings.planet_count.min)..=usize::from(settings.planet_count.max))
             .contains(&planets.len())
-    );
-    assert!(
-        (usize::from(settings.moon_count.min)..=usize::from(settings.moon_count.max))
-            .contains(&moons.len())
     );
     assert!(planets.len() <= usize::from(MAX_PLANETS));
     assert!(moons.len() <= usize::from(MAX_MOONS_PER_SYSTEM));
@@ -186,9 +309,19 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                         index: planet_index
                     }
                 );
-                assert!(body.radius_m <= settings.moon_radius_m.max);
-                assert!(body.radius_m >= settings.moon_radius_m.min);
-                assert!(settings.moon_density_kg_m3.contains(density_kg_m3));
+                assert!((0.08 * EARTH_RADIUS_M..=0.5 * EARTH_RADIUS_M).contains(&body.radius_m));
+                let density_range = if body.kind == BodyKind::IcyMoon {
+                    settings.major_moons.icy_density_kg_m3
+                } else {
+                    settings.major_moons.rocky_density_kg_m3
+                };
+                assert!(density_range.contains(density_kg_m3));
+                let mass_range = if parent.kind == BodyKind::GasGiant {
+                    settings.major_moons.gas_giant_moon_mass_kg
+                } else {
+                    settings.major_moons.rocky_moon_mass_kg
+                };
+                assert!(mass_range.contains(body.mass_kg));
                 assert!(settings.moon_eccentricity.contains(orbit.eccentricity));
                 let [orbit_x, orbit_y, orbit_z] = orbital_plane_normal(orbit);
                 let [spin_x, spin_y, spin_z] = parent.spin.pole_system;
@@ -200,8 +333,9 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
                 let hill_radius_m = planet_orbit.semi_major_axis_m
                     * (1.0 - planet_orbit.eccentricity)
                     * (parent.mass_kg / (3.0 * total_star_mass_kg)).cbrt();
-                let inner_m = (2.5 * parent.radius_m).max(3.0 * settings.moon_radius_m.max);
-                assert!(orbit.semi_major_axis_m * (1.0 - orbit.eccentricity) >= inner_m);
+                assert!(
+                    orbit.semi_major_axis_m * (1.0 - orbit.eccentricity) >= 2.5 * parent.radius_m
+                );
                 assert!(
                     orbit.semi_major_axis_m * (1.0 + orbit.eccentricity) <= 0.3 * hill_radius_m
                 );
@@ -264,12 +398,26 @@ fn generated_records_obey_identity_hierarchy_and_physical_bounds() {
             })
             .collect();
         assert!(moons.len() <= usize::from(MAX_MOONS_PER_PLANET));
+        let population = planet
+            .major_moon_population
+            .expect("generated planet has a major-moon population record");
+        assert!(population.is_valid());
+        assert_eq!(population.generated_count as usize, moons.len());
+        assert!(
+            (population.generated_mass_kg + population.unused_mass_kg - population.budget_kg).abs()
+                <= population.budget_kg.max(1.0) * 1.0e-12
+        );
         for adjacent in moons.windows(2) {
             let inner = adjacent[0].orbit.unwrap();
             let outer = adjacent[1].orbit.unwrap();
             let inner_apoapsis = inner.semi_major_axis_m * (1.0 + inner.eccentricity);
             let outer_periapsis = outer.semi_major_axis_m * (1.0 - outer.eccentricity);
             assert!(outer_periapsis / inner_apoapsis >= MOON_SPACING_RATIO);
+            let mutual_hill_radius =
+                ((adjacent[0].mass_kg + adjacent[1].mass_kg) / (3.0 * planet.mass_kg)).cbrt()
+                    * (inner.semi_major_axis_m + outer.semi_major_axis_m)
+                    * 0.5;
+            assert!(outer.semi_major_axis_m - inner.semi_major_axis_m >= 3.0 * mutual_hill_radius);
         }
     }
 
@@ -289,17 +437,22 @@ fn invalid_or_unbounded_configurations_are_rejected_without_sampling_loops() {
     let empty_config = with_overrides(GenerationOverrides {
         star_count: Some(CountRange::new(1, 1)),
         planet_count: Some(CountRange::new(0, 0)),
-        moon_count: Some(CountRange::new(0, 0)),
         ..Default::default()
     });
     let system = generate_system(SystemId(9), 12, &empty_config).expect("empty system config");
     assert_eq!(system.bodies.len(), 1);
 
-    let moons_without_planets = with_overrides(GenerationOverrides {
-        planet_count: Some(CountRange::new(0, 0)),
-        moon_count: Some(CountRange::new(1, 1)),
-        ..Default::default()
-    });
+    let moons_without_planets = GenerationConfig {
+        overrides: GenerationOverrides {
+            planet_count: Some(CountRange::new(0, 0)),
+            ..Default::default()
+        },
+        minor_moons: MinorMoonGenerationSettings {
+            count_per_planet: CountRange::new(1, 1),
+            ..Default::default()
+        },
+        ..GenerationConfig::default()
+    };
     assert_eq!(
         moons_without_planets.validate(),
         Err(GenerationConfigError::PlanetsRequiredForMoons)

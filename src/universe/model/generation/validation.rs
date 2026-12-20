@@ -1,4 +1,6 @@
+use super::super::constants::MAX_GENERATED_DENSITY_KG_M3;
 use super::config::{CountRange, GasGiantAppearanceSettings, GenerationConfigError, ValueRange};
+use super::major_moons::MajorMoonGenerationSettings;
 pub(super) fn validate_count(
     name: &'static str,
     range: CountRange,
@@ -82,6 +84,87 @@ pub(super) fn validate_gas_giant_appearance(
         }
     }
 
+    Ok(())
+}
+
+pub(super) fn validate_major_moon_settings(
+    settings: MajorMoonGenerationSettings,
+) -> Result<(), GenerationConfigError> {
+    for (name, probability) in [
+        (
+            "rocky host occurrence probability",
+            settings.rocky_host_occurrence_probability,
+        ),
+        (
+            "gas-giant host occurrence probability",
+            settings.gas_giant_host_occurrence_probability,
+        ),
+        ("icy moon probability", settings.icy_moon_probability),
+    ] {
+        validate_probability(name, probability)
+            .map_err(|_| GenerationConfigError::InvalidMajorMoonSetting { name })?;
+    }
+    for (name, range) in [
+        ("rocky budget fraction", settings.rocky_mass_budget_fraction),
+        (
+            "gas-giant budget fraction",
+            settings.gas_giant_mass_budget_fraction,
+        ),
+        ("rocky moon mass", settings.rocky_moon_mass_kg),
+        ("gas-giant moon mass", settings.gas_giant_moon_mass_kg),
+        ("icy moon density", settings.icy_density_kg_m3),
+        ("rocky moon density", settings.rocky_density_kg_m3),
+    ] {
+        validate_value_range(name, range)
+            .map_err(|_| GenerationConfigError::InvalidMajorMoonSetting { name })?;
+    }
+    for (name, range, minimum, maximum) in [
+        (
+            "rocky budget fraction",
+            settings.rocky_mass_budget_fraction,
+            1.0e-8,
+            0.1,
+        ),
+        (
+            "gas-giant budget fraction",
+            settings.gas_giant_mass_budget_fraction,
+            1.0e-8,
+            1.0e-2,
+        ),
+        (
+            "rocky moon mass",
+            settings.rocky_moon_mass_kg,
+            1.0e18,
+            1.0e25,
+        ),
+        (
+            "gas-giant moon mass",
+            settings.gas_giant_moon_mass_kg,
+            1.0e18,
+            1.0e25,
+        ),
+        (
+            "icy moon density",
+            settings.icy_density_kg_m3,
+            500.0,
+            MAX_GENERATED_DENSITY_KG_M3,
+        ),
+        (
+            "rocky moon density",
+            settings.rocky_density_kg_m3,
+            500.0,
+            MAX_GENERATED_DENSITY_KG_M3,
+        ),
+    ] {
+        if range.min < minimum || range.max > maximum {
+            return Err(GenerationConfigError::InvalidMajorMoonSetting { name });
+        }
+    }
+    if settings.icy_density_kg_m3.max >= settings.rocky_density_kg_m3.min {
+        return Err(GenerationConfigError::InvalidMajorMoonSetting {
+            name: "material-conditioned density ranges",
+        });
+    }
     Ok(())
 }
 

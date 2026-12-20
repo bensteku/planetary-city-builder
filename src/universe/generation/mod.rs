@@ -24,7 +24,6 @@ mod validation;
 #[derive(Clone, Debug, PartialEq)]
 pub enum GenerationError {
     InvalidConfig(GenerationConfigError),
-    InsufficientStableMoonCapacity { requested: u8, available: u8 },
     InvalidDerivedValue(&'static str),
     MissingForcedRingHost,
     ForcedRingUnavailable { host: super::model::BodyId },
@@ -34,13 +33,6 @@ impl fmt::Display for GenerationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidConfig(error) => error.fmt(formatter),
-            Self::InsufficientStableMoonCapacity {
-                requested,
-                available,
-            } => write!(
-                formatter,
-                "requested at least {requested} moons but only {available} stable moon orbits fit"
-            ),
             Self::InvalidDerivedValue(name) => {
                 write!(formatter, "generated {name} is not finite and positive")
             }

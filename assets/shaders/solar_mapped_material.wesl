@@ -1919,7 +1919,8 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
         let highland = smoothstep(0.40, 0.56, province);
         var terrain_color = mix(base_color.rgb * 0.62, accent * 0.92, highland);
         var region_mix = 0.78;
-        if surface_kind > 2.5 {
+        let is_icy_moon = surface_kind > 2.5 && surface_kind < 3.5;
+        if is_icy_moon {
             terrain_color = mix(base_color.rgb * 0.88, accent * 0.96, highland);
             region_mix = 0.42;
         }
@@ -1927,7 +1928,7 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
         let mottling = (detail_noise - 0.5) * 0.34 + (grain_noise - 0.5) * 0.22;
         color = color * (1.0 + mottling * noise_strength);
 
-        if surface_kind > 2.5 {
+        if is_icy_moon {
             // Icy moons get soft, intersecting groove provinces rather than strong rock-like bands.
             let axis_a = normalize(vec3<f32>(offset.y + 1.7, offset.z + 3.1, offset.x - 2.3));
             var reference_axis = vec3<f32>(0.0, 0.0, 1.0);
@@ -1940,6 +1941,16 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
             let groove_a = 1.0 - smoothstep(0.025, 0.20, abs(sin(phase_a)));
             let groove_b = 1.0 - smoothstep(0.025, 0.18, abs(sin(phase_b)));
             color = mix(color, color * 0.56, max(groove_a, groove_b) * 0.20);
+        }
+
+        if surface_kind > 3.5 {
+            // A fine seeded grain layer adds small mineral variations to close-up
+            // minor moons while reusing one inexpensive procedural noise sample.
+            let fine_noise = value_noise(local_direction * 151.0 + offset * 2.83);
+            let fine_mottle = (fine_noise - 0.5) * 0.28;
+            let mineral_flecks = smoothstep(0.63, 0.82, fine_noise);
+            color = color * (1.0 + fine_mottle * noise_strength);
+            color = mix(color, accent * 0.96, mineral_flecks * noise_strength * 0.12);
         }
 
         for (var crater_index = 0u; crater_index < 32u; crater_index = crater_index + 1u) {

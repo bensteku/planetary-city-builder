@@ -1,5 +1,6 @@
 use super::constants::*;
 use super::identity::{BodyId, OrbitalFrameId};
+use super::major_moon::MajorMoonPopulationOutcome;
 use super::minor_moon::MinorMoonProperties;
 use super::rings::RingGenerationOutcome;
 use bevy::prelude::Component;
@@ -187,6 +188,9 @@ pub struct BodyRecord {
     pub minor_moon_properties: Option<MinorMoonProperties>,
     /// Generation result for gas giants; absent for stars, rocky planets and moons.
     pub ring_generation: Option<RingGenerationOutcome>,
+    /// Generated major-moon budget and population result; present only for planets.
+    #[serde(default)]
+    pub major_moon_population: Option<MajorMoonPopulationOutcome>,
 }
 
 impl BodyRecord {

@@ -3,13 +3,14 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::super::model::{
-    BodyPath, BodyRecord, OrbitElements, ResolvedGenerationConfig, RingGenerationOutcome,
-    ValueRange,
+    BodyKind, BodyPath, BodyRecord, EARTH_RADIUS_M, OrbitElements, ResolvedGenerationConfig,
+    RingGenerationOutcome, ValueRange,
 };
 use super::physical::mass_from_radius_and_density;
 use super::random::{GenerationStage, rng_for, sample_log_range};
 
 const PLANET_ORBIT_JITTER_FRACTION: f64 = 0.1;
+const MOON_ORBIT_JITTER_FRACTION: f64 = 0.05;
 /// Existing conservative floor for moon orbits; material-specific fluid Roche limits
 /// are available through the shared orbit_limits helpers for future population work.
 const MOON_MIN_INNER_RADIUS_FACTOR: f64 = 2.5;
@@ -62,15 +63,40 @@ pub(super) fn stable_moon_orbit_bounds(
     let planet_orbit = planet.orbit?;
     let hill_radius_m =
         super::orbit_limits::hill_radius_m(planet_orbit, planet.mass_kg, star_mass_kg)?;
+    let moon_settings = match planet.kind {
+        BodyKind::GasGiant => config.major_moons.gas_giant_moon_mass_kg,
+        BodyKind::RockyPlanet => config.major_moons.rocky_moon_mass_kg,
+        _ => return None,
+    };
+    let maximum_density_kg_m3 = config
+        .major_moons
+        .icy_density_kg_m3
+        .max
+        .max(config.major_moons.rocky_density_kg_m3.max);
+    let minimum_density_kg_m3 = config
+        .major_moons
+        .icy_density_kg_m3
+        .min
+        .min(config.major_moons.rocky_density_kg_m3.min);
+    let maximum_supported_mass_kg = moon_settings.max.min(mass_from_radius_and_density(
+        MAX_MAJOR_MOON_RADIUS_M,
+        maximum_density_kg_m3,
+    ));
+    if maximum_supported_mass_kg <= 0.0 {
+        return None;
+    }
+    let maximum_supported_radius_m = super::physical::radius_from_mass_and_density(
+        maximum_supported_mass_kg,
+        minimum_density_kg_m3,
+    )
+    .min(MAX_MAJOR_MOON_RADIUS_M);
     let mut physical_inner_m = (MOON_MIN_INNER_RADIUS_FACTOR * planet.radius_m)
-        .max(MOON_CLEARANCE_FACTOR * config.moon_radius_m.max);
+        .max(MOON_CLEARANCE_FACTOR * maximum_supported_radius_m);
     if let Some(RingGenerationOutcome::Generated { profile, .. }) = &planet.ring_generation {
         // Ring gaps are visual structure, not dynamically cleared corridors. Keep the
         // full dense annulus outside the most massive supported moon's periapsis Hill zone.
-        let maximum_moon_mass_kg =
-            mass_from_radius_and_density(config.moon_radius_m.max, config.moon_density_kg_m3.max);
         let moon_hill_fraction =
-            super::orbit_limits::hill_radius_fraction(maximum_moon_mass_kg, planet.mass_kg)?;
+            super::orbit_limits::hill_radius_fraction(maximum_supported_mass_kg, planet.mass_kg)?;
         let ring_clearance_factor = 1.0 - MOON_RING_CLEARANCE_HILL_RADII * moon_hill_fraction;
         if !ring_clearance_factor.is_finite() || ring_clearance_factor <= 0.0 {
             return None;
@@ -84,6 +110,8 @@ pub(super) fn stable_moon_orbit_bounds(
         .then_some(MoonOrbitBounds { inner_m, outer_m })
 }
 
+const MAX_MAJOR_MOON_RADIUS_M: f64 = 0.5 * EARTH_RADIUS_M;
+
 pub(super) fn moon_orbit_axis(
     bounds: MoonOrbitBounds,
     count: u8,
@@ -92,7 +120,7 @@ pub(super) fn moon_orbit_axis(
 ) -> f64 {
     let log_min = bounds.inner_m.ln();
     let log_step = (bounds.outer_m.ln() - bounds.inner_m.ln()) / (f64::from(count) + 1.0);
-    let jitter = rng.random_range(-PLANET_ORBIT_JITTER_FRACTION..=PLANET_ORBIT_JITTER_FRACTION);
+    let jitter = rng.random_range(-MOON_ORBIT_JITTER_FRACTION..=MOON_ORBIT_JITTER_FRACTION);
     (log_min + (f64::from(moon_index) + 1.0 + jitter) * log_step).exp()
 }
 

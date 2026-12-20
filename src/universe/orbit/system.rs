@@ -257,6 +257,7 @@ mod tests {
                 minor_body_shape: None,
                 minor_moon_properties: None,
                 ring_generation: None,
+                major_moon_population: None,
             },
             BodyRecord {
                 id: planet_id,
@@ -284,6 +285,7 @@ mod tests {
                 minor_body_shape: None,
                 minor_moon_properties: None,
                 ring_generation: None,
+                major_moon_population: None,
             },
             BodyRecord {
                 id: moon_id,
@@ -311,6 +313,7 @@ mod tests {
                 minor_body_shape: None,
                 minor_moon_properties: None,
                 ring_generation: None,
+                major_moon_population: None,
             },
         ];
         let mut positions = Vec::new();

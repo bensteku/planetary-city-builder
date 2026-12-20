@@ -3,6 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use super::super::constants::MAX_MINOR_MOONS_PER_PLANET;
+use super::major_moons::MajorMoonGenerationSettings;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ValueRange {
@@ -143,7 +144,7 @@ impl Default for GenerationProfileWeights {
 pub struct GenerationOverrides {
     pub star_count: Option<CountRange>,
     pub planet_count: Option<CountRange>,
-    pub moon_count: Option<CountRange>,
+    pub major_moons: Option<MajorMoonGenerationSettings>,
     pub star_mass_kg: Option<ValueRange>,
     /// Multipliers on the mass-derived main-sequence radius and luminosity.
     pub star_radius_multiplier: Option<ValueRange>,
@@ -155,8 +156,6 @@ pub struct GenerationOverrides {
     pub rocky_planet_density_kg_m3: Option<ValueRange>,
     pub gas_giant_radius_m: Option<ValueRange>,
     pub gas_giant_density_kg_m3: Option<ValueRange>,
-    pub moon_radius_m: Option<ValueRange>,
-    pub moon_density_kg_m3: Option<ValueRange>,
     pub moon_eccentricity: Option<ValueRange>,
     pub binary_separation_m: Option<ValueRange>,
     pub outer_companion_separation_m: Option<ValueRange>,
@@ -167,7 +166,6 @@ pub struct GenerationOverrides {
     /// Allowed pole-tilt support. Sampling favors small tilts and rare outliers.
     pub body_spin_tilt_rad: Option<ValueRange>,
     pub gas_giant_probability: Option<f64>,
-    pub icy_moon_probability: Option<f64>,
     /// Per-moon chance of generating a synchronous spin state.
     pub moon_tidal_lock_probability: Option<f64>,
     /// System-wide occurrence probability applied independently to each gas giant.
@@ -194,9 +192,9 @@ pub struct ResolvedGenerationConfig {
     /// Defaults the minor-body population block when reading older snapshots.
     #[serde(default)]
     pub minor_moons: MinorMoonGenerationSettings,
+    pub major_moons: MajorMoonGenerationSettings,
     pub star_count: CountRange,
     pub planet_count: CountRange,
-    pub moon_count: CountRange,
     pub star_mass_kg: ValueRange,
     pub star_radius_multiplier: ValueRange,
     pub star_luminosity_multiplier: ValueRange,
@@ -207,8 +205,6 @@ pub struct ResolvedGenerationConfig {
     pub rocky_planet_density_kg_m3: ValueRange,
     pub gas_giant_radius_m: ValueRange,
     pub gas_giant_density_kg_m3: ValueRange,
-    pub moon_radius_m: ValueRange,
-    pub moon_density_kg_m3: ValueRange,
     pub moon_eccentricity: ValueRange,
     pub binary_separation_m: ValueRange,
     pub outer_companion_separation_m: ValueRange,
@@ -219,7 +215,6 @@ pub struct ResolvedGenerationConfig {
     pub moon_spin_period_s: ValueRange,
     pub body_spin_tilt_rad: ValueRange,
     pub gas_giant_probability: f64,
-    pub icy_moon_probability: f64,
     /// Per-moon chance of generating a synchronous spin state.
     pub moon_tidal_lock_probability: f64,
     /// Global ring occurrence chance applied independently to each gas giant.
@@ -259,6 +254,9 @@ pub enum GenerationConfigError {
         name: &'static str,
     },
     InvalidMinorMoonPopulationParameter {
+        name: &'static str,
+    },
+    InvalidMajorMoonSetting {
         name: &'static str,
     },
     MinorMoonHotEccentricityOverlapsColdRange,
@@ -307,6 +305,10 @@ impl fmt::Display for GenerationConfigError {
             Self::InvalidMinorMoonPopulationParameter { name } => write!(
                 formatter,
                 "minor-moon generation parameter {name} is outside its supported range"
+            ),
+            Self::InvalidMajorMoonSetting { name } => write!(
+                formatter,
+                "major-moon generation setting {name} is outside its supported range"
             ),
             Self::MinorMoonHotEccentricityOverlapsColdRange => write!(
                 formatter,

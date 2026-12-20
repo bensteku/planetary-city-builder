@@ -199,5 +199,6 @@ fn generate_minor_moon(
         minor_body_shape: Some(generated.shape),
         minor_moon_properties: Some(generated.attributes),
         ring_generation: None,
+        major_moon_population: None,
     })
 }

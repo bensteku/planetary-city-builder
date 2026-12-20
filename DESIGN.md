@@ -4,7 +4,7 @@
 
 - **Original design version:** 0.2 (initial development handoff)
 - **Original design date:** 2026-11-24
-- **Status:** Pre-production; the M1.5 planetary-appearance review remains open overall, minor-moon shape and texture quality and ring presentation/wakes are owner-accepted, and system-view GPU profiling is deferred unless a slowdown appears
+- **Status:** Pre-production; the M1.5 planetary-appearance review remains open overall. Minor-moon base scope is accepted, and its approved material-aware palettes, procedural texture detail and crater features are implemented; the appearance update and zoom-out wake fade await visual review. Major-moon budget generation is implemented in generator v16 and awaits owner review. Ring presentation is owner-accepted, and system-view GPU profiling is deferred unless a slowdown appears.
 - **Audience:** Project owner and Codex (AI-assisted engineering)
 - **Working title:** Planetary City-Builder (placeholder, not a branding decision)
 

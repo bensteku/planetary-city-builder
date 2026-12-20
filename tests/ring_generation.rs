@@ -1,6 +1,6 @@
 use planetary_city_builder::universe::{
-    BodyKind, CountRange, GenerationConfig, GenerationOverrides, RingGenerationOutcome,
-    RingSystemProfile, SystemId, generate_system,
+    BodyKind, CountRange, GenerationConfig, GenerationOverrides, MajorMoonGenerationSettings,
+    RingGenerationOutcome, RingSystemProfile, SystemId, generate_system,
 };
 
 fn config(overrides: GenerationOverrides) -> GenerationConfig {
@@ -203,7 +203,11 @@ fn global_default_occurrence_rate_is_applied_per_gas_giant() {
     const SYSTEM_COUNT: u64 = 200;
     let config = config(GenerationOverrides {
         planet_count: Some(CountRange::new(4, 4)),
-        moon_count: Some(CountRange::new(0, 0)),
+        major_moons: Some(MajorMoonGenerationSettings {
+            rocky_host_occurrence_probability: 0.0,
+            gas_giant_host_occurrence_probability: 0.0,
+            ..MajorMoonGenerationSettings::default()
+        }),
         gas_giant_probability: Some(1.0),
         ..GenerationOverrides::default()
     });

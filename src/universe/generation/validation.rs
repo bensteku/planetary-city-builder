@@ -164,6 +164,43 @@ pub(super) fn validate_generated_bodies(
                 "body parent without orbit",
             ));
         }
+        match (body.kind, body.major_moon_population) {
+            (BodyKind::RockyPlanet | BodyKind::GasGiant, Some(population))
+                if population.is_valid() =>
+            {
+                let generated_moons = bodies.iter().filter(|candidate| {
+                    candidate.parent == Some(body.id)
+                        && matches!(candidate.kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+                });
+                let mut generated_count = 0_u8;
+                let mut generated_mass_kg = 0.0;
+                for moon in generated_moons {
+                    generated_count += 1;
+                    generated_mass_kg += moon.mass_kg;
+                }
+                let mass_error = (generated_mass_kg - population.generated_mass_kg).abs()
+                    / population.budget_kg.max(1.0);
+                if generated_count != population.generated_count
+                    || !mass_error.is_finite()
+                    || mass_error > 1.0e-12
+                {
+                    return Err(GenerationError::InvalidDerivedValue(
+                        "major-moon budget accounting",
+                    ));
+                }
+            }
+            (BodyKind::RockyPlanet | BodyKind::GasGiant, _) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "major-moon population outcome",
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "major-moon outcome on non-planet body",
+                ));
+            }
+            (_, None) => {}
+        }
     }
     Ok(())
 }

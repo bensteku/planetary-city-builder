@@ -4,6 +4,7 @@ use super::{
         generate_gas_giant_jet_speed_multipliers, generate_gas_giant_palette,
         mean_gas_giant_irradiation_factor,
     },
+    minor_moon_palette::generate_minor_moon_palette,
     seed::{AppearanceRandom, mix_seed, surface_seed},
 };
 use crate::universe::{BodyKind, BodyPath, BodyRecord, GasGiantAppearanceSettings};
@@ -136,7 +137,7 @@ pub(super) fn generate_surface_palette(
             };
             (palette.profile, 1.0, palette)
         }
-        BodyKind::RockyMoon | BodyKind::MinorMoon => {
+        BodyKind::RockyMoon => {
             let palette = match random.next_u64() % 3 {
                 0 => AppearancePalette {
                     profile: "lunar-regolith",
@@ -163,12 +164,14 @@ pub(super) fn generate_surface_palette(
                     noise: 0.30,
                 },
             };
-            let shader_kind = if body.kind == BodyKind::MinorMoon {
-                4.0
-            } else {
-                1.0
-            };
-            (palette.profile, shader_kind, palette)
+            (palette.profile, 1.0, palette)
+        }
+        BodyKind::MinorMoon => {
+            let material = body
+                .minor_moon_properties
+                .map(|properties| properties.material);
+            let palette = generate_minor_moon_palette(material, &mut random);
+            (palette.profile, 4.0, palette)
         }
         BodyKind::IcyMoon => {
             let palette = match random.next_u64() % 3 {

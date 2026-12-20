@@ -12,10 +12,10 @@ use super::super::{
     ring_wakes::encounters::{evaluate_ring_plane_contact_section, record_ring_plane_nodes},
     ring_wakes::math::{
         ACTIVE_WAKE_WEIGHT_EPSILON, CLOSE_DETAIL_END_HOST_RADII, CLOSE_DETAIL_START_HOST_RADII,
-        PHYSICAL_SCALE_TOLERANCE, RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
-        SCALE_MEASUREMENT_ROUNDOFF, coplanar_dot_floor, generated_ring_profile,
-        orbit_intersects_ring, orbit_plane_normal, physical_radius_scale_factor,
-        ring_plane_distance_weight, smoothstep01_f64,
+        RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, coplanar_dot_floor,
+        generated_ring_profile, orbit_intersects_ring, orbit_plane_normal,
+        physical_radius_scale_factor, physical_scale_wake_weight, ring_plane_distance_weight,
+        smoothstep01_f64,
     },
     state::PresentationState,
 };
@@ -148,6 +148,12 @@ pub(super) fn evaluate_one_wake(
         .max((host_radius_scale_factor - 1.0).abs())
         .max((moon_radius_scale_factor - 1.0).abs());
     diagnostics.scale_deviation = Some(scale_deviation);
+    let scale_match_weight = physical_scale_wake_weight(scale_deviation);
+    diagnostics.scale_match_weight = scale_match_weight as f32;
+    if scale_match_weight <= f64::from(ACTIVE_WAKE_WEIGHT_EPSILON) {
+        diagnostics.reason = "physical_to_presentation_scale_mismatch";
+        return (RingMoonWakeUniform::default(), diagnostics);
+    }
 
     let ring_local_position_display = ring_frame.inverse() * display_offset.as_dvec3();
     let ring_local_position_host_radii = (ring_frame.inverse() * physical_offset) / host.radius_m;
@@ -264,12 +270,6 @@ pub(super) fn evaluate_one_wake(
             diagnostics.reason = "inclined_nodes_outside_dense_radial_band";
             return (RingMoonWakeUniform::default(), diagnostics);
         }
-        if !scale_deviation.is_finite()
-            || scale_deviation > PHYSICAL_SCALE_TOLERANCE + SCALE_MEASUREMENT_ROUNDOFF
-        {
-            diagnostics.reason = "physical_to_presentation_scale_mismatch";
-            return (RingMoonWakeUniform::default(), diagnostics);
-        }
         if !ring_visible {
             diagnostics.reason = "ring_hidden_in_current_local_context";
             return (RingMoonWakeUniform::default(), diagnostics);
@@ -332,19 +332,13 @@ pub(super) fn evaluate_one_wake(
         1.0
     };
     diagnostics.ring_plane_distance_weight = ring_plane_weight;
-    let wake_weight = close_particle_weight * ring_plane_weight;
-    if !scale_deviation.is_finite()
-        || scale_deviation > PHYSICAL_SCALE_TOLERANCE + SCALE_MEASUREMENT_ROUNDOFF
-    {
-        diagnostics.reason = "physical_to_presentation_scale_mismatch";
-        return (RingMoonWakeUniform::default(), diagnostics);
-    }
+    let wake_weight = close_particle_weight * ring_plane_weight * scale_match_weight as f32;
     if !ring_visible {
         diagnostics.reason = "ring_hidden_in_current_local_context";
         return (RingMoonWakeUniform::default(), diagnostics);
     }
     if wake_weight <= ACTIVE_WAKE_WEIGHT_EPSILON {
-        diagnostics.reason = "close_particle_detail_inactive";
+        diagnostics.reason = "combined_wake_weight_below_visibility_threshold";
         return (RingMoonWakeUniform::default(), diagnostics);
     }
 

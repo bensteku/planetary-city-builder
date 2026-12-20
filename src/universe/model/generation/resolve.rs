@@ -1,9 +1,11 @@
 use super::super::constants::*;
 use super::config::*;
+use super::major_moons::MajorMoonGenerationSettings;
 use super::profiles::{GenerationProfile, ProfileTendencies, profile_tendencies};
 use super::validation::{
     validate_count, validate_eccentricity_range, validate_gas_giant_appearance,
-    validate_inclination_range, validate_probability, validate_range_bounds, validate_value_range,
+    validate_inclination_range, validate_major_moon_settings, validate_probability,
+    validate_range_bounds, validate_value_range,
 };
 
 impl GenerationConfig {
@@ -100,19 +102,20 @@ impl GenerationConfig {
                 .sum()
         });
         let overrides = &self.overrides;
+        let major_moons = overrides
+            .major_moons
+            .unwrap_or_else(|| blend_major_moon_settings(profiles, weights));
         let resolved = ResolvedGenerationConfig {
             profile_weights: normalized_profile_weights,
             gas_giant_appearance: self.gas_giant_appearance,
             minor_moons: self.minor_moons,
+            major_moons,
             star_count: overrides
                 .star_count
                 .unwrap_or_else(|| blend_count(|profile| profile.star_count)),
             planet_count: overrides
                 .planet_count
                 .unwrap_or_else(|| blend_count(|profile| profile.planet_count)),
-            moon_count: overrides
-                .moon_count
-                .unwrap_or_else(|| blend_count(|profile| profile.moon_count)),
             star_mass_kg: overrides
                 .star_mass_kg
                 .unwrap_or_else(|| blend_range_log(|profile| profile.star_mass_kg)),
@@ -143,12 +146,6 @@ impl GenerationConfig {
             gas_giant_density_kg_m3: overrides
                 .gas_giant_density_kg_m3
                 .unwrap_or_else(|| blend_range_log(|profile| profile.gas_giant_density_kg_m3)),
-            moon_radius_m: overrides
-                .moon_radius_m
-                .unwrap_or_else(|| blend_range_log(|profile| profile.moon_radius_m)),
-            moon_density_kg_m3: overrides
-                .moon_density_kg_m3
-                .unwrap_or_else(|| blend_range_log(|profile| profile.moon_density_kg_m3)),
             moon_eccentricity: overrides
                 .moon_eccentricity
                 .unwrap_or_else(|| blend_range_linear(|profile| profile.moon_eccentricity)),
@@ -176,9 +173,6 @@ impl GenerationConfig {
             gas_giant_probability: overrides
                 .gas_giant_probability
                 .unwrap_or_else(|| blend_probability(|profile| profile.gas_giant_probability)),
-            icy_moon_probability: overrides
-                .icy_moon_probability
-                .unwrap_or_else(|| blend_probability(|profile| profile.icy_moon_probability)),
             moon_tidal_lock_probability: overrides.moon_tidal_lock_probability.unwrap_or_else(
                 || blend_probability(|profile| profile.moon_tidal_lock_probability),
             ),
@@ -194,16 +188,12 @@ impl GenerationConfig {
             return Err(GenerationConfigError::StarsRequired);
         }
         validate_count("planet", resolved.planet_count, MAX_PLANETS)?;
-        validate_count("moon", resolved.moon_count, MAX_MOONS_PER_SYSTEM)?;
         validate_count(
             "minor moon per planet",
             resolved.minor_moons.count_per_planet,
             MAX_MINOR_MOONS_PER_PLANET,
         )?;
-
-        if (resolved.moon_count.min > 0 || resolved.minor_moons.count_per_planet.min > 0)
-            && resolved.planet_count.min == 0
-        {
+        if resolved.minor_moons.count_per_planet.min > 0 && resolved.planet_count.min == 0 {
             return Err(GenerationConfigError::PlanetsRequiredForMoons);
         }
 
@@ -215,8 +205,7 @@ impl GenerationConfig {
         validate_value_range("rocky planet density", resolved.rocky_planet_density_kg_m3)?;
         validate_value_range("gas giant radius", resolved.gas_giant_radius_m)?;
         validate_value_range("gas giant density", resolved.gas_giant_density_kg_m3)?;
-        validate_value_range("moon radius", resolved.moon_radius_m)?;
-        validate_value_range("moon density", resolved.moon_density_kg_m3)?;
+        validate_major_moon_settings(resolved.major_moons)?;
         validate_eccentricity_range("moon", resolved.moon_eccentricity)?;
         validate_value_range("binary separation", resolved.binary_separation_m)?;
         validate_value_range(
@@ -232,7 +221,6 @@ impl GenerationConfig {
         validate_value_range("moon spin period", resolved.moon_spin_period_s)?;
         validate_inclination_range(resolved.body_spin_tilt_rad)?;
         validate_probability("gas giant", resolved.gas_giant_probability)?;
-        validate_probability("icy moon", resolved.icy_moon_probability)?;
         validate_probability("moon tidal lock", resolved.moon_tidal_lock_probability)?;
         validate_probability("ring system", resolved.ring_system_probability)?;
         for (name, value) in [
@@ -340,7 +328,6 @@ impl GenerationConfig {
         for (name, range) in [
             ("rocky planet radius", resolved.rocky_planet_radius_m),
             ("gas giant radius", resolved.gas_giant_radius_m),
-            ("moon radius", resolved.moon_radius_m),
             ("minor moon radius", resolved.minor_moons.radius_m),
         ] {
             validate_range_bounds(name, range, MIN_BODY_RADIUS_M, MAX_BODY_RADIUS_M)?;
@@ -354,7 +341,6 @@ impl GenerationConfig {
         for (name, range) in [
             ("rocky planet density", resolved.rocky_planet_density_kg_m3),
             ("gas giant density", resolved.gas_giant_density_kg_m3),
-            ("moon density", resolved.moon_density_kg_m3),
             ("minor moon density", resolved.minor_moons.density_kg_m3),
         ] {
             validate_range_bounds(name, range, f64::MIN_POSITIVE, MAX_GENERATED_DENSITY_KG_M3)?;
@@ -408,5 +394,49 @@ impl GenerationConfig {
         }
 
         Ok(resolved)
+    }
+}
+
+fn blend_major_moon_settings(
+    profiles: [ProfileTendencies; 4],
+    weights: [f64; 4],
+) -> MajorMoonGenerationSettings {
+    let blend_range = |select: fn(&MajorMoonGenerationSettings) -> ValueRange| {
+        let ranges = profiles.map(|profile| select(&profile.major_moons));
+        let min_log = weights
+            .iter()
+            .zip(ranges.iter())
+            .map(|(weight, range)| weight * range.min.ln())
+            .sum::<f64>();
+        let max_log = weights
+            .iter()
+            .zip(ranges.iter())
+            .map(|(weight, range)| weight * range.max.ln())
+            .sum::<f64>();
+        ValueRange::new(min_log.exp(), max_log.exp())
+    };
+    let blend_probability = |select: fn(&MajorMoonGenerationSettings) -> f64| {
+        weights
+            .iter()
+            .zip(profiles.iter())
+            .map(|(weight, profile)| weight * select(&profile.major_moons))
+            .sum::<f64>()
+    };
+    MajorMoonGenerationSettings {
+        rocky_host_occurrence_probability: blend_probability(|settings| {
+            settings.rocky_host_occurrence_probability
+        }),
+        gas_giant_host_occurrence_probability: blend_probability(|settings| {
+            settings.gas_giant_host_occurrence_probability
+        }),
+        rocky_mass_budget_fraction: blend_range(|settings| settings.rocky_mass_budget_fraction),
+        gas_giant_mass_budget_fraction: blend_range(|settings| {
+            settings.gas_giant_mass_budget_fraction
+        }),
+        rocky_moon_mass_kg: blend_range(|settings| settings.rocky_moon_mass_kg),
+        gas_giant_moon_mass_kg: blend_range(|settings| settings.gas_giant_moon_mass_kg),
+        icy_moon_probability: blend_probability(|settings| settings.icy_moon_probability),
+        icy_density_kg_m3: blend_range(|settings| settings.icy_density_kg_m3),
+        rocky_density_kg_m3: blend_range(|settings| settings.rocky_density_kg_m3),
     }
 }

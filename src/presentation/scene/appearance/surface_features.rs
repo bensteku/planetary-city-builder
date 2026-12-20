@@ -33,12 +33,13 @@ pub(super) fn generate_surface_features(
     let mut features = [Vec4::ZERO; SURFACE_FEATURE_COUNT];
     let crater_count = if matches!(
         body_kind,
-        BodyKind::RockyPlanet | BodyKind::RockyMoon | BodyKind::IcyMoon
+        BodyKind::RockyPlanet | BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
     ) {
         match body_kind {
             BodyKind::RockyPlanet => 24 + (random.next_u64() % 9) as usize,
             BodyKind::RockyMoon => 26 + (random.next_u64() % 7) as usize,
             BodyKind::IcyMoon => 16 + (random.next_u64() % 17) as usize,
+            BodyKind::MinorMoon => 24 + (random.next_u64() % 9) as usize,
             _ => 0,
         }
     } else {
@@ -48,6 +49,7 @@ pub(super) fn generate_surface_features(
         BodyKind::RockyPlanet => 6,
         BodyKind::RockyMoon => 7,
         BodyKind::IcyMoon => 4,
+        BodyKind::MinorMoon => 5,
         _ => 0,
     };
     for (crater_index, crater) in features.iter_mut().take(crater_count).enumerate() {
@@ -59,7 +61,13 @@ pub(super) fn generate_surface_features(
             horizontal * longitude.sin(),
             z,
         );
-        let radius = if crater_index < major_crater_count {
+        let radius = if body_kind == BodyKind::MinorMoon {
+            if crater_index < major_crater_count {
+                random.range_f32(0.052, 0.115)
+            } else {
+                random.range_f32(0.012, 0.043)
+            }
+        } else if crater_index < major_crater_count {
             random.range_f32(0.075, 0.16)
         } else {
             random.range_f32(0.035, 0.075)

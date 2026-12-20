@@ -288,6 +288,7 @@ pub(super) fn inspect_scene(
                 "minor_body_shape_presentation": minor_body_shape_presentation,
                 "bulk_density_kg_m3": bulk_density_kg_m3,
                 "ring_generation": record.ring_generation,
+                "major_moon_population": record.major_moon_population,
                 "ring_presentation": ring_presentation,
             }))
         })

@@ -100,7 +100,7 @@ pub(in crate::presentation::remote) fn describe(
         }
     });
     let minor_moon_ring_wake_schema = json!({
-        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and 2D shader-slot status, physical/presentation scale, ring-local center and interaction proxy, current ring-plane distance and normal velocity, ring-plane proximity weight, effective orbit inclination, exact fitted-ellipsoid ring-plane contact section, ascending and descending node radii/positions/relative velocities and adjacent crossing times, node/ring radial-band intersection, existing wake geometry and packed 2D shader values",
+        "diagnostics": "ring_presentation.minor_moon_wakes reports every minor-moon candidate for the ring host, including eligibility and 2D shader-slot status, physical/presentation scale and scale-match fade weight, ring-local center and interaction proxy, current ring-plane distance and normal velocity, ring-plane proximity weight, effective orbit inclination, exact fitted-ellipsoid ring-plane contact section, ascending and descending node radii/positions/relative velocities and adjacent crossing times, node/ring radial-band intersection, existing wake geometry and packed 2D shader values",
         "units": "scale factors, response/refill orbits, weights and tuning fractions are dimensionless; angles use radians; node times use sandbox seconds; plane distance, node positions, support and radial geometry use host radii; contact-section positions and axes use physical meters; relative/reference velocities are meters per second; shader positions, axes and reach use display units; projected diameters are centered spherical estimates in physical pixels, not exact foreshortened ring-plane projections",
         "evaluation_model": "every moon candidate is evaluated each frame; the eight shader slots go to eligible wakes whose support is nearest the active camera-local close-particle field, while diagnostics retain all candidates. Eight is a per-frame rendering budget, not a limit on moons in the system",
         "per_ring_visible_wake_shader_slots": RING_MOON_WAKE_SHADER_SLOTS,
@@ -114,6 +114,7 @@ pub(in crate::presentation::remote) fn describe(
             "recovery": "as the moon moves away from the plane, the 2D map fades smoothly and the opening refills"
         },
         "physical_scale_tolerance": PHYSICAL_SCALE_TOLERANCE,
+        "physical_scale_fade": "wake weight smoothstep-fades from full strength at exact physical scale to zero at physical_scale_tolerance relative deviation",
         "coplanar_orbit_tolerance_rad": COPLANAR_ORBIT_TOLERANCE_RAD,
         "relative_flow_direction": "the along-track axis follows v_moon - v_ring and the trailing lobe extends opposite it; a tangential orbital-velocity fallback is used below the relative-flow deadband",
         "relative_flow_direction_deadband_speed_fraction": RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION,
@@ -384,7 +385,25 @@ pub(in crate::presentation::remote) fn describe(
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with profile_weights, optional physical overrides, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
+            "config": "GenerationConfig with profile_weights, optional physical overrides including a major_moons host-budget override, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
+        },
+        "major_moon_population_schema": {
+            "body_field": "bodies[].major_moon_population; present on generated rocky planets and gas giants",
+            "occurrence_probability": "host-type prior probability that the host receives a sampled satellite mass budget",
+            "mass_budget_fraction": "sampled fraction of host mass reserved for regular major moons; zero when the occurrence draw fails",
+            "budget_kg": "sampled total major-moon mass budget in kilograms",
+            "generated_mass_kg": "sum of the generated major-moon masses in kilograms",
+            "unused_mass_kg": "remaining budget after orbital capacity, size support and safety limits are applied",
+            "generated_count": "number of generated major moons around this host",
+            "stable_orbit_capacity": "conservative maximum number of siblings supported by the generated stable annulus and eccentricity prior",
+            "stable_annulus_inner_m and stable_annulus_outer_m": "pericenter-safe and apocenter-safe semimajor-axis bounds in meters; null when no stable annulus exists"
+        },
+        "major_moon_generation_settings": {
+            "overrides.major_moons": "optional full override for rocky and gas-giant host occurrence probabilities, budget-fraction ranges, candidate mass ranges, material probability and material-conditioned density ranges",
+            "default_gas_giant_budget_fraction": "profile prior centered near 1e-4; wide seeded support allows unusual systems",
+            "default_rocky_host_occurrence_probability": "low profile prior; rocky-host budget fractions use a separate range from gas giants",
+            "mass_sampling": "sampled major-moon masses consume a per-host budget; physical radius is derived from mass and material-conditioned density",
+            "orbital_limits": "stable host Hill and Roche bounds, complete dense-ring exclusion with satellite-Hill clearance, and mass-aware mutual-Hill sibling spacing"
         },
         "set_frame_pair_orbit": {
             "frame_id": "orbital frame whose two direct members form a barycentric pair",

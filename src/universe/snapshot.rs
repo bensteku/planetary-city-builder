@@ -2,13 +2,13 @@ use std::fmt;
 
 use super::{
     model::{
-        BodyId, BodyKind, BodyPath, GeneratedSystem, MinorBodyShapeDescriptor, OrbitElements,
-        OrbitalFrameRecord, SpinState,
+        BodyId, BodyKind, BodyPath, BodyRecord, GeneratedSystem, OrbitElements, OrbitalFrameRecord,
+        SpinState,
     },
     orbit::evaluate_system_positions_with_frames,
 };
 
-pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 2;
+pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 3;
 
 /// A durable, presentation-independent snapshot of one generated system.
 ///
@@ -116,19 +116,18 @@ impl GeneratedSystemSnapshot {
                     body.id
                 )));
             }
-            if !valid_body(
-                body.kind,
-                body.minor_body_shape,
-                body.minor_moon_properties,
-                body.mass_kg,
-                body.radius_m,
-                body.luminosity_w,
-                body.spin,
-                body.orbit,
-                body.ring_generation.is_some(),
-            ) {
+            if !valid_body(body) {
                 return Err(GeneratedSystemSnapshotError::InvalidSystem(format!(
                     "body {} has invalid physical or kind-specific records",
+                    body.id
+                )));
+            }
+            if self.system.generator_version >= 16
+                && matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant)
+                && body.major_moon_population.is_none()
+            {
+                return Err(GeneratedSystemSnapshotError::InvalidSystem(format!(
+                    "planet {} is missing its major-moon population outcome",
                     body.id
                 )));
             }
@@ -142,6 +141,37 @@ impl GeneratedSystemSnapshot {
                 return Err(GeneratedSystemSnapshotError::InvalidSystem(format!(
                     "moon {} must orbit its identified host planet",
                     body.id
+                )));
+            }
+        }
+
+        for host in self
+            .system
+            .bodies
+            .iter()
+            .filter(|body| matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant))
+        {
+            let Some(population) = host.major_moon_population else {
+                continue;
+            };
+            let mut generated_count = 0_u8;
+            let mut generated_mass_kg = 0.0;
+            for moon in self.system.bodies.iter().filter(|body| {
+                body.parent == Some(host.id)
+                    && matches!(body.kind, BodyKind::RockyMoon | BodyKind::IcyMoon)
+            }) {
+                generated_count += 1;
+                generated_mass_kg += moon.mass_kg;
+            }
+            let relative_mass_error = (generated_mass_kg - population.generated_mass_kg).abs()
+                / population.budget_kg.max(1.0);
+            if generated_count != population.generated_count
+                || !relative_mass_error.is_finite()
+                || relative_mass_error > 1.0e-12
+            {
+                return Err(GeneratedSystemSnapshotError::InvalidSystem(format!(
+                    "major-moon budget outcome for {} does not match its children",
+                    host.id
                 )));
             }
         }
@@ -167,43 +197,38 @@ fn valid_frame(frame: &OrbitalFrameRecord) -> bool {
         && frame.orbit.is_none_or(valid_orbit)
 }
 
-fn valid_body(
-    kind: BodyKind,
-    shape: Option<MinorBodyShapeDescriptor>,
-    minor_moon_properties: Option<super::model::MinorMoonProperties>,
-    mass_kg: f64,
-    radius_m: f64,
-    luminosity_w: Option<f64>,
-    spin: SpinState,
-    orbit: Option<OrbitElements>,
-    has_ring_record: bool,
-) -> bool {
-    let shape_valid = match (kind, shape) {
+fn valid_body(body: &BodyRecord) -> bool {
+    let shape_valid = match (body.kind, body.minor_body_shape) {
         (BodyKind::MinorMoon, Some(descriptor)) => descriptor.is_valid(),
         (BodyKind::MinorMoon, None) | (_, Some(_)) => false,
         (_, None) => true,
     };
-    let luminosity_valid = if kind == BodyKind::Star {
-        luminosity_w.is_some_and(|value| value.is_finite() && value > 0.0)
+    let luminosity_valid = if body.kind == BodyKind::Star {
+        body.luminosity_w
+            .is_some_and(|value| value.is_finite() && value > 0.0)
     } else {
-        luminosity_w.is_none()
+        body.luminosity_w.is_none()
     };
-    let ring_record_valid = if kind == BodyKind::GasGiant {
-        has_ring_record
+    let ring_record_valid = if body.kind == BodyKind::GasGiant {
+        body.ring_generation.is_some()
     } else {
-        !has_ring_record
+        body.ring_generation.is_none()
     };
     let minor_moon_properties_valid =
-        kind == BodyKind::MinorMoon || minor_moon_properties.is_none();
+        body.kind == BodyKind::MinorMoon || body.minor_moon_properties.is_none();
+    let major_moon_population_valid = body.major_moon_population.is_none_or(|population| {
+        matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant) && population.is_valid()
+    });
 
-    mass_kg.is_finite()
-        && mass_kg > 0.0
-        && radius_m.is_finite()
-        && radius_m > 0.0
-        && valid_spin(spin)
-        && orbit.is_none_or(valid_orbit)
+    body.mass_kg.is_finite()
+        && body.mass_kg > 0.0
+        && body.radius_m.is_finite()
+        && body.radius_m > 0.0
+        && valid_spin(body.spin)
+        && body.orbit.is_none_or(valid_orbit)
         && shape_valid
         && minor_moon_properties_valid
+        && major_moon_population_valid
         && luminosity_valid
         && ring_record_valid
 }

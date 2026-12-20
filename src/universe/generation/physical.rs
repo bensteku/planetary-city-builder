@@ -7,6 +7,10 @@ pub(super) fn mass_from_radius_and_density(radius_m: f64, density_kg_m3: f64) ->
     (4.0 / 3.0) * std::f64::consts::PI * radius_m.powi(3) * density_kg_m3
 }
 
+pub(super) fn radius_from_mass_and_density(mass_kg: f64, density_kg_m3: f64) -> f64 {
+    (3.0 * mass_kg / (4.0 * std::f64::consts::PI * density_kg_m3)).cbrt()
+}
+
 pub(super) fn ensure_positive_finite(
     name: &'static str,
     value: f64,
