@@ -1,4 +1,5 @@
 use super::seed::surface_seed;
+use super::star_activity::StarActivityComplex;
 use crate::universe::{BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
 use bevy::prelude::Color;
 
@@ -20,6 +21,7 @@ pub(in crate::presentation) struct StarPresentationInput {
     pub(in crate::presentation) effective_temperature_k: f64,
     pub(in crate::presentation) color_mapping_temperature_k: f64,
     pub(in crate::presentation) blackbody_color_srgb: [f32; 3],
+    pub(in crate::presentation) activity: StarActivityComplex,
 }
 
 pub(in crate::presentation) fn star_presentation_input(
@@ -38,14 +40,16 @@ pub(in crate::presentation) fn star_presentation_input(
     let effective_temperature_k = effective_temperature_k(luminosity_w, body.radius_m)?;
     let color_mapping_temperature_k =
         effective_temperature_k.clamp(MIN_PLANCKIAN_TEMPERATURE_K, MAX_PLANCKIAN_TEMPERATURE_K);
+    let appearance_seed = surface_seed(system_seed, body.id, STAR_PRESENTATION_VERSION);
     Some(StarPresentationInput {
         appearance_version: STAR_PRESENTATION_VERSION,
-        appearance_seed: surface_seed(system_seed, body.id, STAR_PRESENTATION_VERSION),
+        appearance_seed,
         radius_m: body.radius_m,
         luminosity_w,
         effective_temperature_k,
         color_mapping_temperature_k,
         blackbody_color_srgb: blackbody_color_srgb(color_mapping_temperature_k),
+        activity: StarActivityComplex::from_seed(appearance_seed),
     })
 }
 

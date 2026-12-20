@@ -3,12 +3,12 @@ use super::{
         RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension, SolarMappedLighting,
         SolarMappedMaterial, SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput,
         StarSurfaceMaterial, body_material_for_kind, solar_luminous_power_lm,
-        star_atmosphere_material, star_presentation_input, star_surface_material,
-        surface_appearance,
+        star_atmosphere_material, star_chromosphere_material, star_presentation_input,
+        star_surface_material, surface_appearance,
     },
     geometry::{
-        MinorBodyShapeMeshCache, STAR_PROMINENCE_LOOP_COUNT, SharedRingMesh, create_ring_mesh,
-        create_sphere_lod_meshes,
+        MinorBodyShapeMeshCache, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT, SharedRingMesh,
+        create_ring_mesh, create_sphere_lod_meshes,
     },
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
@@ -222,18 +222,34 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 .insert(MeshMaterial3d(material.clone()));
         }
         let star_atmosphere = if let Some(input) = star_presentation {
-            let prominence_material =
-                star_atmosphere_materials.add(star_atmosphere_material(input));
+            let strand_material = star_atmosphere_materials.add(star_atmosphere_material(input));
+            let chromosphere_material =
+                star_atmosphere_materials.add(star_chromosphere_material(input));
             commands.spawn((
-                Name::new(format!("prominence proxy for {}", record.id)),
-                Mesh3d(sphere_meshes.prominence_topology.clone()),
-                MeshMaterial3d(prominence_material.clone()),
+                Name::new(format!("chromosphere proxy for {}", record.id)),
+                Mesh3d(
+                    sphere_meshes
+                        .levels
+                        .last()
+                        .cloned()
+                        .expect("sphere LOD meshes are nonempty"),
+                ),
+                MeshMaterial3d(chromosphere_material.clone()),
+                Transform::default(),
+                ChildOf(proxy_entity),
+            ));
+            commands.spawn((
+                Name::new(format!("stellar atmosphere strands for {}", record.id)),
+                Mesh3d(sphere_meshes.atmosphere_strand_topology.clone()),
+                MeshMaterial3d(strand_material.clone()),
                 Transform::default(),
                 ChildOf(proxy_entity),
             ));
             Some(StarAtmospherePresentation {
-                prominence_material,
+                strand_material,
+                chromosphere_material,
                 prominence_loop_count: STAR_PROMINENCE_LOOP_COUNT,
+                jet_strand_count: STAR_JET_COUNT,
             })
         } else {
             None

@@ -21,6 +21,8 @@ use super::super::{
     },
 };
 mod ring_presentation;
+mod star_activity;
+use self::star_activity::star_activity_inspection_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
     BodyKind, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock,
@@ -84,7 +86,8 @@ pub(super) fn inspect_scene(
         .enumerate()
         .filter_map(|(index, body)| {
             let record = world.get::<BodyRecord>(body.domain_entity)?;
-            let star_presentation = star_presentation_input(metadata.seed, record).map(|star| {
+            let star_input = star_presentation_input(metadata.seed, record);
+            let star_presentation = star_input.map(|star| {
                 json!({
                     "appearance_version": star.appearance_version,
                     "appearance_seed": star.appearance_seed,
@@ -96,12 +99,21 @@ pub(super) fn inspect_scene(
                     "blackbody_color_srgb": star.blackbody_color_srgb
                 })
             });
-            let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| json!({
-                "corona_layer": true,
-                "corona_representation": "integrated_surface_hull",
-                "prominence_loop_count": effects.prominence_loop_count,
-                "eruption_layer": false
-            }));
+            let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| {
+                let activity_json = star_input.map(|star| {
+                    star_activity_inspection_json(star, clock.elapsed_seconds() / 86_400.0)
+                });
+                json!({
+                    "corona_layer": true,
+                    "corona_representation": "seeded activity-complex strands",
+                    "chromosphere_layer": true,
+                    "chromosphere_representation": "seeded offset sphere with active-site and limb emission",
+                    "prominence_loop_count": effects.prominence_loop_count,
+                    "jet_strand_count": effects.jet_strand_count,
+                    "eruption_layer": "analytic expansion of the first loop at the primary activity site",
+                    "activity_complex": activity_json
+                })
+            });
             let parent_shadow_enabled = matches!(
                 body.kind,
                 BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon

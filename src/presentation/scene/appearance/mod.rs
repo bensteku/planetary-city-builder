@@ -7,7 +7,10 @@ mod minor_moon_palette;
 mod ring_material;
 mod seed;
 mod star;
+mod star_activity;
 mod star_atmosphere;
+mod star_jets;
+mod star_spots;
 mod star_surface;
 mod storm_motion;
 mod surface;
@@ -33,7 +36,15 @@ pub(in crate::presentation::scene) use ring_material::{
 };
 pub(in crate::presentation) use star::{StarPresentationInput, star_presentation_input};
 pub(in crate::presentation::scene) use star_atmosphere::{
-    StarAtmosphereMaterial, star_atmosphere_material, update_star_atmosphere_material,
+    StarAtmosphereMaterial, star_atmosphere_material, star_chromosphere_material,
+    update_star_atmosphere_material,
+};
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use star_jets::star_jet_states;
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use star_spots::{
+    STAR_SITE_VISIBLE_STRENGTH_THRESHOLD, STAR_SPOT_GROUP_COUNT, STAR_SPOT_SITE_TIME_MULTIPLIER,
+    active_star_site_count, star_spot_states,
 };
 pub(in crate::presentation::scene) use star_surface::{
     StarSurfaceMaterial, StarSurfaceUniform, star_surface_material,

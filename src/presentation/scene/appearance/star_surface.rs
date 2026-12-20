@@ -1,5 +1,6 @@
 use super::seed::AppearanceRandom;
 use super::star::StarPresentationInput;
+use super::star_spots::{STAR_SPOT_GROUP_COUNT, star_spot_states};
 use bevy::material::OpaqueRendererMethod;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -7,7 +8,7 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 
 const STAR_SURFACE_SHADER_PATH: &str = "shaders/star_surface.wesl";
-const STAR_ACTIVE_REGION_COUNT: usize = 5;
+const STAR_ACTIVE_REGION_COUNT: usize = STAR_SPOT_GROUP_COUNT;
 const STAR_ACTIVE_REGION_SEED_SALT: u64 = 0x7f4a_7c15_d1b5_4a32;
 const STAR_SURFACE_TEXTURE_RATE_MULTIPLIER: f64 = 1.5625;
 const STAR_HULL_MOTION_RATE_RAD_PER_DAY: f64 = 0.55;
@@ -45,7 +46,7 @@ impl Default for StarSurfaceUniform {
         Self {
             color: Vec4::ONE,
             animation: Vec4::ZERO,
-            surface: Vec4::new(0.0045, 0.02, 0.0, 0.0),
+            surface: Vec4::new(0.006, 0.026, 0.0, 0.0),
             lod: Vec4::ZERO,
             identity: UVec4::ZERO,
             active_centers: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
@@ -63,28 +64,18 @@ impl StarSurfaceUniform {
         )
         .to_linear();
         let mut random = AppearanceRandom(input.appearance_seed ^ STAR_ACTIVE_REGION_SEED_SALT);
-        let mut active_centers = [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT];
+        let active_centers = [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT];
         let mut active_profiles = [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT];
-        for index in 0..STAR_ACTIVE_REGION_COUNT {
-            let z = random.range_f32(-0.9, 0.9);
-            let longitude = random.range_f32(0.0, std::f32::consts::TAU);
-            let planar_radius = (1.0 - z * z).sqrt();
-            let radius = random.range_f32(0.045, 0.105);
-            active_centers[index] = Vec4::new(
-                planar_radius * longitude.cos(),
-                z,
-                planar_radius * longitude.sin(),
-                radius,
-            );
-            active_profiles[index] = Vec4::new(
-                random.range_f32(0.18, 0.38),
+        for profile in &mut active_profiles {
+            *profile = Vec4::new(
+                0.0,
                 random.range_f32(0.0, std::f32::consts::TAU),
                 random.range_f32(0.012, 0.04),
                 0.0,
             );
         }
 
-        Self {
+        let mut uniform = Self {
             color: Vec4::new(
                 temperature_color.red,
                 temperature_color.green,
@@ -100,6 +91,23 @@ impl StarSurfaceUniform {
             active_centers,
             active_profiles,
             ..default()
+        };
+        uniform.update_activity_for_elapsed_days(input, 0.0);
+        uniform
+    }
+
+    pub(in crate::presentation::scene) fn update_activity_for_elapsed_days(
+        &mut self,
+        input: StarPresentationInput,
+        elapsed_days: f64,
+    ) {
+        for (index, activity) in star_spot_states(input, elapsed_days)
+            .into_iter()
+            .enumerate()
+        {
+            self.active_centers[index] =
+                activity.center_direction.extend(activity.region_radius_rad);
+            self.active_profiles[index].x = activity.activity_strength;
         }
     }
 

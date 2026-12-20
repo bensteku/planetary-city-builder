@@ -265,6 +265,7 @@ pub(super) fn update_body_proxies(
             let elapsed_days = clock.elapsed_seconds() / SIMULATION_SECONDS_PER_DAY;
             params.animation = params.animation_for_elapsed_days(elapsed_days);
             params.surface.z = StarSurfaceUniform::hull_phase_for_elapsed_days(elapsed_days);
+            params.update_activity_for_elapsed_days(input, elapsed_days);
             params.update_active_region_phases(elapsed_days);
             params.lod = Vec4::new(mesh_morph, star_close_detail, star_ultra_close_detail, 0.0);
         }
@@ -274,9 +275,17 @@ pub(super) fn update_body_proxies(
             let elapsed_days = clock.elapsed_seconds() / SIMULATION_SECONDS_PER_DAY;
             update_star_atmosphere_material(
                 &mut star_atmosphere_materials,
-                &effects.prominence_material,
+                &effects.strand_material,
                 input,
                 elapsed_days,
+                projected_diameter_px,
+            );
+            update_star_atmosphere_material(
+                &mut star_atmosphere_materials,
+                &effects.chromosphere_material,
+                input,
+                elapsed_days,
+                projected_diameter_px,
             );
         }
         if let Ok((mut proxy, mut transform, mut mesh, mut visibility)) =

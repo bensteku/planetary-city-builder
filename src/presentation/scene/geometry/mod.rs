@@ -7,7 +7,7 @@ mod orbit;
 mod orbit_tessellation;
 mod ring_mesh;
 mod sphere_mesh;
-mod star_prominences;
+mod star_atmosphere_strands;
 
 pub(in crate::presentation) use crate::universe::MINOR_BODY_SHAPE_GENERATOR_VERSION;
 pub(in crate::presentation) use minor_body_interaction_envelope::MinorBodyInteractionEnvelope;
@@ -29,4 +29,5 @@ pub(in crate::presentation::scene) use sphere_mesh::{
     SPHERE_LOD_LEVEL_COUNT, create_sphere_lod_meshes, smoothstep01,
     sphere_lod_for_projected_diameter,
 };
-pub(in crate::presentation::scene) use star_prominences::STAR_PROMINENCE_LOOP_COUNT;
+pub(in crate::presentation) use star_atmosphere_strands::STAR_JET_COUNT;
+pub(in crate::presentation) use star_atmosphere_strands::STAR_PROMINENCE_LOOP_COUNT;

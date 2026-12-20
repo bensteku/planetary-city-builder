@@ -1,11 +1,12 @@
-use super::{star::StarPresentationInput, star_surface::StarSurfaceUniform};
+use super::super::geometry::STAR_JET_COUNT;
+use super::star::StarPresentationInput;
+use super::star_jets::star_jet_states;
+use super::star_spots::{STAR_SPOT_GROUP_COUNT, star_spot_states};
 use bevy::material::OpaqueRendererMethod;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
-use std::f64::consts::TAU;
-
 const STAR_ATMOSPHERE_SHADER_PATH: &str = "shaders/star_atmosphere.wesl";
 
 pub(in crate::presentation::scene) type StarAtmosphereMaterial =
@@ -21,15 +22,24 @@ pub(in crate::presentation::scene) struct StarAtmosphereExtension {
 pub(in crate::presentation::scene) struct StarAtmosphereUniform {
     /// Linear display tint for this star's atmosphere layer.
     pub(in crate::presentation::scene) color: Vec4,
-    /// Wrapped bulk, filament and local activity phases.
+    /// Seeded smooth short, medium and long term motion plus site progress.
     pub(in crate::presentation::scene) animation: Vec4,
-    /// Loop layer marker, opacity gain and bounded vertex motion.
+    /// Layer marker (loops or chromosphere), opacity, motion and close-view visibility.
     pub(in crate::presentation::scene) profile: Vec4,
     /// Stable star seed words.
     pub(in crate::presentation::scene) identity: UVec4,
-    /// Seeded surface anchors and strengths used to build the shader-driven loops.
-    pub(in crate::presentation::scene) active_centers: [Vec4; 5],
-    pub(in crate::presentation::scene) active_profiles: [Vec4; 5],
+    /// Center and angular scale of the shared active surface region.
+    pub(in crate::presentation::scene) complex: Vec4,
+    /// Orientation, footpoint separation and activity strength.
+    pub(in crate::presentation::scene) complex_profile: Vec4,
+    /// Seeded active-region centers used to distribute atmospheric strands over the globe.
+    pub(in crate::presentation::scene) site_centers: [Vec4; STAR_SPOT_GROUP_COUNT],
+    /// Site orientation, footpoint spacing, activity and lifecycle progress.
+    pub(in crate::presentation::scene) site_profiles: [Vec4; STAR_SPOT_GROUP_COUNT],
+    /// Outburst strength, lifecycle progress and two reserved controls.
+    pub(in crate::presentation::scene) eruption: Vec4,
+    /// Three deterministic jet event states: strength, progress, length and orientation.
+    pub(in crate::presentation::scene) jets: [Vec4; STAR_JET_COUNT],
 }
 
 impl Default for StarAtmosphereUniform {
@@ -39,14 +49,27 @@ impl Default for StarAtmosphereUniform {
             animation: Vec4::ZERO,
             profile: Vec4::ZERO,
             identity: UVec4::ZERO,
-            active_centers: [Vec4::ZERO; 5],
-            active_profiles: [Vec4::ZERO; 5],
+            complex: Vec4::ZERO,
+            complex_profile: Vec4::ZERO,
+            site_centers: [Vec4::ZERO; STAR_SPOT_GROUP_COUNT],
+            site_profiles: [Vec4::ZERO; STAR_SPOT_GROUP_COUNT],
+            eruption: Vec4::ZERO,
+            jets: [Vec4::ZERO; STAR_JET_COUNT],
         }
     }
 }
 
 impl StarAtmosphereUniform {
-    pub(in crate::presentation::scene) fn from_input(input: StarPresentationInput) -> Self {
+    fn from_input(input: StarPresentationInput, layer: f32) -> Self {
+        Self::at_elapsed_days(input, 0.0, 1.0, layer)
+    }
+
+    fn at_elapsed_days(
+        input: StarPresentationInput,
+        elapsed_days: f64,
+        visibility: f32,
+        layer: f32,
+    ) -> Self {
         let source = Color::srgb(
             input.blackbody_color_srgb[0],
             input.blackbody_color_srgb[1],
@@ -55,33 +78,66 @@ impl StarAtmosphereUniform {
         .to_linear();
         let source_rgb = Vec3::new(source.red, source.green, source.blue);
         let display_color = source_rgb.lerp(Vec3::ONE, 0.2);
-        let opacity = 0.94;
-        let vertex_motion = 0.035;
-        let surface = StarSurfaceUniform::from_input(input);
+        let is_prominence_layer = layer > 0.5;
+        let opacity = if is_prominence_layer { 0.94 } else { 0.72 };
+        let vertex_motion = if is_prominence_layer { 0.035 } else { 0.012 };
+        let activity = input.activity.state_at_days(elapsed_days);
+        let site_states = star_spot_states(input, elapsed_days);
+        let site_centers =
+            site_states.map(|site| site.center_direction.extend(site.region_radius_rad));
+        let site_profiles = std::array::from_fn(|index| {
+            let site = site_states[index];
+            Vec4::new(
+                site.orientation_rad,
+                site.footpoint_separation_rad,
+                site.activity_strength,
+                site.site_progress,
+            )
+        });
+        let jet_states = star_jet_states(input.appearance_seed, elapsed_days * 86_400.0);
+        let jets = std::array::from_fn(|jet_index| {
+            let site_index = jet_index * 3;
+            let jet = jet_states[jet_index];
+            Vec4::new(
+                jet.strength * site_states[site_index].activity_strength,
+                jet.progress,
+                jet.length_scale,
+                jet.orientation_rad,
+            )
+        });
         Self {
             color: display_color.extend(1.0),
-            profile: Vec4::new(1.0, opacity, vertex_motion, 0.0),
+            profile: Vec4::new(layer, opacity, vertex_motion, visibility),
             identity: UVec4::new(
                 input.appearance_seed as u32,
                 (input.appearance_seed >> 32) as u32,
-                0,
+                activity.morphology_seed,
                 0,
             ),
-            active_centers: surface.active_centers,
-            active_profiles: surface.active_profiles,
+            complex: activity.center_direction.extend(activity.region_radius_rad),
+            complex_profile: Vec4::new(
+                activity.orientation_rad,
+                activity.footpoint_separation_rad,
+                activity.activity_strength,
+                0.0,
+            ),
+            site_centers,
+            site_profiles,
+            animation: Vec4::new(
+                activity.temporal_motion.x,
+                activity.temporal_motion.y,
+                activity.temporal_motion.z,
+                activity.site_progress,
+            ),
+            eruption: Vec4::new(
+                activity.eruption_strength,
+                activity.eruption_progress,
+                activity.site_progress,
+                0.0,
+            ),
+            jets,
             ..default()
         }
-    }
-
-    pub(in crate::presentation::scene) fn animation_for_elapsed_days(
-        self,
-        elapsed_days: f64,
-    ) -> Vec4 {
-        let phase = |rate: f64| {
-            let angle = (elapsed_days * rate).rem_euclid(TAU);
-            if angle.is_finite() { angle as f32 } else { 0.0 }
-        };
-        Vec4::new(phase(0.42), phase(2.7), phase(0.11), 0.0)
     }
 }
 
@@ -110,6 +166,19 @@ impl MaterialExtension for StarAtmosphereExtension {
 pub(in crate::presentation::scene) fn star_atmosphere_material(
     input: StarPresentationInput,
 ) -> StarAtmosphereMaterial {
+    star_atmosphere_material_for_layer(input, 1.0)
+}
+
+pub(in crate::presentation::scene) fn star_chromosphere_material(
+    input: StarPresentationInput,
+) -> StarAtmosphereMaterial {
+    star_atmosphere_material_for_layer(input, 0.0)
+}
+
+fn star_atmosphere_material_for_layer(
+    input: StarPresentationInput,
+    layer: f32,
+) -> StarAtmosphereMaterial {
     StarAtmosphereMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -119,7 +188,7 @@ pub(in crate::presentation::scene) fn star_atmosphere_material(
             ..default()
         },
         extension: StarAtmosphereExtension {
-            params: StarAtmosphereUniform::from_input(input),
+            params: StarAtmosphereUniform::from_input(input, layer),
         },
     }
 }
@@ -129,18 +198,31 @@ pub(in crate::presentation::scene) fn update_star_atmosphere_material(
     handle: &Handle<StarAtmosphereMaterial>,
     input: StarPresentationInput,
     elapsed_days: f64,
+    projected_diameter_px: f32,
 ) {
     let Some(mut material) = materials.get_mut(handle) else {
         return;
     };
     let params = &mut material.extension.params;
-    let desired = StarAtmosphereUniform::from_input(input);
+    let visibility = smoothstep01((projected_diameter_px - 48.0) / (180.0 - 48.0));
+    let desired =
+        StarAtmosphereUniform::at_elapsed_days(input, elapsed_days, visibility, params.profile.x);
     if params.identity != desired.identity
         || params.color != desired.color
-        || params.active_centers != desired.active_centers
-        || params.active_profiles != desired.active_profiles
+        || params.profile != desired.profile
+        || params.complex != desired.complex
+        || params.complex_profile != desired.complex_profile
+        || params.site_centers != desired.site_centers
+        || params.site_profiles != desired.site_profiles
+        || params.jets != desired.jets
     {
         *params = desired;
     }
-    params.animation = params.animation_for_elapsed_days(elapsed_days);
+    params.animation = desired.animation;
+    params.eruption = desired.eruption;
+}
+
+fn smoothstep01(value: f32) -> f32 {
+    let t = value.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }

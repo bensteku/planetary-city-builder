@@ -45,7 +45,14 @@ pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
 #[cfg(feature = "dev-control")]
+pub(super) use appearance::StarPresentationInput;
+#[cfg(feature = "dev-control")]
 pub(super) use appearance::star_presentation_input;
+#[cfg(feature = "dev-control")]
+pub(super) use appearance::{
+    STAR_SITE_VISIBLE_STRENGTH_THRESHOLD, STAR_SPOT_GROUP_COUNT, STAR_SPOT_SITE_TIME_MULTIPLIER,
+    active_star_site_count, star_jet_states, star_spot_states,
+};
 #[cfg(feature = "dev-control")]
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
@@ -54,6 +61,8 @@ pub(super) use body_positions::ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
 pub(super) use geometry::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeMeshCache};
+#[cfg(feature = "dev-control")]
+pub(super) use geometry::{STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT};
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{
     minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
