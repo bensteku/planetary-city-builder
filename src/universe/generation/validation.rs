@@ -108,6 +108,20 @@ pub(super) fn validate_generated_bodies(
             }
             (_, None) => {}
         }
+        match (body.kind, body.minor_moon_properties) {
+            (BodyKind::MinorMoon, Some(_)) => {}
+            (BodyKind::MinorMoon, None) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "minor-moon physical and orbital attributes",
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "minor-moon attributes on non-minor body",
+                ));
+            }
+            (_, None) => {}
+        }
         if body.kind == BodyKind::Star {
             ensure_positive_finite("stellar luminosity", body.luminosity_w.unwrap_or(f64::NAN))?;
         } else if body.luminosity_w.is_some() {

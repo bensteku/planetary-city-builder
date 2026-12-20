@@ -19,9 +19,8 @@ pub use model::{
     MAX_SPIN_RATE_RAD_S, MAX_STARS, MIN_AUTHORED_ORBITAL_RATE_RAD_S, MIN_BODY_RADIUS_M,
     MIN_MINOR_MOON_DENSITY_KG_M3, MIN_MINOR_MOON_RADIUS_M, MIN_ORBIT_SEMI_MAJOR_AXIS_M,
     MIN_PLANET_SPACING_RATIO, MINOR_BODY_SHAPE_GENERATOR_VERSION, MOON_SPACING_RATIO,
-    MinorBodyShapeDescriptor, MinorMoonGenerationSettings, OrbitElements, OrbitalFrameId,
-    OrbitalFrameRecord, RING_CROSSING_MINOR_MOON_INDEX, RING_EMBEDDED_MINOR_MOON_INDEX,
-    RING_FAST_ENCOUNTER_MINOR_MOON_INDEX, RING_PROFILE_VERSION, RING_RETROGRADE_MINOR_MOON_INDEX,
+    MinorBodyShapeDescriptor, MinorMoonGenerationSettings, MinorMoonMaterial, MinorMoonOrbitClass,
+    MinorMoonProperties, OrbitElements, OrbitalFrameId, OrbitalFrameRecord, RING_PROFILE_VERSION,
     ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
     SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SpinState, SystemId, ValueRange,
 };

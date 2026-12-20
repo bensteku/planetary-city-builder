@@ -195,23 +195,13 @@ impl GenerationConfig {
         }
         validate_count("planet", resolved.planet_count, MAX_PLANETS)?;
         validate_count("moon", resolved.moon_count, MAX_MOONS_PER_SYSTEM)?;
-        let forced_minor_moon_count = u8::from(resolved.minor_moons.force_ring_crossing_specimen)
-            + u8::from(resolved.minor_moons.force_ring_embedded_specimen)
-            + u8::from(resolved.minor_moons.force_ring_fast_encounter_specimen)
-            + u8::from(resolved.minor_moons.force_ring_retrograde_specimen);
-        let minor_moon_count_limit = MAX_MINOR_MOONS_PER_PLANET - forced_minor_moon_count;
         validate_count(
             "minor moon per planet",
             resolved.minor_moons.count_per_planet,
-            minor_moon_count_limit,
+            MAX_MINOR_MOONS_PER_PLANET,
         )?;
 
-        if (resolved.moon_count.min > 0
-            || resolved.minor_moons.count_per_planet.min > 0
-            || resolved.minor_moons.force_ring_crossing_specimen
-            || resolved.minor_moons.force_ring_embedded_specimen
-            || resolved.minor_moons.force_ring_fast_encounter_specimen
-            || resolved.minor_moons.force_ring_retrograde_specimen)
+        if (resolved.moon_count.min > 0 || resolved.minor_moons.count_per_planet.min > 0)
             && resolved.planet_count.min == 0
         {
             return Err(GenerationConfigError::PlanetsRequiredForMoons);
@@ -245,10 +235,59 @@ impl GenerationConfig {
         validate_probability("icy moon", resolved.icy_moon_probability)?;
         validate_probability("moon tidal lock", resolved.moon_tidal_lock_probability)?;
         validate_probability("ring system", resolved.ring_system_probability)?;
-        validate_probability(
-            "minor moon high eccentricity",
-            resolved.minor_moons.high_eccentricity_probability,
-        )?;
+        for (name, value) in [
+            (
+                "minor moon high eccentricity",
+                resolved.minor_moons.high_eccentricity_probability,
+            ),
+            (
+                "minor moon ring-plane orbit",
+                resolved.minor_moons.ring_plane_orbit_probability,
+            ),
+            (
+                "minor moon regular tidal lock",
+                resolved.minor_moons.regular_tidal_lock_probability,
+            ),
+            (
+                "minor moon ring-plane tidal lock",
+                resolved.minor_moons.ring_plane_tidal_lock_probability,
+            ),
+        ] {
+            validate_probability(name, value)?;
+        }
+        for (name, value) in [
+            (
+                "rocky-host minor moon count rate",
+                resolved.minor_moons.rocky_host_count_rate,
+            ),
+            (
+                "gas-giant minor moon count rate",
+                resolved.minor_moons.gas_giant_count_rate,
+            ),
+            (
+                "ringed gas-giant minor moon count rate",
+                resolved.minor_moons.ringed_gas_giant_count_rate,
+            ),
+        ] {
+            if !value.is_finite() || !(0.0..=f64::from(MAX_MINOR_MOONS_PER_PLANET)).contains(&value)
+            {
+                return Err(GenerationConfigError::InvalidMinorMoonPopulationParameter { name });
+            }
+        }
+        if !resolved.minor_moons.host_mass_count_exponent.is_finite()
+            || !(0.0..=1.0).contains(&resolved.minor_moons.host_mass_count_exponent)
+        {
+            return Err(GenerationConfigError::InvalidMinorMoonPopulationParameter {
+                name: "host_mass_count_exponent",
+            });
+        }
+        if !resolved.minor_moons.size_distribution_exponent.is_finite()
+            || !(1.0..=4.0).contains(&resolved.minor_moons.size_distribution_exponent)
+        {
+            return Err(GenerationConfigError::InvalidMinorMoonPopulationParameter {
+                name: "size_distribution_exponent",
+            });
+        }
         validate_eccentricity_range("minor moon cold", resolved.minor_moons.cold_eccentricity)?;
         validate_eccentricity_range("minor moon high", resolved.minor_moons.high_eccentricity)?;
         if resolved.minor_moons.high_eccentricity.min <= resolved.minor_moons.cold_eccentricity.max
@@ -266,23 +305,20 @@ impl GenerationConfig {
                 name: "orbital_plane_tilt_std_dev_rad",
             });
         }
-        if !resolved
-            .minor_moons
-            .ring_crossing_inclination_rad
-            .is_finite()
-            || !(0.5_f64.to_radians()..=30.0_f64.to_radians())
-                .contains(&resolved.minor_moons.ring_crossing_inclination_rad)
-        {
-            return Err(GenerationConfigError::InvalidMinorMoonPlaneTilt {
-                name: "ring_crossing_inclination_rad",
-            });
-        }
         validate_range_bounds(
             "minor moon high eccentricity",
             resolved.minor_moons.high_eccentricity,
             0.1,
             0.9,
         )?;
+        if !resolved.minor_moons.ring_plane_tilt_std_dev_rad.is_finite()
+            || !(0.0..=5.0_f64.to_radians())
+                .contains(&resolved.minor_moons.ring_plane_tilt_std_dev_rad)
+        {
+            return Err(GenerationConfigError::InvalidMinorMoonPlaneTilt {
+                name: "ring_plane_tilt_std_dev_rad",
+            });
+        }
 
         validate_range_bounds(
             "star mass",

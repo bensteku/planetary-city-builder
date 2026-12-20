@@ -19,6 +19,7 @@ use super::super::{
     },
     state::PresentationState,
 };
+use crate::presentation::DisplayScale;
 use crate::universe::{BodyKind, BodyRecord, GRAVITATIONAL_CONSTANT, SandboxClock};
 use bevy::math::{DQuat, DVec2, DVec3};
 use bevy::prelude::{Query, Vec3, Vec4};
@@ -126,18 +127,27 @@ pub(super) fn evaluate_one_wake(
     diagnostics.orbital_scale_factor = Some(orbital_scale_factor);
     diagnostics.host_radius_scale_factor = Some(host_radius_scale_factor);
     diagnostics.moon_radius_scale_factor = Some(moon_radius_scale_factor);
-    let scale_deviation = (orbital_scale_factor - 1.0)
-        .abs()
-        .max((host_radius_scale_factor - 1.0).abs())
-        .max((moon_radius_scale_factor - 1.0).abs());
-    diagnostics.scale_deviation = Some(scale_deviation);
     if !orbital_scale_factor.is_finite()
         || !host_radius_scale_factor.is_finite()
         || !moon_radius_scale_factor.is_finite()
+        || host_radius_scale_factor <= 0.0
+        || moon_radius_scale_factor <= 0.0
     {
         diagnostics.reason = "physical_orbital_mapping_unavailable";
         return (RingMoonWakeUniform::default(), diagnostics);
     }
+    // Ring-host minor-moon orbits track the displayed host radius, which is
+    // intentionally enlarged by PHYSICAL_RADIUS_MULTIPLIER. Compare that orbit
+    // scale to its host-relative physical expectation, while keeping both body
+    // radii anchored to physical scale.
+    let expected_orbital_scale_factor =
+        host_radius_scale_factor * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER;
+    let orbital_scale_deviation =
+        (orbital_scale_factor / expected_orbital_scale_factor - 1.0).abs();
+    let scale_deviation = orbital_scale_deviation
+        .max((host_radius_scale_factor - 1.0).abs())
+        .max((moon_radius_scale_factor - 1.0).abs());
+    diagnostics.scale_deviation = Some(scale_deviation);
 
     let ring_local_position_display = ring_frame.inverse() * display_offset.as_dvec3();
     let ring_local_position_host_radii = (ring_frame.inverse() * physical_offset) / host.radius_m;

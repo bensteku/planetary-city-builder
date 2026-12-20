@@ -49,12 +49,15 @@ pub(super) enum GenerationStage {
     MinorMoonPhysical = 45,
     MinorMoonOrbitMode = 46,
     MinorMoonOrbitShape = 47,
-    MinorMoonOrbitAxis = 48,
     MinorMoonOrbitOrientation = 49,
     MinorMoonOrbitPhase = 50,
     MinorMoonOrbitPlane = 51,
     MinorMoonSpin = 52,
     MinorMoonShape = 53,
+    MinorMoonMaterial = 54,
+    MinorMoonSpinPole = 55,
+    MinorMoonRingPlane = 56,
+    MinorMoonTidalLock = 57,
 }
 
 pub(super) fn sample_profiled_count(

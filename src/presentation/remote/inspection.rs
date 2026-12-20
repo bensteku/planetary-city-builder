@@ -23,9 +23,7 @@ use super::super::{
 mod ring_presentation;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
-    BodyKind, BodyPath, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord,
-    RING_CROSSING_MINOR_MOON_INDEX, RING_EMBEDDED_MINOR_MOON_INDEX,
-    RING_FAST_ENCOUNTER_MINOR_MOON_INDEX, RING_RETROGRADE_MINOR_MOON_INDEX, SandboxClock,
+    BodyKind, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock,
 };
 
 #[derive(Deserialize)]
@@ -230,34 +228,6 @@ pub(super) fn inspect_scene(
                         effective_ring_time_rate,
                     )
                 });
-            let is_ring_crossing_specimen = matches!(
-                record.id.path,
-                BodyPath::MinorMoon {
-                    minor_index: RING_CROSSING_MINOR_MOON_INDEX,
-                    ..
-                }
-            );
-            let is_ring_embedded_specimen = matches!(
-                record.id.path,
-                BodyPath::MinorMoon {
-                    minor_index: RING_EMBEDDED_MINOR_MOON_INDEX,
-                    ..
-                }
-            );
-            let is_ring_fast_encounter_specimen = matches!(
-                record.id.path,
-                BodyPath::MinorMoon {
-                    minor_index: RING_FAST_ENCOUNTER_MINOR_MOON_INDEX,
-                    ..
-                }
-            );
-            let is_ring_retrograde_specimen = matches!(
-                record.id.path,
-                BodyPath::MinorMoon {
-                    minor_index: RING_RETROGRADE_MINOR_MOON_INDEX,
-                    ..
-                }
-            );
             let minor_body_shape_presentation = record.minor_body_shape.map(|descriptor| {
                 json!({
                     "generator_version": descriptor.generator_version,
@@ -314,12 +284,9 @@ pub(super) fn inspect_scene(
                 "orbit": record.orbit,
                 "orbit_is_override": record.orbit_is_override,
                 "minor_body_shape": record.minor_body_shape,
+                "minor_moon_properties": record.minor_moon_properties,
                 "minor_body_shape_presentation": minor_body_shape_presentation,
                 "bulk_density_kg_m3": bulk_density_kg_m3,
-                "is_ring_crossing_specimen": is_ring_crossing_specimen,
-                "is_ring_embedded_specimen": is_ring_embedded_specimen,
-                "is_ring_fast_encounter_specimen": is_ring_fast_encounter_specimen,
-                "is_ring_retrograde_specimen": is_ring_retrograde_specimen,
                 "ring_generation": record.ring_generation,
                 "ring_presentation": ring_presentation,
             }))

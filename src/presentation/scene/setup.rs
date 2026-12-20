@@ -162,7 +162,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             display_scale.map_body_radius_blended(record.radius_m, record.kind, 0.0);
         let appearance = surface_appearance(
             system_seed,
-            &record,
+            record,
             stellar_luminosity_w,
             gas_giant_appearance,
         );

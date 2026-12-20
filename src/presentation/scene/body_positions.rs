@@ -48,12 +48,28 @@ pub(super) fn update_body_positions(
     });
 
     for index in 0..presentation.bodies.len() {
-        let body_link = presentation.bodies[index].clone();
-        let parent_display_position = body_link
-            .parent_index
+        let (
+            body_id,
+            body_kind,
+            domain_entity,
+            parent_index,
+            parent_frame_index,
+            previous_presentation_radius,
+        ) = {
+            let body_link = &presentation.bodies[index];
+            (
+                body_link.body_id,
+                body_link.kind,
+                body_link.domain_entity,
+                body_link.parent_index,
+                body_link.parent_frame_index,
+                body_link.presentation_radius,
+            )
+        };
+        let parent_display_position = parent_index
             .and_then(|parent_index| presentation.display_positions.get(parent_index).copied())
             .or_else(|| {
-                body_link.parent_frame_index.and_then(|parent_index| {
+                parent_frame_index.and_then(|parent_index| {
                     presentation
                         .frame_display_positions
                         .get(parent_index)
@@ -61,11 +77,10 @@ pub(super) fn update_body_positions(
                 })
             })
             .unwrap_or(Vec3::ZERO);
-        let parent_physical_position_m = body_link
-            .parent_index
+        let parent_physical_position_m = parent_index
             .and_then(|parent_index| presentation.physical_positions_m.get(parent_index).copied())
             .or_else(|| {
-                body_link.parent_frame_index.and_then(|parent_index| {
+                parent_frame_index.and_then(|parent_index| {
                     presentation
                         .frame_physical_positions_m
                         .get(parent_index)
@@ -73,7 +88,7 @@ pub(super) fn update_body_positions(
                 })
             })
             .unwrap_or(DVec3::ZERO);
-        let Ok(body) = body_records.get(body_link.domain_entity) else {
+        let Ok(body) = body_records.get(domain_entity) else {
             presentation.bodies[index].local_orbit_bound = 0.0;
             presentation.bodies[index].local_orbit_display_scale = 1.0;
             presentation.bodies[index].presentation_orbit_scale_factor = f64::NAN;
@@ -83,17 +98,16 @@ pub(super) fn update_body_positions(
                 .push(parent_physical_position_m);
             presentation
                 .display_radii
-                .push(body_link.presentation_radius);
-            let parent_bound = body_link
-                .parent_index
+                .push(previous_presentation_radius);
+            let parent_bound = parent_index
                 .and_then(|parent_index| presentation.orbit_bounds.get(parent_index).copied())
                 .or_else(|| {
-                    body_link.parent_frame_index.and_then(|parent_index| {
+                    parent_frame_index.and_then(|parent_index| {
                         presentation.frame_orbit_bounds.get(parent_index).copied()
                     })
                 })
                 .unwrap_or(0.0);
-            let bound = parent_bound + body_link.presentation_radius;
+            let bound = parent_bound + previous_presentation_radius;
             presentation.orbit_bounds.push(bound);
             presentation.system_pan_radius = presentation.system_pan_radius.max(bound);
             continue;
@@ -109,15 +123,14 @@ pub(super) fn update_body_positions(
         );
         let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
             && is_moon
-            && (focused_body_id == Some(body_link.body_id)
+            && (focused_body_id == Some(body_id)
                 || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id)));
         let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
             0.0
         } else {
             display_scale.blend()
         };
-        let orbit_mapping = body_link
-            .parent_index
+        let orbit_mapping = parent_index
             .and_then(|parent_index| {
                 let parent_link = presentation.bodies.get(parent_index)?;
                 let parent_body = body_records.get(parent_link.domain_entity).ok()?;
@@ -149,11 +162,7 @@ pub(super) fn update_body_positions(
             });
         presentation.bodies[index].local_orbit_display_scale = orbit_mapping.orbit_display_scale;
 
-        let (display_position, physical_position_m, presentation_orbit_scale_factor) = match (
-            body_link.parent_index,
-            body_link.parent_frame_index,
-            body.orbit,
-        ) {
+        let orbit_positions = match (parent_index, parent_frame_index, body.orbit) {
             (Some(parent_index), None, Some(orbit)) => {
                 let parent = &presentation.bodies[parent_index];
                 if let Ok(parent_body) = body_records.get(parent.domain_entity) {
@@ -185,10 +194,7 @@ pub(super) fn update_body_positions(
                             )
                         }
                         Err(error) => {
-                            error!(
-                                "could not evaluate orbit for {}: {error}",
-                                body_link.body_id
-                            );
+                            error!("could not evaluate orbit for {}: {error}", body_id);
                             (
                                 parent_display_position,
                                 parent_physical_position_m,
@@ -220,7 +226,7 @@ pub(super) fn update_body_positions(
                             let mapping_kind = if body.kind == BodyKind::Star {
                                 BodyKind::RockyPlanet
                             } else {
-                                body_link.kind
+                                body_kind
                             };
                             let mapped_offset = display_scale.map_orbital_offset_blended(
                                 local_position_m,
@@ -241,10 +247,7 @@ pub(super) fn update_body_positions(
                             )
                         }
                         Err(error) => {
-                            error!(
-                                "could not evaluate orbit for {}: {error}",
-                                body_link.body_id
-                            );
+                            error!("could not evaluate orbit for {}: {error}", body_id);
                             (
                                 parent_display_position,
                                 parent_physical_position_m,
@@ -262,15 +265,17 @@ pub(super) fn update_body_positions(
             }
             (None, None, None) => (Vec3::ZERO, DVec3::ZERO, 1.0),
             _ => {
-                error!("invalid orbital parent relation for {}", body_link.body_id);
+                error!("invalid orbital parent relation for {}", body_id);
                 (Vec3::ZERO, DVec3::ZERO, f64::NAN)
             }
         };
+        let (display_position, physical_position_m, presentation_orbit_scale_factor) =
+            orbit_positions;
         presentation.bodies[index].presentation_orbit_scale_factor =
             presentation_orbit_scale_factor;
         let holds_adaptive_context = display_scale.mode() == ScaleMode::Adaptive
-            && (focused_body_id == Some(body_link.body_id)
-                || focused_parent_id == Some(body_link.body_id)
+            && (focused_body_id == Some(body_id)
+                || focused_parent_id == Some(body_id)
                 || (is_moon
                     && focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))));
         let radius_blend = if holds_adaptive_context && !minor_zoom_active {
@@ -286,9 +291,9 @@ pub(super) fn update_body_positions(
             )
         };
         let mut display_radius =
-            display_scale.map_body_radius_blended(body.radius_m, body_link.kind, radius_blend);
+            display_scale.map_body_radius_blended(body.radius_m, body_kind, radius_blend);
         if display_scale.mode() == ScaleMode::Adaptive
-            && body_link.kind == BodyKind::MinorMoon
+            && body_kind == BodyKind::MinorMoon
             && body.parent == focused_body_id
         {
             display_radius *= ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
@@ -298,7 +303,7 @@ pub(super) fn update_body_positions(
         presentation.physical_positions_m.push(physical_position_m);
 
         let lighting_gain = presentation_illumination_gain(
-            body_link.kind,
+            body_kind,
             physical_position_m,
             display_position,
             body_orbit_blend,
@@ -307,11 +312,10 @@ pub(super) fn update_body_positions(
         );
         presentation.bodies[index].lighting_gain = lighting_gain;
 
-        let parent_bound = body_link
-            .parent_index
+        let parent_bound = parent_index
             .and_then(|parent_index| presentation.orbit_bounds.get(parent_index).copied())
             .or_else(|| {
-                body_link.parent_frame_index.and_then(|parent_index| {
+                parent_frame_index.and_then(|parent_index| {
                     presentation.frame_orbit_bounds.get(parent_index).copied()
                 })
             })
@@ -322,7 +326,7 @@ pub(super) fn update_body_positions(
                 y_m: 0.0,
                 z_m: 0.0,
             };
-            let mapped_apoapsis = if let Some(parent_index) = body_link.parent_index
+            let mapped_apoapsis = if let Some(parent_index) = parent_index
                 && let Some(parent_link) = presentation.bodies.get(parent_index)
                 && let Ok(parent_body) = body_records.get(parent_link.domain_entity)
             {
@@ -341,7 +345,7 @@ pub(super) fn update_body_positions(
                     if body.kind == BodyKind::Star {
                         BodyKind::RockyPlanet
                     } else {
-                        body_link.kind
+                        body_kind
                     },
                     orbit_mapping.parent_display_radius,
                     presentation_radius,

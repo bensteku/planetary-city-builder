@@ -39,10 +39,7 @@ pub(super) fn update_body_proxies(
     let (camera, _, projection) = *camera;
     let viewport_height = camera
         .physical_viewport_size()
-        .map_or_else(
-            || UVec2::new(window.physical_width(), window.physical_height()),
-            |size| size,
-        )
+        .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()))
         .y as f32;
     let vertical_fov_rad = vertical_fov(projection);
     let active_camera_transform = camera_transform(&navigation, &presentation);
@@ -54,7 +51,9 @@ pub(super) fn update_body_proxies(
         (clock.time_scale() * time.delta_secs_f64()).max(0.0)
     };
     for index in 0..presentation.bodies.len() {
-        let body_link = presentation.bodies[index].clone();
+        let body_link = &presentation.bodies[index];
+        let body_id = body_link.body_id;
+        let proxy_entity = body_link.proxy_entity;
         let Ok(body) = body_records.get(body_link.domain_entity) else {
             continue;
         };
@@ -100,10 +99,6 @@ pub(super) fn update_body_proxies(
             &presentation,
             &body_records,
         );
-        presentation.bodies[index].projected_diameter_px = projected_diameter_px;
-        presentation.bodies[index].reflected_pixel_flux_estimate =
-            unresolved_marker.reflected_pixel_flux_estimate;
-        presentation.bodies[index].unresolved_marker_alpha = unresolved_marker.marker_alpha;
         let (requested_lod_index, requested_morph) =
             sphere_lod_for_projected_diameter(projected_diameter_px);
         let custom_shape_meshes = body
@@ -212,9 +207,9 @@ pub(super) fn update_body_proxies(
         }
 
         if let Ok((mut proxy, mut transform, mut mesh, mut visibility)) =
-            render_proxies.get_mut(body_link.proxy_entity)
+            render_proxies.get_mut(proxy_entity)
         {
-            debug_assert_eq!(proxy.body_id, body_link.body_id);
+            debug_assert_eq!(proxy.body_id, body_id);
             *visibility = Visibility::Visible;
             if proxy.mesh_lod_index != mesh_lod_index || mesh.0 != mesh_handle {
                 mesh.0 = mesh_handle;
@@ -229,5 +224,9 @@ pub(super) fn update_body_proxies(
                 orientation.w as f32,
             );
         }
+        presentation.bodies[index].projected_diameter_px = projected_diameter_px;
+        presentation.bodies[index].reflected_pixel_flux_estimate =
+            unresolved_marker.reflected_pixel_flux_estimate;
+        presentation.bodies[index].unresolved_marker_alpha = unresolved_marker.marker_alpha;
     }
 }

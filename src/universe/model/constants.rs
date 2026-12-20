@@ -1,4 +1,4 @@
-pub const GENERATION_VERSION: u32 = 12;
+pub const GENERATION_VERSION: u32 = 15;
 pub const DEFAULT_RING_SYSTEM_PROBABILITY: f64 = 0.35;
 pub const MINOR_BODY_SHAPE_GENERATOR_VERSION: u32 = 2;
 
@@ -26,15 +26,7 @@ pub const MAX_PLANETS: u8 = 12;
 pub const MAX_STARS: u8 = 3;
 pub const MAX_MOONS_PER_PLANET: u8 = 4;
 pub const MAX_MOONS_PER_SYSTEM: u8 = 16;
-pub const MAX_MINOR_MOONS_PER_PLANET: u8 = 8;
-/// Reserved ID slot for the optional generated ring-crossing wake fixture.
-pub const RING_CROSSING_MINOR_MOON_INDEX: u16 = MAX_MINOR_MOONS_PER_PLANET as u16;
-/// Reserved ID slot for the optional coplanar, ring-embedded wake fixture.
-pub const RING_EMBEDDED_MINOR_MOON_INDEX: u16 = MAX_MINOR_MOONS_PER_PLANET as u16 + 1;
-/// Reserved ID slot for the optional coplanar, eccentric fast-encounter wake fixture.
-pub const RING_FAST_ENCOUNTER_MINOR_MOON_INDEX: u16 = MAX_MINOR_MOONS_PER_PLANET as u16 + 2;
-/// Reserved ID slot for the optional coplanar, retrograde wake fixture.
-pub const RING_RETROGRADE_MINOR_MOON_INDEX: u16 = MAX_MINOR_MOONS_PER_PLANET as u16 + 3;
+pub const MAX_MINOR_MOONS_PER_PLANET: u8 = 200;
 pub const MIN_MINOR_MOON_RADIUS_M: f64 = 1_000.0;
 pub const MAX_MINOR_MOON_RADIUS_M: f64 = 100_000.0;
 pub const MIN_MINOR_MOON_DENSITY_KG_M3: f64 = 300.0;

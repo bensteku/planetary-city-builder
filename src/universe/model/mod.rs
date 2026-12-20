@@ -3,6 +3,7 @@ mod constants;
 mod generated;
 mod generation;
 mod identity;
+mod minor_moon;
 mod rings;
 
 pub use celestial::{
@@ -16,6 +17,7 @@ pub use generation::{
     ResolvedGenerationConfig, ValueRange,
 };
 pub use identity::{BodyId, BodyPath, OrbitalFrameId, SystemId};
+pub use minor_moon::{MinorMoonMaterial, MinorMoonOrbitClass, MinorMoonProperties};
 pub use rings::{
     RING_PROFILE_VERSION, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
 };

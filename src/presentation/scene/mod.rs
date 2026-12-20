@@ -102,12 +102,12 @@ pub(super) use unresolved_visibility::{
 
 #[derive(Default)]
 pub struct SystemScenePlugin {
-    debug_inclined_ring_wake_startup: bool,
+    debug_ring_plane_moon_startup: bool,
 }
 
 impl SystemScenePlugin {
-    pub fn with_debug_inclined_ring_wake_startup(mut self) -> Self {
-        self.debug_inclined_ring_wake_startup = true;
+    pub fn with_debug_ring_plane_moon_startup(mut self) -> Self {
+        self.debug_ring_plane_moon_startup = true;
         self
     }
 }
@@ -146,19 +146,19 @@ impl Plugin for SystemScenePlugin {
                 action_execution::process_game_actions,
                 regeneration::apply_pending_regeneration,
                 position_update::update_scene_positions,
+                navigation::advance_navigation_state,
                 proxy_update::update_body_proxies,
                 orbit_visuals::update_orbit_visuals,
-                navigation::advance_navigation_state,
                 navigation::update_navigation_camera,
                 ring_visuals::update_ring_proxies,
             )
                 .chain(),
         );
 
-        if self.debug_inclined_ring_wake_startup {
+        if self.debug_ring_plane_moon_startup {
             app.add_systems(
                 Startup,
-                ring_wake_debug_startup::queue_inclined_ring_wake_debug_sequence,
+                ring_wake_debug_startup::queue_ring_plane_moon_debug_sequence,
             );
         }
     }

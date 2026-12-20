@@ -124,6 +124,38 @@ pub(super) fn sample_minor_moon_orbit_plane(
     )
 }
 
+pub(super) fn sample_minor_moon_plane_at_tilt(
+    host_spin_pole_system: [f64; 3],
+    rng: &mut ChaCha8Rng,
+    tilt_rad: f64,
+) -> Option<(f64, f64)> {
+    if !tilt_rad.is_finite() || !(0.0..=std::f64::consts::PI).contains(&tilt_rad) {
+        return None;
+    }
+    let host_pole = DVec3::from_array(host_spin_pole_system).try_normalize()?;
+    let reference = if host_pole.z.abs() < 0.9 {
+        DVec3::Z
+    } else {
+        DVec3::X
+    };
+    let tangent_u = host_pole.cross(reference).try_normalize()?;
+    let tangent_v = host_pole.cross(tangent_u).try_normalize()?;
+    let azimuth = rng.random_range(0.0..std::f64::consts::TAU);
+    let tangent = tangent_u * azimuth.cos() + tangent_v * azimuth.sin();
+    let orbit_pole = (host_pole * tilt_rad.cos() + tangent * tilt_rad.sin()).try_normalize()?;
+    orbital_plane_elements(orbit_pole)
+}
+
+pub(super) fn orbit_pole_system(inclination_rad: f64, longitude_ascending_node_rad: f64) -> DVec3 {
+    let sin_inclination = inclination_rad.sin();
+    DVec3::new(
+        longitude_ascending_node_rad.sin() * sin_inclination,
+        -longitude_ascending_node_rad.cos() * sin_inclination,
+        inclination_rad.cos(),
+    )
+    .normalize_or_zero()
+}
+
 fn sample_orbit_plane_near_host_equator(
     host_spin_pole_system: [f64; 3],
     rng: &mut ChaCha8Rng,
@@ -163,11 +195,6 @@ fn sample_orbit_plane_near_host_equator(
         (host_pole * tilt_rad.cos() + tilt_direction * tilt_rad.sin()).try_normalize()?;
 
     orbital_plane_elements(orbit_pole)
-}
-
-pub(super) fn retrograde_orbit_plane(host_spin_pole_system: [f64; 3]) -> Option<(f64, f64)> {
-    let retrograde_pole = -DVec3::from_array(host_spin_pole_system).try_normalize()?;
-    orbital_plane_elements(retrograde_pole)
 }
 
 fn orbital_plane_elements(orbit_pole: DVec3) -> Option<(f64, f64)> {

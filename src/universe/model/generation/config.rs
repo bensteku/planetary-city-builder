@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use super::super::constants::MAX_MINOR_MOONS_PER_PLANET;
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ValueRange {
     pub min: f64,
@@ -69,9 +71,19 @@ impl Default for GasGiantAppearanceSettings {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MinorMoonGenerationSettings {
-    /// Uniform integer count sampled independently for each eligible planet.
+    /// Inclusive bounded support for the host-conditioned Poisson population law.
     pub count_per_planet: CountRange,
+    /// Expected count around rocky hosts before the mild host-mass scaling.
+    pub rocky_host_count_rate: f64,
+    /// Expected count around unringed gas giants before host-mass scaling.
+    pub gas_giant_count_rate: f64,
+    /// Expected count around ringed gas giants before host-mass scaling.
+    pub ringed_gas_giant_count_rate: f64,
+    /// Count scales as (host mass / Earth or Jupiter mass)^exponent.
+    pub host_mass_count_exponent: f64,
     pub radius_m: ValueRange,
+    /// Differential size law dN/dR ∝ R^-exponent over radius_m.
+    pub size_distribution_exponent: f64,
     pub density_kg_m3: ValueRange,
     /// Eccentricity range for the common, dynamically cool population.
     pub cold_eccentricity: ValueRange,
@@ -80,35 +92,37 @@ pub struct MinorMoonGenerationSettings {
     pub high_eccentricity: ValueRange,
     /// Rayleigh spread of orbital-plane tilt around the host's equator, in radians.
     pub orbital_plane_tilt_std_dev_rad: f64,
+    /// Rayleigh spread for an optional third ring-plane moonlet; baseline embedded bodies are coplanar.
+    pub ring_plane_tilt_std_dev_rad: f64,
+    /// Per-host chance to add a third ring-plane moonlet beyond the two baseline embedded bodies.
+    pub ring_plane_orbit_probability: f64,
+    /// Per-regular-moon chance of a generated synchronous spin state.
+    pub regular_tidal_lock_probability: f64,
+    /// Per-ring-plane moonlet chance of a generated synchronous spin state.
+    pub ring_plane_tidal_lock_probability: f64,
     pub spin_period_s: ValueRange,
-    /// Adds one stable, seeded ring-crossing specimen to a host with generated rings.
-    pub force_ring_crossing_specimen: bool,
-    /// Adds one stable, seeded coplanar specimen inside the generated ring annulus.
-    pub force_ring_embedded_specimen: bool,
-    /// Adds one seeded, coplanar eccentric specimen with periapsis in the ring annulus.
-    pub force_ring_fast_encounter_specimen: bool,
-    /// Adds one seeded, circular, coplanar retrograde specimen in the ring annulus.
-    pub force_ring_retrograde_specimen: bool,
-    /// Minimum host-equator tilt for the forced ring-crossing specimen, in radians.
-    pub ring_crossing_inclination_rad: f64,
 }
 
 impl Default for MinorMoonGenerationSettings {
     fn default() -> Self {
         Self {
-            count_per_planet: CountRange::new(0, 2),
+            count_per_planet: CountRange::new(0, MAX_MINOR_MOONS_PER_PLANET),
+            rocky_host_count_rate: 0.7,
+            gas_giant_count_rate: 100.0,
+            ringed_gas_giant_count_rate: 140.0,
+            host_mass_count_exponent: 0.12,
             radius_m: ValueRange::new(3_000.0, 30_000.0),
-            density_kg_m3: ValueRange::new(800.0, 3_500.0),
+            size_distribution_exponent: 2.8,
+            density_kg_m3: ValueRange::new(300.0, 10_000.0),
             cold_eccentricity: ValueRange::new(0.0, 0.04),
-            high_eccentricity_probability: 0.05,
-            high_eccentricity: ValueRange::new(0.25, 0.70),
+            high_eccentricity_probability: 0.15,
+            high_eccentricity: ValueRange::new(0.10, 0.55),
             orbital_plane_tilt_std_dev_rad: 2.5_f64.to_radians(),
+            ring_plane_tilt_std_dev_rad: 0.35_f64.to_radians(),
+            ring_plane_orbit_probability: 0.70,
+            regular_tidal_lock_probability: 0.45,
+            ring_plane_tidal_lock_probability: 0.95,
             spin_period_s: ValueRange::new(7_200.0, 86_400.0),
-            force_ring_crossing_specimen: false,
-            force_ring_embedded_specimen: false,
-            force_ring_fast_encounter_specimen: false,
-            force_ring_retrograde_specimen: false,
-            ring_crossing_inclination_rad: 5.0_f64.to_radians(),
         }
     }
 }
@@ -244,6 +258,9 @@ pub enum GenerationConfigError {
     InvalidMinorMoonPlaneTilt {
         name: &'static str,
     },
+    InvalidMinorMoonPopulationParameter {
+        name: &'static str,
+    },
     MinorMoonHotEccentricityOverlapsColdRange,
     PlanetsRequiredForMoons,
     StarsRequired,
@@ -286,6 +303,10 @@ impl fmt::Display for GenerationConfigError {
             Self::InvalidMinorMoonPlaneTilt { name } => write!(
                 formatter,
                 "minor-moon {name} must be finite and within its supported radian range"
+            ),
+            Self::InvalidMinorMoonPopulationParameter { name } => write!(
+                formatter,
+                "minor-moon generation parameter {name} is outside its supported range"
             ),
             Self::MinorMoonHotEccentricityOverlapsColdRange => write!(
                 formatter,

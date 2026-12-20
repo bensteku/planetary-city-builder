@@ -5,7 +5,9 @@ use super::model::{
     SystemId,
 };
 
-mod minor_moon_fixtures;
+mod minor_moon_orbits;
+mod minor_moon_population;
+mod minor_moon_properties;
 mod minor_moons;
 mod moons;
 mod orbit_layout;
@@ -26,11 +28,6 @@ pub enum GenerationError {
     InvalidDerivedValue(&'static str),
     MissingForcedRingHost,
     ForcedRingUnavailable { host: super::model::BodyId },
-    MissingForcedRingSpecimenHost,
-    ForcedRingCrossingUnavailable { host: super::model::BodyId },
-    ForcedRingEmbeddedUnavailable { host: super::model::BodyId },
-    ForcedRingFastEncounterUnavailable { host: super::model::BodyId },
-    ForcedRingRetrogradeUnavailable { host: super::model::BodyId },
 }
 
 impl fmt::Display for GenerationError {
@@ -59,26 +56,6 @@ impl fmt::Display for GenerationError {
                     "forced gas giant {host} has no stable ring region"
                 )
             }
-            Self::MissingForcedRingSpecimenHost => write!(
-                formatter,
-                "forced ring-interaction minor-moon fixture requires a gas giant with generated rings"
-            ),
-            Self::ForcedRingCrossingUnavailable { host } => write!(
-                formatter,
-                "forced ring-crossing minor moon has no valid orbit around {host}"
-            ),
-            Self::ForcedRingEmbeddedUnavailable { host } => write!(
-                formatter,
-                "forced ring-embedded minor moon has no valid orbit around {host}"
-            ),
-            Self::ForcedRingFastEncounterUnavailable { host } => write!(
-                formatter,
-                "forced ring fast-encounter minor moon has no valid orbit around {host}"
-            ),
-            Self::ForcedRingRetrogradeUnavailable { host } => write!(
-                formatter,
-                "forced ring-retrograde minor moon has no valid orbit around {host}"
-            ),
         }
     }
 }
@@ -108,6 +85,10 @@ pub fn generate_system(
     let (frames, mut stars, planet_parent_frame) =
         stars::generate_stars(seed, id, star_count, &settings)?;
     let star_mass_kg = stars.iter().map(|star| star.mass_kg).sum::<f64>();
+    let star_luminosity_w = stars
+        .iter()
+        .filter_map(|star| star.luminosity_w)
+        .sum::<f64>();
     physical::ensure_positive_finite("total stellar mass", star_mass_kg)?;
     let star_id = stars[0].id;
 
@@ -126,7 +107,14 @@ pub fn generate_system(
         Vec::with_capacity(stars.len() + planets.len() + usize::from(moon_plan.total_count));
     bodies.append(&mut stars);
     moons::append_planets_and_moons(seed, id, planets, moon_plan, &settings, &mut bodies)?;
-    minor_moons::append_minor_moons(seed, id, star_mass_kg, &settings, &mut bodies)?;
+    minor_moons::append_minor_moons(
+        seed,
+        id,
+        star_mass_kg,
+        star_luminosity_w,
+        &settings,
+        &mut bodies,
+    )?;
 
     validation::validate_generated_bodies(&bodies, &frames)?;
 

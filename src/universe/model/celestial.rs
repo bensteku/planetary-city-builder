@@ -1,5 +1,6 @@
 use super::constants::*;
 use super::identity::{BodyId, OrbitalFrameId};
+use super::minor_moon::MinorMoonProperties;
 use super::rings::RingGenerationOutcome;
 use bevy::prelude::Component;
 use serde::{Deserialize, Serialize};
@@ -181,6 +182,9 @@ pub struct BodyRecord {
     /// Present only for minor moons; the generated mesh is rebuilt from this descriptor.
     #[serde(default)]
     pub minor_body_shape: Option<MinorBodyShapeDescriptor>,
+    /// Generated physical composition and dynamical class for minor moons.
+    #[serde(default)]
+    pub minor_moon_properties: Option<MinorMoonProperties>,
     /// Generation result for gas giants; absent for stars, rocky planets and moons.
     pub ring_generation: Option<RingGenerationOutcome>,
 }

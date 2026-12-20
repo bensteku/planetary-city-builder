@@ -255,6 +255,7 @@ mod tests {
                 orbit: None,
                 orbit_is_override: false,
                 minor_body_shape: None,
+                minor_moon_properties: None,
                 ring_generation: None,
             },
             BodyRecord {
@@ -281,6 +282,7 @@ mod tests {
                 }),
                 orbit_is_override: false,
                 minor_body_shape: None,
+                minor_moon_properties: None,
                 ring_generation: None,
             },
             BodyRecord {
@@ -307,6 +309,7 @@ mod tests {
                 }),
                 orbit_is_override: false,
                 minor_body_shape: None,
+                minor_moon_properties: None,
                 ring_generation: None,
             },
         ];

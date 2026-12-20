@@ -9,10 +9,10 @@ use super::{
 };
 
 pub(in crate::presentation) const MINOR_BODY_LOD_LEVEL_COUNT: usize = 4;
-const MAX_CACHED_SHAPES: usize = 128;
+const MAX_CACHED_SHAPES: usize = 256;
 
 /// Meshes are presentation products keyed by the durable shape descriptor.
-/// The entry cap exceeds the generator's maximum current minor-moon population.
+/// Keeps the default high-population system and a full 200-body host cached.
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct MinorBodyShapeMeshCache {
     entries: HashMap<(u32, u64), MinorBodyShapeProducts>,

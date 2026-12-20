@@ -4,7 +4,7 @@
 
 - **Original design version:** 0.2 (initial development handoff)
 - **Original design date:** 2026-11-24
-- **Status:** Pre-production; the M1.5 planetary-appearance review remains open, ring presentation and minor-moon wakes are owner-accepted, and system-view GPU profiling is deferred unless a slowdown appears
+- **Status:** Pre-production; the M1.5 planetary-appearance review remains open overall, minor-moon shape and texture quality and ring presentation/wakes are owner-accepted, and system-view GPU profiling is deferred unless a slowdown appears
 - **Audience:** Project owner and Codex (AI-assisted engineering)
 - **Working title:** Planetary City-Builder (placeholder, not a branding decision)
 

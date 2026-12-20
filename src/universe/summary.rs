@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
 use super::model::{
-    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, EARTH_MASS_KG, EARTH_RADIUS_M,
-    GeneratedSystem, OrbitalFrameId, OrbitalFrameRecord, RING_CROSSING_MINOR_MOON_INDEX,
-    RING_EMBEDDED_MINOR_MOON_INDEX, RING_FAST_ENCOUNTER_MINOR_MOON_INDEX,
-    RING_RETROGRADE_MINOR_MOON_INDEX, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M,
+    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyRecord, EARTH_MASS_KG, EARTH_RADIUS_M,
+    GeneratedSystem, OrbitalFrameId, OrbitalFrameRecord, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG,
+    SOLAR_RADIUS_M,
 };
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
@@ -161,41 +160,20 @@ fn format_orbiting_body(
     if body.radius_is_override {
         line.push_str("  radius_source=authored");
     }
-    if matches!(
-        body.id.path,
-        BodyPath::MinorMoon {
-            minor_index: RING_CROSSING_MINOR_MOON_INDEX,
-            ..
-        }
-    ) {
-        line.push_str("  ring_crossing_specimen=true");
-    }
-    if matches!(
-        body.id.path,
-        BodyPath::MinorMoon {
-            minor_index: RING_EMBEDDED_MINOR_MOON_INDEX,
-            ..
-        }
-    ) {
-        line.push_str("  ring_embedded_specimen=true");
-    }
-    if matches!(
-        body.id.path,
-        BodyPath::MinorMoon {
-            minor_index: RING_FAST_ENCOUNTER_MINOR_MOON_INDEX,
-            ..
-        }
-    ) {
-        line.push_str("  ring_fast_encounter_specimen=true");
-    }
-    if matches!(
-        body.id.path,
-        BodyPath::MinorMoon {
-            minor_index: RING_RETROGRADE_MINOR_MOON_INDEX,
-            ..
-        }
-    ) {
-        line.push_str("  ring_retrograde_specimen=true");
+    if let Some(properties) = body.minor_moon_properties {
+        let density_kg_m3 =
+            body.mass_kg / ((4.0 / 3.0) * std::f64::consts::PI * body.radius_m.powi(3));
+        line.push_str(&format!(
+            "  material={}  bulk_density={:.0} kg/m^3  orbit_class={}  spin_state={}",
+            properties.material.as_str(),
+            density_kg_m3,
+            properties.orbit_class.as_str(),
+            if properties.is_synchronous {
+                "synchronous"
+            } else {
+                "free"
+            },
+        ));
     }
 
     if let Some(orbit) = body.orbit {

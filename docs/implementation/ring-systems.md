@@ -12,7 +12,7 @@ Ring material coordinates remain fixed as detail and motion change. Local Kepler
 
 ## Minor-moon wakes
 
-Wakes are enabled for eligible minor moons in close-particle views when physical and displayed scales agree within the configured tolerance. The current tolerance admits exact physical mapping with a small floating-point roundoff allowance. The CPU evaluates ring-host minor moons and packs at most eight camera-relevant wake descriptors per ring.
+Wakes are enabled for eligible minor moons in close-particle views when physical and displayed scales agree within the configured tolerance. In a ring-host minor-moon local view, orbit offsets are intentionally scaled by `DisplayScale::PHYSICAL_RADIUS_MULTIPLIER` so moons remain aligned with displayed ring bands. Eligibility compares the orbit mapping against that host-relative multiplier while keeping host and moon radii at physical scale; the remaining tolerance admits floating-point roundoff. The CPU evaluates all ring-host minor-moon candidates, then packs at most eight camera-relevant eligible wake descriptors per ring.
 
 The shader transports seeded ring-site centers through the existing 2D wake map: radial expansion, shear aligned to moon velocity relative to local ring flow, and diversion around the fitted moon contact footprint. Ring bands and authored gaps remain in material coordinates. The map changes particle positions and expected site density while preserving the rigid grain silhouettes and rendered moon occlusion.
 

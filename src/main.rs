@@ -19,8 +19,7 @@ fn main() {
         }
     };
     let mut default_generation_config = GenerationConfig::default();
-    // This startup fixture showcases dense rings with embedded, crossing, fast-encounter,
-    // and retrograde minor-body specimens, while major moons stay beyond dense ring bands.
+    // Keep the showcase system broad enough to include both compact and distant orbits.
     default_generation_config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
         0.1 * ASTRONOMICAL_UNIT_M,
         10.0 * ASTRONOMICAL_UNIT_M,
@@ -34,18 +33,6 @@ fn main() {
     default_generation_config
         .overrides
         .force_innermost_gas_giant_ring = true;
-    default_generation_config
-        .minor_moons
-        .force_ring_crossing_specimen = true;
-    default_generation_config
-        .minor_moons
-        .force_ring_embedded_specimen = true;
-    default_generation_config
-        .minor_moons
-        .force_ring_fast_encounter_specimen = true;
-    default_generation_config
-        .minor_moons
-        .force_ring_retrograde_specimen = true;
     let generated_system = generate_system(SystemId(1), 1225, &default_generation_config)
         .expect("the default system configuration is valid");
 
@@ -67,8 +54,8 @@ fn main() {
     install_generated_system(app.world_mut(), generated_system)
         .expect("install the generated system into the app world");
     let mut scene_plugin = SystemScenePlugin::default();
-    if options.debug_inclined_ring_wake {
-        scene_plugin = scene_plugin.with_debug_inclined_ring_wake_startup();
+    if options.debug_ring_plane_moon {
+        scene_plugin = scene_plugin.with_debug_ring_plane_moon_startup();
     }
     app.add_plugins(scene_plugin);
 
@@ -88,7 +75,7 @@ fn main() {
 #[derive(Default)]
 struct StartupOptions {
     control_http: bool,
-    debug_inclined_ring_wake: bool,
+    debug_ring_plane_moon: bool,
 }
 
 fn parse_args() -> Result<StartupOptions, String> {
@@ -96,7 +83,7 @@ fn parse_args() -> Result<StartupOptions, String> {
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
             "--control-http" => options.control_http = true,
-            "--debug-inclined-ring-wake" => options.debug_inclined_ring_wake = true,
+            "--debug-ring-plane-moon" => options.debug_ring_plane_moon = true,
             _ => return Err(format!("unknown argument: {argument}")),
         }
     }

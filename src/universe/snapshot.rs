@@ -8,7 +8,7 @@ use super::{
     orbit::evaluate_system_positions_with_frames,
 };
 
-pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 1;
+pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 2;
 
 /// A durable, presentation-independent snapshot of one generated system.
 ///
@@ -119,6 +119,7 @@ impl GeneratedSystemSnapshot {
             if !valid_body(
                 body.kind,
                 body.minor_body_shape,
+                body.minor_moon_properties,
                 body.mass_kg,
                 body.radius_m,
                 body.luminosity_w,
@@ -169,6 +170,7 @@ fn valid_frame(frame: &OrbitalFrameRecord) -> bool {
 fn valid_body(
     kind: BodyKind,
     shape: Option<MinorBodyShapeDescriptor>,
+    minor_moon_properties: Option<super::model::MinorMoonProperties>,
     mass_kg: f64,
     radius_m: f64,
     luminosity_w: Option<f64>,
@@ -191,6 +193,8 @@ fn valid_body(
     } else {
         !has_ring_record
     };
+    let minor_moon_properties_valid =
+        kind == BodyKind::MinorMoon || minor_moon_properties.is_none();
 
     mass_kg.is_finite()
         && mass_kg > 0.0
@@ -199,6 +203,7 @@ fn valid_body(
         && valid_spin(spin)
         && orbit.is_none_or(valid_orbit)
         && shape_valid
+        && minor_moon_properties_valid
         && luminosity_valid
         && ring_record_valid
 }

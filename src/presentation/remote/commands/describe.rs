@@ -236,6 +236,7 @@ pub(in crate::presentation::remote) fn describe(
         "minor_moon_schema": {
             "body_kind": "minor-moon",
             "body_field": "bodies[].minor_body_shape",
+            "physical_orbit_attributes": "bodies[].minor_moon_properties reports material, regular/irregular/ring-plane class and synchronous-spin status; bulk density, mass, radius, orbit and spin are separate authoritative records",
             "adaptive_focused_visual_radius_factor": ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR,
             "adaptive_focused_visual_radius_scope": "one-third of the previous mapped radius when the host planet is focused in Adaptive mode; changes rendered/pick radius only, not physical radius or orbit positions",
             "adaptive_ring_host_minor_moon_orbit_mapping": "ring-host minor-moon centers and orbit paths use the same host display-radius / host physical-radius factor as rendered ring radii at every zoom level, preserving their radial position relative to ring gaps and bands",
@@ -260,10 +261,6 @@ pub(in crate::presentation::remote) fn describe(
             },
             "closeup_frame": "game.inspect.minor_body_closeup; camera zoom continuously blends adaptive presentation toward physical scale. A selected minor body's local precision frame subtracts DVec3 positions before f32 conversion, but does not hide other bodies, orbit paths, or ring systems. Zooming out follows the same scale curve; ReturnToOverview remains an explicit camera action",
             "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",
-            "is_ring_crossing_specimen": "true for the reserved inclined minor-moon ID slot that passes through the ring plane",
-            "is_ring_embedded_specimen": "true for the reserved circular minor-moon ID slot embedded in the ring plane",
-            "is_ring_fast_encounter_specimen": "true for the reserved coplanar eccentric minor moon, initialized at periapsis inside the ring annulus",
-            "is_ring_retrograde_specimen": "true for the reserved circular minor moon orbiting opposite the host spin in the ring annulus"
         },
         "unresolved_body_markers": {
             "body_diameter_threshold_px": MAX_UNRESOLVED_BODY_DIAMETER_PX,
@@ -280,19 +277,31 @@ pub(in crate::presentation::remote) fn describe(
         },
         "minor_moon_ring_wake_schema": minor_moon_ring_wake_schema,
         "minor_moon_generation_settings": {
-            "count_per_planet": "minor_moons.count_per_planet; independent uniform integer range per eligible rocky planet or gas giant; default 0..=2",
-            "radius_m": "minor_moons.radius_m; logarithmically sampled physical radius, default 3,000..30,000 m",
-            "density_kg_m3": "minor_moons.density_kg_m3; sampled bulk density used to derive each body's Kepler mass, default 800..3,500 kg/m^3; population counts do not use a mass budget",
-            "cold_eccentricity": "minor_moons.cold_eccentricity; common low-e range, default 0..=0.04",
-            "high_eccentricity_probability": "minor_moons.high_eccentricity_probability; independent per-body chance, default 0.05",
-            "high_eccentricity": "minor_moons.high_eccentricity; separate hot-orbit range, default 0.25..=0.70",
-            "orbital_plane_tilt_std_dev_rad": "Rayleigh spread around the host spin equator, which defines its ring plane; default 2.5 degrees",
-            "spin_period_s": "minor_moons.spin_period_s; logarithmically sampled spin-period range, default 7,200..86,400 s",
-            "force_ring_crossing_specimen": "when true, adds one reserved-ID minor moon to the innermost gas giant with generated rings; generation errors if no such ring host exists",
-            "force_ring_embedded_specimen": "when true, adds one reserved-ID circular minor moon inside the innermost gas giant's ring annulus, exactly aligned with the host spin pole; generation errors if no such ring host exists",
-            "force_ring_fast_encounter_specimen": "when true, adds one reserved-ID, coplanar eccentric minor moon with periapsis in the ring annulus and initial phase at periapsis; generation errors if a sufficiently fast stable orbit is unavailable",
-            "force_ring_retrograde_specimen": "when true, adds one reserved-ID circular minor moon opposite the host spin near the outer ring annulus; generation errors if no stable orbit is available",
-            "ring_crossing_inclination_rad": "minimum tilt from the host equator for that fixture; default 5 degrees"
+            "count_per_planet": "inclusive support for the host-conditioned Poisson count; default 0..=200",
+            "rocky_host_count_rate": "base Poisson mean for rocky hosts before host-mass scaling; default 0.7",
+            "gas_giant_count_rate": "base Poisson mean for unringed gas giants; default 100",
+            "ringed_gas_giant_count_rate": "base Poisson mean for ringed gas giants; default 140",
+            "host_mass_count_exponent": "expected count scales as (host mass / Earth or Jupiter mass)^exponent; default 0.12",
+            "radius_m": "physical radius support, default 3,000..30,000 m",
+            "size_distribution_exponent": "differential radius law dN/dR ∝ R^-exponent; default 2.8, favoring smaller bodies",
+            "material_density_families_kg_m3": {
+                "porous_ice": [300, 1200],
+                "ice_rock_mixture": [700, 2500],
+                "carbonaceous_rock": [1000, 3500],
+                "silicate_rock": [2200, 6000],
+                "metal_rich_rock": [5000, 10000]
+            },
+            "density_kg_m3": "allowed bulk-density support; a composition category is sampled first and its density range is intersected with these bounds; default 300..10,000 kg/m^3",
+            "cold_eccentricity": "low-e range for regular bodies; ring-plane bodies are additionally capped so their full radial orbit remains inside the stable ring annulus; default 0..=0.04",
+            "high_eccentricity_probability": "per-body chance of the irregular, high-e class when stable bounds permit; default 0.15",
+            "high_eccentricity": "irregular satellite eccentricity support; default 0.10..=0.55",
+            "orbital_plane_tilt_std_dev_rad": "Rayleigh spread around the host equator for regular bodies; default 2.5 degrees",
+            "ring_plane_tilt_std_dev_rad": "Rayleigh spread for the optional third ring-plane moonlet; the two baseline embedded bodies are coplanar with the host equator; default 0.35 degrees",
+            "ring_plane_orbit_probability": "chance to add a third ring-plane moonlet near the outer part of a ringed host's annulus, in addition to two baseline embedded bodies when a stable ring overlap and population capacity exist; default 0.70",
+            "regular_tidal_lock_probability": "chance that a regular moon receives a synchronous spin state; default 0.45",
+            "ring_plane_tidal_lock_probability": "chance that a near-ring-plane moonlet receives a synchronous spin state; default 0.95",
+            "spin_period_s": "logarithmically sampled spin-period support, floored at an approximate rubble-pile breakup period; default 7,200..86,400 s",
+            "body_inspection_fields": "bodies[].minor_moon_properties reports composition, regular/irregular/ring-plane orbit class, and synchronous-spin status; bulk density, orbit elements and spin remain separately inspectable"
         },
         "body_presentation_schema": {
             "bodies[].parent_shadow_enabled": "whether finite-star occultation by a rocky-planet or gas-giant parent is applied to this moon"
