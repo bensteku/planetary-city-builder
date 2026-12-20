@@ -1,10 +1,10 @@
 # Satellite systems and minor bodies
 
-**Status** — Owner-directed design proposal. This document records the current design discussion; it is not, by itself, authorization to implement the features.
+**Status** — Mixed current baseline and design proposal. Minor-body generation, deterministic shapes and close-up behavior are implemented. The proposed per-host major-moon mass budget remains a design direction, not implementation authorization. Accepted ring rendering and 2D minor-moon wakes are summarized in [Ring systems](ring-systems.md).
 
 **Purpose** — Define a direction for generating major moons and adding small irregular satellites. Keep generated world data deterministic and inspectable, and keep runtime orbital motion analytic.
 
-Ring systems are specified separately in [Ring systems](ring-systems-design.md). This proposal complements [world generation](design/world-generation.md), [rendering and navigation](design/rendering-and-navigation.md), [technical architecture](design/technical-architecture.md), and the [typed command and inspection contract](command-control.md). Those documents remain authoritative for project-wide invariants.
+This guide complements [Ring systems](ring-systems.md), [world generation](../design/world-generation.md), [rendering and navigation](../design/rendering-and-navigation.md), [technical architecture](../design/technical-architecture.md), and the [typed command and inspection contract](../command-control.md). Those documents remain authoritative for their accepted scopes and project-wide invariants.
 
 ## 1. Goals and boundaries
 
@@ -71,7 +71,7 @@ The major-moon budget describes the regular satellite population. Minor moons ha
 
 ### 3.3 Dense-ring exclusion
 
-**DECIDED.** Major moons stay well clear of the entire ring system. When a host has a generated ring profile, place every major moon outside the profile's outer edge; authored gaps are not orbital slots. At maximum configured moon eccentricity, periapsis must remain three approximate satellite Hill radii beyond that edge. Estimate the Hill radius using the maximum configured moon mass, producing a conservative bound before individual moons are sampled. Keep the orbit inside the host's stable Hill boundary. If those constraints leave no stable interval, do not allocate a major moon to that host; other hosts may still receive it. A nonempty stable interval can hold one moon even when it is too narrow for a multiple-moon system; orbital spacing limits apply between siblings. This separation keeps future moon atmospheres and surface landings independent of ring passage. Ring gaps, wakes and moon/ring exchange remain future work for minor bodies.
+**DECIDED.** Major moons stay well clear of the entire ring system. When a host has a generated ring profile, place every major moon outside the profile's outer edge; authored gaps are not orbital slots. At maximum configured moon eccentricity, periapsis must remain three approximate satellite Hill radii beyond that edge. Estimate the Hill radius using the maximum configured moon mass, producing a conservative bound before individual moons are sampled. Keep the orbit inside the host's stable Hill boundary. If those constraints leave no stable interval, do not allocate a major moon to that host; other hosts may still receive it. A nonempty stable interval can hold one moon even when it is too narrow for a multiple-moon system; orbital spacing limits apply between siblings. This separation keeps future moon atmospheres and surface landings independent of ring passage. Minor moons may occupy or cross rings and receive the accepted 2D wake effect; dynamic moon-created gaps and physical moon/ring exchange remain out of scope.
 
 The current ring feature models dense main annuli only. Diffuse dust clouds, including E-ring/gossamer-ring analogues and moons embedded within them, are outside the game's planned ring model.
 
@@ -108,7 +108,7 @@ The body should have stable identity, parent, physical size/mass/composition, an
 
 **IMPLEMENTED PROVISIONAL GENERATION BASELINE.** Minor-body count is an independent uniform integer draw per eligible rocky planet or gas giant, currently 0–2 by default; count is not derived from host or satellite mass. Radius is sampled logarithmically from 3–30 km and density from 800–3,500 kg/m³; mass is derived from those values for the analytic orbit model. Ninety-five percent of ordinary bodies use eccentricity 0–0.04, while a separately seeded 5% use 0.25–0.70. Both populations sample orbital poles around the host spin equator, which defines the potential ring plane, using independent zero-mean Gaussian tangent-plane offsets with σ = 2.5° per component. This yields a Rayleigh-distributed tilt magnitude and keeps the common population concentrated near the ring plane while allowing a small hot-eccentricity tail.
 
-Ordinary minor-body semimajor axes are seeded and log-spaced with jitter inside a stable interval. The pericenter stays beyond the fluid Roche estimate (or a surface-plus-body-size clearance if that is larger), and the apocenter stays inside 0.3 of the host Hill radius. The generator does not apply the major-moon ring-exclusion rule to this population, so minor bodies may occupy or cross the dense ring annulus. Two reserved ID indices are kept out of the ordinary count slots for repeatable ring-interaction fixtures. The default startup enables both on the innermost gas giant with generated rings: the existing inclined crossing orbit retains its two ring-plane nodes inside the annulus, while the added embedded specimen follows a circular prograde path in the inner part of the ring annulus, radially clear of the crossing orbit. These fixtures intentionally occupy the dense ring region and may lie within the fluid Roche estimate, but remain outside the host surface and within the stable Hill bound. They exist for later wake work, not as universal minor-body rules.
+Ordinary minor-body semimajor axes are seeded and log-spaced with jitter inside a stable interval. The pericenter stays beyond the fluid Roche estimate (or a surface-plus-body-size clearance if that is larger), and the apocenter stays inside 0.3 of the host Hill radius. The generator does not apply the major-moon ring-exclusion rule to this population, so minor bodies may occupy or cross the dense ring annulus. Four reserved ID slots remain outside the ordinary count slots for repeatable ring-interaction fixtures. The default startup enables an inclined crossing moon, an embedded prograde baseline, an eccentric fast encounter and a circular retrograde case on the innermost gas giant with generated rings. These fixtures exercise the accepted 2D wake behavior; they intentionally occupy the dense ring region and are development examples, not ordinary minor-body population rules.
 
 ### 4.2 Compact shape data and rendering
 
@@ -201,7 +201,7 @@ Record release-mode generation and rendering measurements on representative hard
 - [Saturn's rings and larger moons near the equatorial plane — NASA](https://science.nasa.gov/resource/circling-saturn/)
 - [Galilean satellite inclinations to Jupiter's equator — NASA NTRS](https://ntrs.nasa.gov/api/citations/19960034329/downloads/19960034329.pdf#page=41)
 - [Pan — NASA Science](https://science.nasa.gov/saturn/moons/pan/)
-- [World generation](design/world-generation.md)
-- [Rendering and navigation](design/rendering-and-navigation.md)
-- [Technical architecture](design/technical-architecture.md)
-- [Scene command and scenario API](command-control.md)
+- [World generation](../design/world-generation.md)
+- [Rendering and navigation](../design/rendering-and-navigation.md)
+- [Technical architecture](../design/technical-architecture.md)
+- [Scene command and scenario API](../command-control.md)

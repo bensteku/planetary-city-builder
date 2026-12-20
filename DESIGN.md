@@ -4,11 +4,11 @@
 
 - **Original design version:** 0.2 (initial development handoff)
 - **Original design date:** 2026-11-24
-- **Status:** Pre-production; the M1.5 procedural-appearance prototype is implemented, owner visual review remains open, and system-view GPU profiling is deferred unless a slowdown appears
+- **Status:** Pre-production; the M1.5 planetary-appearance review remains open, ring presentation and minor-moon wakes are owner-accepted, and system-view GPU profiling is deferred unless a slowdown appears
 - **Audience:** Project owner and Codex (AI-assisted engineering)
 - **Working title:** Planetary City-Builder (placeholder, not a branding decision)
 
-This file is the entry point to the project design. The game vision and core experience are summarized here; focused design specifications live in the linked topic documents under `docs/design/`. The design defines what should be preserved as the project evolves, not a complete implementation specification. The initial work is a visual and technical prototype, not an attempt to build the entire game.
+This file is the entry point to the project design. The game vision and core experience are summarized here; project-wide design specifications live under `docs/design/`, and concrete feature implementation guides live under `docs/implementation/`. Design documents define what should be preserved as the project evolves, not a complete implementation specification. The initial work is a visual and technical prototype, not an attempt to build the entire game.
 
 ### Reading conventions
 
@@ -78,11 +78,11 @@ The money shot is a technical demonstration, not a complete gameplay vertical sl
 
 Use original assets, code and visual designs. References describe desired qualities, not a license to copy protected content.
 
-## Design documents
+## Design and implementation documents
 
-`DESIGN.md` is the project-wide vision and navigation index. The linked topic documents contain the detailed specifications for their subjects. The `DECIDED`, `PROVISIONAL`, `OPEN` and `DEFERRED` conventions above apply throughout them.
+`DESIGN.md` is the project-wide vision and navigation index. The linked topic documents contain detailed specifications and implementation references for their subjects. The `DECIDED`, `PROVISIONAL`, `OPEN` and `DEFERRED` conventions above apply throughout them.
 
-| Topic | Design document |
+| Topic | Document |
 |---|---|
 | City-building, industry and logistics | [City-building and logistics](docs/design/city-building-and-logistics.md) |
 | Universe, procedural generation and physical plausibility | [World generation](docs/design/world-generation.md) |
@@ -91,6 +91,7 @@ Use original assets, code and visual designs. References describe desired qualit
 | Technical architecture, performance and verification | [Technical architecture](docs/design/technical-architecture.md) |
 | Milestone roadmap and open decisions | [Roadmap and open decisions](docs/design/roadmap-and-open-decisions.md) |
 | M1 demo scope, sequence and acceptance criteria | [M1 scope and sequence](docs/design/m1-scope-and-sequence.md) |
+| Feature-level technical implementation and accepted subsystem state | [Implementation guides](docs/implementation/README.md) |
 
 For an implementation task, read this overview, the topic pages governing the code or behavior being changed, and the applicable milestone scope and acceptance criteria. Read multiple topic pages when the change crosses subsystem boundaries. The roadmap describes future intent; it does not authorize work beyond the active, owner-approved scope.
 
