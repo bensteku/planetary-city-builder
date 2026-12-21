@@ -4,6 +4,7 @@ use super::ring_aware_orbits::{
 use super::{
     apparent_extent::rendered_body_extent, appearance::presentation_illumination_gain,
     camera_aim::camera_transform, state::PresentationState,
+    stellar_visual_scale::StellarVisualScaleGroups,
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -58,6 +59,8 @@ pub(super) fn update_body_positions(
         })
         .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
         .and_then(|_| focused_parent_id);
+    let stellar_visual_scale_groups =
+        StellarVisualScaleGroups::new(presentation, body_records, frame_records, focused_body_id);
 
     for index in 0..presentation.bodies.len() {
         let (
@@ -292,7 +295,7 @@ pub(super) fn update_body_positions(
                 || focused_parent_id == Some(body_id)
                 || (is_moon
                     && focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))));
-        let radius_blend = if holds_adaptive_context && !minor_zoom_active {
+        let body_radius_blend = if holds_adaptive_context && !minor_zoom_active {
             0.0
         } else if minor_zoom_active {
             display_scale.blend()
@@ -303,6 +306,34 @@ pub(super) fn update_body_positions(
                 view_direction,
                 tan_half_fov,
             )
+        };
+        let radius_blend = if body_kind == BodyKind::Star {
+            stellar_visual_scale_groups
+                .group_for(body_id)
+                .and_then(|(anchor_index, group_is_focused)| {
+                    let anchor_position =
+                        *presentation.frame_display_positions.get(anchor_index)?;
+                    Some(
+                        if display_scale.mode() == ScaleMode::Adaptive
+                            && group_is_focused
+                            && !minor_zoom_active
+                        {
+                            0.0
+                        } else if minor_zoom_active {
+                            display_scale.blend()
+                        } else {
+                            display_scale.body_radius_blend(
+                                anchor_position,
+                                camera_position,
+                                view_direction,
+                                tan_half_fov,
+                            )
+                        },
+                    )
+                })
+                .unwrap_or(body_radius_blend)
+        } else {
+            body_radius_blend
         };
         let mut display_radius =
             display_scale.map_body_radius_blended(body.radius_m, body_kind, radius_blend);

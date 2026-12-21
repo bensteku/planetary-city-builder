@@ -5,8 +5,8 @@ use bevy::{
 use planetary_city_builder::{
     presentation::SystemScenePlugin,
     universe::{
-        ASTRONOMICAL_UNIT_M, DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig, SystemId,
-        ValueRange, generate_system, install_generated_system,
+        ASTRONOMICAL_UNIT_M, CountRange, DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig,
+        SystemId, ValueRange, generate_system, install_generated_system,
     },
 };
 
@@ -19,6 +19,8 @@ fn main() {
         }
     };
     let mut default_generation_config = GenerationConfig::default();
+    // Keep the existing showcase planets and force only the stellar fixture to a binary.
+    default_generation_config.overrides.star_count = Some(CountRange::new(2, 2));
     // Keep the showcase system broad enough to include both compact and distant orbits.
     default_generation_config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
         0.1 * ASTRONOMICAL_UNIT_M,

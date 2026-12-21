@@ -89,17 +89,10 @@ pub(super) fn update_body_proxies(
             &presentation,
             &body_records,
         );
-        let orientation = if body_link.kind == BodyKind::Star {
-            // Temporarily keep stars fixed while reviewing the surface and loop shaders.
-            // Re-enable stellar spin by restoring the query below:
-            // body.spin.orientation_at_seconds(clock.elapsed_seconds())
-            //     .unwrap_or(bevy::math::DQuat::IDENTITY)
-            bevy::math::DQuat::IDENTITY
-        } else {
-            body.spin
-                .orientation_at_seconds(clock.elapsed_seconds())
-                .unwrap_or(bevy::math::DQuat::IDENTITY)
-        };
+        let orientation = body
+            .spin
+            .orientation_at_seconds(clock.elapsed_seconds())
+            .unwrap_or(bevy::math::DQuat::IDENTITY);
         let camera_depth = (display_position - camera_position).dot(view_direction);
         let projected_diameter_px = if camera_depth > 0.0 && viewport_height > 0.0 {
             (2.0 * (display_radius / camera_depth).atan() / vertical_fov_rad * viewport_height)

@@ -28,6 +28,7 @@ mod ring_wake_field;
 mod ring_wakes;
 mod setup;
 mod state;
+mod stellar_visual_scale;
 #[cfg(test)]
 mod tests;
 mod unresolved_visibility;

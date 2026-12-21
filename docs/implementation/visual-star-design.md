@@ -55,9 +55,9 @@ References guide morphology and motion. They do not require copying code or trea
 
 ### 4.1 Distance and detail
 
-**PROVISIONAL.** Use a low-cost star representation at system and interstellar scales. Activate the full surface and corona treatment as the camera approaches. A distant star may use a compact emissive representation and restrained glow; that representation must still use the star’s physical display color and luminosity mapping.
+**DEFERRED.** The owner finds the current star presentation adequate from afar and has not seen a performance issue. Step 4 will not add a separate distant representation or a star-specific LOD transition. Revisit this only if visual review finds that distant stars become unreadable or measured performance makes the current treatment costly.
 
-Keep the authoritative light active independently of visual detail level. Switching to a simpler visible representation must not move, recolor or change the physical source strength.
+Keep authoritative per-star lighting independent of visible-surface changes. The rendered star must not replace, move, recolor or change the strength of its physical light source.
 
 ### 4.2 Photosphere
 
@@ -160,11 +160,13 @@ Cool filament prototype status: four irregular, low-arching strands use alternat
 
 Large-scale corona prototype status: up to two independently seeded, irregular coronal-hole masks reduce only the low-contrast chromosphere emission; they do not darken the photosphere. Up to three broad streamer fans use separate roots and slow lifecycles, with tapered noisy sheets, faint emission over the disk and stronger visibility beyond the limb. Hole and fan schedules span multiple months of sandbox time. This is a visual approximation of large-scale coronal density structure; it does not simulate open magnetic fields or solar-wind transport. `game.inspect` reports capacities, current active counts, local centers, dimensions and lifecycle progress.
 
-### Step 4 — Add distant and multi-star presentation
+### Step 4 — Present multi-star systems
 
-1. Create a simpler distant representation and transition it to the full close-up treatment by projected size or zoom.
-2. Keep light-source position, color and intensity independent of the visible LOD.
-3. Verify binary and ternary components keep separate IDs, seeds, orbits, visual profiles and light contributions.
+1. Build repeatable binary and hierarchical-triple fixtures with the existing star-count generation settings. Review them beside the Sun-like single-star fixture.
+2. Render each component at its analytic position with its own stable ID, appearance seed, physical properties, visual profile and light contribution.
+3. Review orbital motion, component separation, overlap and illumination from both system overview and focused-star views. Structural barycenters remain invisible; they are not substitute star objects.
+4. In Adaptive mode, close stellar components share one radius-scale blend evaluated at their shared barycenter. Couple a pair when its orbital apastron stays inside the innermost major planet's periapsis; this lets a close tertiary join the inner pair while a companion at planetary distances scales independently. If no planet orbit is present, only direct pair members share a blend.
+5. Keep the existing star representation at all current viewing ranges. A new star-specific LOD is deferred unless visual or performance evidence warrants it.
 
 ### Step 5 — Expand visual profiles
 
@@ -177,7 +179,7 @@ Large-scale corona prototype status: up to two independently seeded, irregular c
 
 1. Review full-disk, intermediate and close-up views for a Sun-like star, then add cooler and hotter examples.
 2. Review single, binary and hierarchical triple systems with their actual positions and light contributions.
-3. Check surface readability, silhouette motion, loop depth, occlusion, color, exposure and transitions across LOD.
+3. Check surface readability, silhouette motion, loop depth, component occlusion, color and exposure.
 4. Profile representative release workloads at close range and system overview if the layered shader or geometry causes a noticeable cost. Record hardware, settings, star count and view distance.
 5. Record the accepted appearance, unresolved limitations and owner visual feedback in the applicable milestone notes.
 
@@ -192,7 +194,7 @@ A first accepted star renderer should satisfy these visual and engineering check
 - Temperature or class changes produce a meaningful palette and profile change.
 - A star’s presentation effects never alter its physical record, orbit, gameplay state or lighting contribution.
 - Every star in a multiple system retains its own physical light source and visual identity.
-- Distant and close-up representations transition cleanly, and performance is measured where the layered implementation makes cost material.
+- Binary and hierarchical-triple components remain independently identifiable as their orbits progress, with each light source following its own star.
 
 ## 9. Open decisions
 
@@ -202,5 +204,5 @@ These decisions can be settled during the prototype; none blocks the initial Sun
 - Whether prominence loops use ribbon/tube geometry, a procedural shell, a volume, or a combination.
 - The animation clock’s pause and time-seek behavior.
 - The final temperature-to-display palette, exposure treatment and visual class profiles.
-- The projected-size thresholds and cost budget for surface and corona layers.
+- The evidence that would justify a later star-specific LOD or performance pass.
 - The scientific catalogs, population distributions and user-facing weighting controls for later generation work.
