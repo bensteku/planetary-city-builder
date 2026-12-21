@@ -4,23 +4,34 @@ use bevy::prelude::{Mesh, Vec2, Vec3};
 
 pub(in crate::presentation) const STAR_PROMINENCE_LOOP_COUNT: usize = 8;
 pub(in crate::presentation) const STAR_JET_COUNT: usize = 3;
+pub(in crate::presentation) const STAR_FILAMENT_COUNT: usize = 4;
+pub(in crate::presentation) const STAR_FILAMENT_SITE_INDICES: [usize; STAR_FILAMENT_COUNT] =
+    [0, 2, 4, 6];
 const LOOP_PATH_SEGMENTS: usize = 112;
 const LOOP_TUBE_SEGMENTS: usize = 12;
-const STAR_ATMOSPHERE_STRAND_COUNT: usize = STAR_PROMINENCE_LOOP_COUNT + STAR_JET_COUNT;
 
-/// Builds reusable loop and jet topology; the star shader supplies each strand's shape.
+/// Builds reusable hot loop and jet topology; the star shader supplies each strand's shape.
 pub(in crate::presentation::scene) fn create_star_atmosphere_strand_mesh() -> Mesh {
-    let vertices_per_loop = (LOOP_PATH_SEGMENTS + 1) * (LOOP_TUBE_SEGMENTS + 1);
-    let vertex_count = STAR_ATMOSPHERE_STRAND_COUNT * vertices_per_loop;
+    create_star_strand_mesh(&[(0.0, STAR_PROMINENCE_LOOP_COUNT), (1.0, STAR_JET_COUNT)])
+}
+
+/// Builds the cool, view-dependent filament topology with its own blend material.
+pub(in crate::presentation::scene) fn create_star_filament_mesh() -> Mesh {
+    create_star_strand_mesh(&[(2.0, STAR_FILAMENT_COUNT)])
+}
+
+fn create_star_strand_mesh(strand_groups: &[(f32, usize)]) -> Mesh {
+    let strand_count = strand_groups.iter().map(|(_, count)| count).sum::<usize>();
+    let vertices_per_strand = (LOOP_PATH_SEGMENTS + 1) * (LOOP_TUBE_SEGMENTS + 1);
+    let vertex_count = strand_count * vertices_per_strand;
     let mut positions = Vec::with_capacity(vertex_count);
     let mut normals = Vec::with_capacity(vertex_count);
     let mut uvs = Vec::with_capacity(vertex_count);
     let mut loop_indices = Vec::with_capacity(vertex_count);
-    let mut indices = Vec::with_capacity(
-        STAR_ATMOSPHERE_STRAND_COUNT * LOOP_PATH_SEGMENTS * LOOP_TUBE_SEGMENTS * 6,
-    );
+    let mut indices =
+        Vec::with_capacity(strand_count * LOOP_PATH_SEGMENTS * LOOP_TUBE_SEGMENTS * 6);
 
-    for (strand_kind, strand_count) in [(0.0, STAR_PROMINENCE_LOOP_COUNT), (1.0, STAR_JET_COUNT)] {
+    for (strand_kind, strand_count) in strand_groups.iter().copied() {
         for strand_index in 0..strand_count {
             let base_vertex = positions.len() as u32;
 

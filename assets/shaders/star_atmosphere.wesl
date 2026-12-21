@@ -217,6 +217,75 @@ fn star_jet_vertex_position(along: f32, around: f32, jet_index: u32) -> vec3<f32
     return point + normal * tube_radius;
 }
 
+fn star_filament_vertex_position(along: f32, around: f32, filament_index: u32) -> vec3<f32> {
+    let site_index = filament_index * 2u;
+    let anchor = star_atmosphere.site_centers[site_index];
+    let traits = star_atmosphere.site_profiles[site_index];
+    let region_center = normalize(anchor.xyz);
+    var reference_axis = vec3<f32>(0.0, 0.0, 1.0);
+    if abs(region_center.z) > 0.88 {
+        reference_axis = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let tangent_a = normalize(cross(region_center, reference_axis));
+    let side = normalize(cross(region_center, tangent_a));
+    let seed = star_atmosphere.identity.x ^ star_atmosphere.identity.y ^ star_atmosphere.identity.z;
+    let filament_seed = atmosphere_hash(vec3<i32>(i32(filament_index), 59, 97), seed);
+    let azimuth = traits.x + filament_seed * 6.28318530718;
+    let offset_direction = tangent_a * cos(azimuth) + side * sin(azimuth);
+    let center_offset = anchor.w * (0.72 + filament_seed * 0.42);
+    let center = normalize(region_center * cos(center_offset) + offset_direction * sin(center_offset));
+    let tangent = normalize(cross(center, offset_direction));
+    let cross_axis = normalize(cross(center, tangent));
+    let phase = filament_seed * 6.28318530718 + star_atmosphere.animation.x * 0.12;
+    let half_span = clamp(max(anchor.w * 2.8, traits.y * 2.7), 0.11, 0.30);
+    let angle = (along * 2.0 - 1.0) * half_span;
+    let outline_noise = atmosphere_noise(
+        vec3<f32>(
+            along * 9.0 + filament_seed * 13.0 + star_atmosphere.animation.x * 0.12,
+            around * 2.0 + filament_seed * 7.0 + star_atmosphere.animation.y * 0.10,
+            star_atmosphere.animation.z * 0.17 + phase,
+        ),
+        seed ^ (filament_index * 0x9e3779b9u),
+    ) * 2.0 - 1.0;
+    let slow_drift = atmosphere_noise(
+        vec3<f32>(
+            along * 3.0 + filament_seed * 5.0 + star_atmosphere.animation.z * 0.08,
+            around * 0.8 + star_atmosphere.animation.z * 0.05,
+            phase + star_atmosphere.animation.y * 0.07,
+        ),
+        seed ^ 0x85ebca6bu,
+    ) * 2.0 - 1.0;
+    let arch = max(sin(along * 3.14159265359), 0.0);
+    let irregular_angle = angle + arch * (0.010 * outline_noise + 0.008 * slow_drift);
+    let waviness = arch * (0.008 * outline_noise + 0.006 * slow_drift);
+    let surface_direction = normalize(
+        center * cos(irregular_angle) + tangent * sin(irregular_angle) + cross_axis * waviness,
+    );
+    let lift = 0.0015 + arch * (0.0025 + 0.0035 * (0.5 + 0.5 * slow_drift));
+    let point = surface_direction * (1.0 + lift);
+    let path_tangent = normalize(
+        -center * sin(irregular_angle) + tangent * cos(irregular_angle)
+            + cross_axis * (0.012 * outline_noise),
+    );
+    let radial = normalize(point);
+    let tube_normal = normalize(radial - path_tangent * dot(radial, path_tangent));
+    let tube_binormal = normalize(cross(path_tangent, tube_normal));
+    let tube_angle = around * 6.28318530718;
+    let normal = tube_normal * cos(tube_angle) + tube_binormal * sin(tube_angle);
+    let radius_noise = atmosphere_noise(
+        vec3<f32>(
+            along * 19.0 + filament_seed * 11.0 + star_atmosphere.animation.x * 0.2,
+            around * 5.0 + star_atmosphere.animation.x * 0.2,
+            star_atmosphere.animation.y * 0.13 + phase,
+        ),
+        seed ^ 0xc2b2ae35u,
+    ) * 2.0 - 1.0;
+    let end_taper = 0.48 + 0.52 * sqrt(arch);
+    let tube_radius = (0.0007 + 0.0008 * filament_seed)
+        * end_taper * (1.0 + 0.48 * radius_noise + 0.28 * outline_noise);
+    return point + normal * tube_radius;
+}
+
 fn star_chromosphere_vertex_position(direction: vec3<f32>) -> vec3<f32> {
     var active_region = 0.0;
     for (var site_index = 0u; site_index < 8u; site_index += 1u) {
@@ -252,6 +321,14 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
         vertex.normal = direction;
         vertex.uv = direction.xy;
         vertex.uv_b = vec2<f32>(direction.z, 0.0);
+    } else if star_atmosphere.profile.x > 1.5 {
+        let filament_index = u32(clamp(floor(vertex.uv_b.x + 0.5), 0.0, 3.0));
+        vertex.position = star_filament_vertex_position(vertex.uv.x, vertex.uv.y, filament_index);
+        vertex.normal = normalize(vertex.position);
+        vertex.uv_b = vec2<f32>(
+            f32(filament_index) + clamp(length(vertex.position) - 1.0, 0.0, 0.999),
+            2.0,
+        );
     } else {
         let strand_index = u32(floor(vertex.uv_b.x + 0.5));
         if vertex.uv_b.y > 0.5 {
@@ -302,6 +379,7 @@ fn fragment(
             seed ^ 0x85ebca6bu,
         );
         let broken_network = smoothstep(0.28, 0.78, texture);
+        let quiet_network = 0.012 + texture * 0.016 + broken_network * 0.008;
         var activity_glow = 0.0;
         for (var site_index = 0u; site_index < 8u; site_index += 1u) {
             let anchor = star_atmosphere.site_centers[site_index];
@@ -314,11 +392,60 @@ fn fragment(
             activity_glow = max(activity_glow, local_glow);
         }
         let alpha = star_atmosphere.profile.y * star_atmosphere.profile.w
-            * (0.012 + texture * 0.018 + activity_glow * 0.09
+            * (quiet_network + activity_glow * 0.09
                 + limb_glow * (0.08 + texture * 0.13));
         let chromosphere_color = color * vec3<f32>(1.28, 0.58, 0.30);
         let glow_contribution = clamp(alpha, 0.0, 0.30);
         pbr_input.material.base_color = vec4<f32>(chromosphere_color * glow_contribution, glow_contribution);
+        var out: FragmentOutput;
+        out.color = main_pass_post_lighting_processing(pbr_input, pbr_input.material.base_color);
+        return out;
+    }
+    if star_atmosphere.profile.x > 1.5 {
+        let filament_index = u32(clamp(floor(in.uv_b.x), 0.0, 3.0));
+        let site_index = filament_index * 2u;
+        let traits = star_atmosphere.site_profiles[site_index];
+        let strand_radius = 1.0 + fract(in.uv_b.x);
+        let view_cosine = clamp(abs(dot(normalize(pbr_input.N), normalize(pbr_input.V))), 0.0, 1.0);
+        let projected_radius = strand_radius * sqrt(max(1.0 - view_cosine * view_cosine, 0.0));
+        let limb_emission = smoothstep(0.984, 1.024, projected_radius);
+        let seed = star_atmosphere.identity.x ^ star_atmosphere.identity.y ^ star_atmosphere.identity.z;
+        let strand_noise = atmosphere_noise(
+            vec3<f32>(
+                in.uv.x * 24.0 + f32(filament_index) * 7.0 + star_atmosphere.animation.x * 0.18,
+                in.uv.y * 4.0 + f32(filament_index) * 3.0 + star_atmosphere.animation.y * 0.12,
+                star_atmosphere.animation.z * 0.13 + f32(filament_index) * 2.1,
+            ),
+            seed ^ (filament_index * 0x27d4eb2du),
+        );
+        let filament_flow = atmosphere_noise(
+            vec3<f32>(
+                in.uv.x * 6.0 + f32(filament_index) * 5.0 + star_atmosphere.animation.y * 0.16,
+                in.uv.y * 1.7 + star_atmosphere.animation.z * 0.08,
+                star_atmosphere.animation.x * 0.09 + f32(filament_index),
+            ),
+            seed ^ 0x165667b1u,
+        );
+        let thread_density = smoothstep(0.27, 0.84, strand_noise * 0.72 + filament_flow * 0.28);
+        let ragged_cross_section = 0.08 + 0.92 * pow(
+            max(0.0, 0.5 + 0.5 * cos(in.uv.y * 6.28318530718 + filament_flow * 2.1)),
+            1.8,
+        );
+        let root_fade = 0.48 + 0.52 * smoothstep(0.0, 0.10, in.uv.x)
+            * (1.0 - smoothstep(0.88, 1.0, in.uv.x));
+        let view_treatment = mix(
+            0.06 + thread_density * 0.34,
+            0.04 + thread_density * 0.32,
+            limb_emission,
+        );
+        let alpha = star_atmosphere.profile.y * star_atmosphere.profile.w
+            * traits.z * view_treatment * ragged_cross_section * root_fade;
+        let disk_absorption_color = star_atmosphere.color.rgb * vec3<f32>(0.34, 0.19, 0.12);
+        let off_limb_color = star_atmosphere.color.rgb
+            * vec3<f32>(1.04, 0.62 + filament_flow * 0.08, 0.42)
+            * (0.42 + thread_density * 0.34);
+        color = mix(disk_absorption_color, off_limb_color, limb_emission);
+        pbr_input.material.base_color = vec4<f32>(color, clamp(alpha, 0.0, 0.82));
         var out: FragmentOutput;
         out.color = main_pass_post_lighting_processing(pbr_input, pbr_input.material.base_color);
         return out;

@@ -3,12 +3,12 @@ use super::{
         RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension, SolarMappedLighting,
         SolarMappedMaterial, SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput,
         StarSurfaceMaterial, body_material_for_kind, solar_luminous_power_lm,
-        star_atmosphere_material, star_chromosphere_material, star_presentation_input,
-        star_surface_material, surface_appearance,
+        star_atmosphere_material, star_chromosphere_material, star_filament_material,
+        star_presentation_input, star_surface_material, surface_appearance,
     },
     geometry::{
-        MinorBodyShapeMeshCache, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT, SharedRingMesh,
-        create_ring_mesh, create_sphere_lod_meshes,
+        MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
+        SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
@@ -225,6 +225,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             let strand_material = star_atmosphere_materials.add(star_atmosphere_material(input));
             let chromosphere_material =
                 star_atmosphere_materials.add(star_chromosphere_material(input));
+            let filament_material = star_atmosphere_materials.add(star_filament_material(input));
             commands.spawn((
                 Name::new(format!("chromosphere proxy for {}", record.id)),
                 Mesh3d(
@@ -245,11 +246,20 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 Transform::default(),
                 ChildOf(proxy_entity),
             ));
+            commands.spawn((
+                Name::new(format!("stellar filaments for {}", record.id)),
+                Mesh3d(sphere_meshes.atmosphere_filament_topology.clone()),
+                MeshMaterial3d(filament_material.clone()),
+                Transform::default(),
+                ChildOf(proxy_entity),
+            ));
             Some(StarAtmospherePresentation {
                 strand_material,
                 chromosphere_material,
+                filament_material,
                 prominence_loop_count: STAR_PROMINENCE_LOOP_COUNT,
                 jet_strand_count: STAR_JET_COUNT,
+                filament_strand_count: STAR_FILAMENT_COUNT,
             })
         } else {
             None

@@ -1,5 +1,7 @@
 use super::super::state::SharedSphereMeshes;
-use super::star_atmosphere_strands::create_star_atmosphere_strand_mesh;
+use super::star_atmosphere_strands::{
+    create_star_atmosphere_strand_mesh, create_star_filament_mesh,
+};
 use bevy::asset::RenderAssetUsages;
 use bevy::math::Vec3;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -119,6 +121,7 @@ pub(in crate::presentation::scene) fn create_sphere_lod_meshes(
     SharedSphereMeshes {
         levels,
         atmosphere_strand_topology: meshes.add(create_star_atmosphere_strand_mesh()),
+        atmosphere_filament_topology: meshes.add(create_star_filament_mesh()),
     }
 }
 

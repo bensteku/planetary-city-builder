@@ -37,14 +37,14 @@ pub(in crate::presentation::scene) use ring_material::{
 pub(in crate::presentation) use star::{StarPresentationInput, star_presentation_input};
 pub(in crate::presentation::scene) use star_atmosphere::{
     StarAtmosphereMaterial, star_atmosphere_material, star_chromosphere_material,
-    update_star_atmosphere_material,
+    star_filament_material, update_star_atmosphere_material,
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use star_jets::star_jet_states;
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use star_spots::{
     STAR_SITE_VISIBLE_STRENGTH_THRESHOLD, STAR_SPOT_GROUP_COUNT, STAR_SPOT_SITE_TIME_MULTIPLIER,
-    active_star_site_count, star_spot_states,
+    active_star_site_count, star_spot_states, sunspot_region_weight,
 };
 pub(in crate::presentation::scene) use star_surface::{
     StarSurfaceMaterial, StarSurfaceUniform, star_surface_material,

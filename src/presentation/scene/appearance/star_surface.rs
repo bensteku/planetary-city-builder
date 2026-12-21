@@ -1,6 +1,6 @@
 use super::seed::AppearanceRandom;
 use super::star::StarPresentationInput;
-use super::star_spots::{STAR_SPOT_GROUP_COUNT, star_spot_states};
+use super::star_spots::{STAR_SPOT_GROUP_COUNT, star_spot_states, sunspot_region_weight};
 use bevy::material::OpaqueRendererMethod;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -37,7 +37,7 @@ pub(in crate::presentation::scene) struct StarSurfaceUniform {
     pub(in crate::presentation::scene) identity: UVec4,
     /// Unit body-local active-region centers; W stores angular radius in radians.
     pub(in crate::presentation::scene) active_centers: [Vec4; STAR_ACTIVE_REGION_COUNT],
-    /// Spot strength, stable phase, phase rate and current wrapped phase.
+    /// Active-region strength, stable phase, sunspot weight and current wrapped phase.
     pub(in crate::presentation::scene) active_profiles: [Vec4; STAR_ACTIVE_REGION_COUNT],
 }
 
@@ -67,12 +67,7 @@ impl StarSurfaceUniform {
         let active_centers = [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT];
         let mut active_profiles = [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT];
         for profile in &mut active_profiles {
-            *profile = Vec4::new(
-                0.0,
-                random.range_f32(0.0, std::f32::consts::TAU),
-                random.range_f32(0.012, 0.04),
-                0.0,
-            );
+            *profile = Vec4::new(0.0, random.range_f32(0.0, std::f32::consts::TAU), 0.0, 0.0);
         }
 
         let mut uniform = Self {
@@ -108,6 +103,7 @@ impl StarSurfaceUniform {
             self.active_centers[index] =
                 activity.center_direction.extend(activity.region_radius_rad);
             self.active_profiles[index].x = activity.activity_strength;
+            self.active_profiles[index].z = sunspot_region_weight(activity);
         }
     }
 
@@ -137,8 +133,8 @@ impl StarSurfaceUniform {
         elapsed_days: f64,
     ) {
         for profile in &mut self.active_profiles {
-            let angle =
-                (elapsed_days.mul_add(f64::from(profile.z), f64::from(profile.y))).rem_euclid(TAU);
+            let phase_rate = 0.012 + f64::from((profile.y * 0.618_034).fract()) * 0.028;
+            let angle = (elapsed_days.mul_add(phase_rate, f64::from(profile.y))).rem_euclid(TAU);
             profile.w = if angle.is_finite() {
                 angle as f32
             } else {

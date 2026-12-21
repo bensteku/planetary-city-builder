@@ -106,10 +106,13 @@ pub(super) fn inspect_scene(
                 json!({
                     "corona_layer": true,
                     "corona_representation": "seeded activity-complex strands",
+                    "active_region_model": "broad magnetic regions; only a seeded subset forms dark sunspot groups",
                     "chromosphere_layer": true,
                     "chromosphere_representation": "seeded offset sphere with active-site and limb emission",
                     "prominence_loop_count": effects.prominence_loop_count,
                     "jet_strand_count": effects.jet_strand_count,
+                    "cool_filament_count": effects.filament_strand_count,
+                    "filament_representation": "softened seeded boundary strands with disk absorption and off-limb emission",
                     "eruption_layer": "analytic expansion of the first loop at the primary activity site",
                     "activity_complex": activity_json
                 })

@@ -31,3 +31,6 @@ pub(in crate::presentation::scene) use sphere_mesh::{
 };
 pub(in crate::presentation) use star_atmosphere_strands::STAR_JET_COUNT;
 pub(in crate::presentation) use star_atmosphere_strands::STAR_PROMINENCE_LOOP_COUNT;
+pub(in crate::presentation) use star_atmosphere_strands::{
+    STAR_FILAMENT_COUNT, STAR_FILAMENT_SITE_INDICES,
+};

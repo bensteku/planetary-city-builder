@@ -51,7 +51,7 @@ pub(super) use appearance::star_presentation_input;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{
     STAR_SITE_VISIBLE_STRENGTH_THRESHOLD, STAR_SPOT_GROUP_COUNT, STAR_SPOT_SITE_TIME_MULTIPLIER,
-    active_star_site_count, star_jet_states, star_spot_states,
+    active_star_site_count, star_jet_states, star_spot_states, sunspot_region_weight,
 };
 #[cfg(feature = "dev-control")]
 #[cfg(feature = "dev-control")]
@@ -61,6 +61,8 @@ pub(super) use body_positions::ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
 pub(super) use geometry::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeMeshCache};
+#[cfg(feature = "dev-control")]
+pub(super) use geometry::{STAR_FILAMENT_COUNT, STAR_FILAMENT_SITE_INDICES};
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT};
 #[cfg(feature = "dev-control")]

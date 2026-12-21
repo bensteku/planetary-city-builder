@@ -136,10 +136,24 @@ fn star_active_region_relief(direction: vec3<f32>) -> f32 {
     let active_center = star_surface.active_centers[0];
     let profile = star_surface.active_profiles[0];
     let radius = max(2.0 * sin(active_center.w * 0.5), 0.008);
-    let distance = length(direction - active_center.xyz);
-    let magnetic_halo = 1.0 - smoothstep(radius * 0.55, radius * 1.65, distance);
-    let spot_core = 1.0 - smoothstep(radius * 0.10, radius * 0.32, distance);
-    return profile.x * (magnetic_halo * 0.004 - spot_core * 0.0015);
+    let distance = length(direction - normalize(active_center.xyz));
+    let seed = star_surface.identity.x ^ star_surface.identity.y;
+    let broad_contour_noise = star_noise(
+        direction * 31.0 + vec3<f32>(star_surface.animation.x * 0.11, 7.3, -3.1),
+        seed ^ 0x9e3779b9u,
+    );
+    let fine_contour_noise = star_noise(
+        direction * 67.0 + vec3<f32>(-4.7, star_surface.animation.y * 0.08, 12.5),
+        seed ^ 0x85ebca77u,
+    );
+    let warped_distance = max(
+        distance + (broad_contour_noise - 0.5) * radius * 0.22
+            + (fine_contour_noise - 0.5) * radius * 0.10,
+        0.0,
+    );
+    let magnetic_halo = 1.0 - smoothstep(radius * 0.48, radius * 1.78, warped_distance);
+    let spot_core = 1.0 - smoothstep(radius * 0.10, radius * 0.34, warped_distance);
+    return profile.x * (magnetic_halo * 0.0025 - spot_core * profile.z * 0.0015);
 }
 
 fn star_hull_displacement(direction: vec3<f32>) -> f32 {
@@ -368,19 +382,41 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
                 first_core_distance,
                 min(second_core_distance, third_core_distance),
             );
+            var nearest_core_offset = vec2<f32>(0.0);
+            if second_core_distance < first_core_distance {
+                nearest_core_offset = second_core_offset;
+            }
+            if third_core_distance < min(first_core_distance, second_core_distance) {
+                nearest_core_offset = third_core_offset;
+            }
+            let spot_activity = profile.x * profile.z;
             let warped_distance = nearest_core_distance + contour_noise * 0.62;
             let penumbra_base = smoothstep(0.18, 0.34, warped_distance)
                 * (1.0 - smoothstep(0.62, 1.04, warped_distance));
-            let radial_angle = atan2(spot_position.y, spot_position.x);
+            let radial_vector = spot_position - nearest_core_offset;
+            let radial_angle = atan2(radial_vector.y, radial_vector.x);
             let filament_count = 21.0 + 13.0 * (0.5 + 0.5 * sin(profile.y * 1.9));
+            let filament_noise = star_noise(
+                direction * 139.0 + broad_motion.zxy * 0.63
+                    + vec3<f32>(profile.y * 0.7, profile.w * 0.2, f32(index)),
+                seed ^ (0x27d4eb2du + index * 0x165667b1u),
+            );
+            let filament_phase_warp = (active_edge_noise - 0.5) * 3.2
+                + (active_fine_edge - 0.5) * 4.4
+                + (filament_noise - 0.5) * 6.0;
             let filament_phase = radial_angle * filament_count
-                + (active_edge_noise - 0.5) * 8.0
-                + (active_fine_edge - 0.5) * 5.0
+                + filament_phase_warp
                 + profile.w * 0.35;
-            let filament_ridges = pow(max(0.0, 0.5 + 0.5 * sin(filament_phase)), 7.0);
-            let filament_gaps = smoothstep(0.22, 0.78, active_detail_noise);
+            let ridge_wave = 0.5 + 0.5 * sin(filament_phase);
+            let ridge_breakup = smoothstep(
+                0.35,
+                0.80,
+                filament_noise * 0.58 + active_detail_noise * 0.42,
+            );
+            let filament_ridges = pow(ridge_wave, 3.8) * ridge_breakup;
+            let filament_gaps = smoothstep(0.34, 0.79, active_detail_noise * 0.55 + filament_noise * 0.45);
             let penumbra = penumbra_base
-                * (0.08 + 0.92 * filament_ridges * filament_gaps);
+                * (0.16 + 0.76 * filament_ridges * filament_gaps);
             let active_area = 1.0 - smoothstep(0.75, 1.95, warped_distance);
             let broken_facula = smoothstep(0.28, 0.78, facula_field)
                 * smoothstep(0.20, 0.72, active_detail_noise);
@@ -389,13 +425,13 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
             let activity = 0.72 + 0.28 * sin(profile.w + star_surface.animation.w);
             let limb_facula_gain = mix(0.55, 1.35, 1.0 - view_cosine);
             let umbra_mottle = 0.76 + 0.24 * smoothstep(0.18, 0.82, active_detail_noise);
-            let local_umbra = umbra * umbra_mottle * profile.x * activity;
-            let local_penumbra = penumbra * profile.x * activity;
+            let local_umbra = umbra * umbra_mottle * spot_activity * activity;
+            let local_penumbra = penumbra * spot_activity * activity;
             umbra_cover = max(umbra_cover, local_umbra);
             penumbra_cover = max(penumbra_cover, local_penumbra);
             spot_filaments = max(
                 spot_filaments,
-                penumbra_base * filament_ridges * filament_gaps * profile.x * activity,
+                penumbra_base * filament_ridges * filament_gaps * spot_activity * activity,
             );
             spot_shadow = max(
                 spot_shadow,

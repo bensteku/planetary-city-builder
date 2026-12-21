@@ -24,7 +24,7 @@ pub(in crate::presentation::scene) struct StarAtmosphereUniform {
     pub(in crate::presentation::scene) color: Vec4,
     /// Seeded smooth short, medium and long term motion plus site progress.
     pub(in crate::presentation::scene) animation: Vec4,
-    /// Layer marker (loops or chromosphere), opacity, motion and close-view visibility.
+    /// Layer marker (chromosphere, hot strands or cool filaments), opacity, motion and visibility.
     pub(in crate::presentation::scene) profile: Vec4,
     /// Stable star seed words.
     pub(in crate::presentation::scene) identity: UVec4,
@@ -78,9 +78,16 @@ impl StarAtmosphereUniform {
         .to_linear();
         let source_rgb = Vec3::new(source.red, source.green, source.blue);
         let display_color = source_rgb.lerp(Vec3::ONE, 0.2);
-        let is_prominence_layer = layer > 0.5;
-        let opacity = if is_prominence_layer { 0.94 } else { 0.72 };
-        let vertex_motion = if is_prominence_layer { 0.035 } else { 0.012 };
+        let is_chromosphere = layer < 0.5;
+        let is_filament = layer > 1.5;
+        let opacity = if is_chromosphere {
+            0.94
+        } else if is_filament {
+            0.86
+        } else {
+            0.72
+        };
+        let vertex_motion = if is_chromosphere { 0.012 } else { 0.035 };
         let activity = input.activity.state_at_days(elapsed_days);
         let site_states = star_spot_states(input, elapsed_days);
         let site_centers =
@@ -151,7 +158,8 @@ impl MaterialExtension for StarAtmosphereExtension {
     }
 
     fn alpha_mode() -> Option<AlphaMode> {
-        Some(AlphaMode::Add)
+        // The base material selects additive hot plasma or blended filaments.
+        None
     }
 
     fn enable_prepass() -> bool {
@@ -175,13 +183,25 @@ pub(in crate::presentation::scene) fn star_chromosphere_material(
     star_atmosphere_material_for_layer(input, 0.0)
 }
 
+pub(in crate::presentation::scene) fn star_filament_material(
+    input: StarPresentationInput,
+) -> StarAtmosphereMaterial {
+    star_atmosphere_material_for_layer(input, 2.0)
+}
+
 fn star_atmosphere_material_for_layer(
     input: StarPresentationInput,
     layer: f32,
 ) -> StarAtmosphereMaterial {
+    let alpha_mode = if layer > 1.5 {
+        AlphaMode::Blend
+    } else {
+        AlphaMode::Add
+    };
     StarAtmosphereMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
+            alpha_mode,
             cull_mode: None,
             unlit: true,
             opaque_render_method: OpaqueRendererMethod::Forward,

@@ -287,6 +287,13 @@ pub(super) fn update_body_proxies(
                 elapsed_days,
                 projected_diameter_px,
             );
+            update_star_atmosphere_material(
+                &mut star_atmosphere_materials,
+                &effects.filament_material,
+                input,
+                elapsed_days,
+                projected_diameter_px,
+            );
         }
         if let Ok((mut proxy, mut transform, mut mesh, mut visibility)) =
             render_proxies.get_mut(proxy_entity)
