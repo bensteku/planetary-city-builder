@@ -51,6 +51,7 @@ pub(in crate::presentation::scene) struct SharedSphereMeshes {
     pub(in crate::presentation::scene) levels: [Handle<Mesh>; SPHERE_LOD_LEVEL_COUNT],
     pub(in crate::presentation::scene) atmosphere_strand_topology: Handle<Mesh>,
     pub(in crate::presentation::scene) atmosphere_filament_topology: Handle<Mesh>,
+    pub(in crate::presentation::scene) atmosphere_streamer_topology: Handle<Mesh>,
 }
 
 #[derive(Resource, Default)]
@@ -156,12 +157,15 @@ pub(in crate::presentation) struct StarAtmospherePresentation {
     pub(in crate::presentation::scene) strand_material: Handle<StarAtmosphereMaterial>,
     pub(in crate::presentation::scene) chromosphere_material: Handle<StarAtmosphereMaterial>,
     pub(in crate::presentation::scene) filament_material: Handle<StarAtmosphereMaterial>,
+    pub(in crate::presentation::scene) corona_material: Handle<StarAtmosphereMaterial>,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) prominence_loop_count: usize,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) jet_strand_count: usize,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) filament_strand_count: usize,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) streamer_fan_count: usize,
 }
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]

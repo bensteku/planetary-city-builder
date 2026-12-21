@@ -9,6 +9,7 @@ mod seed;
 mod star;
 mod star_activity;
 mod star_atmosphere;
+mod star_corona;
 mod star_jets;
 mod star_spots;
 mod star_surface;
@@ -37,7 +38,13 @@ pub(in crate::presentation::scene) use ring_material::{
 pub(in crate::presentation) use star::{StarPresentationInput, star_presentation_input};
 pub(in crate::presentation::scene) use star_atmosphere::{
     StarAtmosphereMaterial, star_atmosphere_material, star_chromosphere_material,
-    star_filament_material, update_star_atmosphere_material,
+    star_filament_material, star_large_scale_corona_material, update_star_atmosphere_material,
+};
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use star_corona::star_corona_state;
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use star_corona::{
+    STAR_CORONA_VISIBLE_STRENGTH_THRESHOLD, STAR_CORONAL_HOLE_CAPACITY,
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use star_jets::star_jet_states;

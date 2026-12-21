@@ -9,6 +9,7 @@ import bevy_pbr::render::{
 struct StarAtmosphereUniform {
     color: vec4<f32>,
     animation: vec4<f32>,
+    corona_motion: vec4<f32>,
     profile: vec4<f32>,
     identity: vec4<u32>,
     complex: vec4<f32>,
@@ -17,6 +18,10 @@ struct StarAtmosphereUniform {
     site_profiles: array<vec4<f32>, 8>,
     eruption: vec4<f32>,
     jets: array<vec4<f32>, 3>,
+    coronal_holes: array<vec4<f32>, 2>,
+    coronal_hole_profiles: array<vec4<f32>, 2>,
+    streamers: array<vec4<f32>, 3>,
+    streamer_profiles: array<vec4<f32>, 3>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -286,6 +291,45 @@ fn star_filament_vertex_position(along: f32, around: f32, filament_index: u32) -
     return point + normal * tube_radius;
 }
 
+fn star_streamer_vertex_position(along: f32, across: f32, fan_index: u32) -> vec3<f32> {
+    let fan = star_atmosphere.streamers[fan_index];
+    let profile = star_atmosphere.streamer_profiles[fan_index];
+    let root = normalize(fan.xyz);
+    var reference_axis = vec3<f32>(0.0, 0.0, 1.0);
+    if abs(root.z) > 0.88 {
+        reference_axis = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let tangent_a = normalize(cross(root, reference_axis));
+    let tangent_b = normalize(cross(root, tangent_a));
+    let tangent = tangent_a * cos(profile.x) + tangent_b * sin(profile.x);
+    let side = normalize(cross(root, tangent));
+    let width_coordinate = across - 0.5;
+    let root_offset = width_coordinate * fan.w;
+    let root_direction = normalize(root * cos(root_offset) + side * sin(root_offset));
+    let fan_seed = star_atmosphere.identity.x ^ (fan_index * 0x9e3779b9u);
+    let flow_noise = atmosphere_noise(
+        vec3<f32>(
+            along * 4.0 + f32(fan_index) * 7.0 + star_atmosphere.corona_motion.x * 0.07,
+            across * 3.0 + f32(fan_index) * 2.0 + star_atmosphere.corona_motion.y * 0.05,
+            star_atmosphere.corona_motion.z * 0.035 + profile.x,
+        ),
+        fan_seed,
+    );
+    let bend = along * along * (0.035 + (flow_noise - 0.5) * 0.06);
+    let radial_scale = 1.0 + along * profile.y * (0.92 + flow_noise * 0.16);
+    let fan_spread = width_coordinate * profile.z * along * (0.72 + flow_noise * 0.42);
+    let point = root_direction * radial_scale + tangent * bend + side * fan_spread;
+    let radial_noise = atmosphere_noise(
+        vec3<f32>(
+            along * 10.0 + f32(fan_index) * 5.0 + star_atmosphere.corona_motion.x * 0.12,
+            across * 5.0 + star_atmosphere.corona_motion.y * 0.08,
+            star_atmosphere.corona_motion.z * 0.04 + profile.x * 1.7,
+        ),
+        fan_seed ^ 0x85ebca6bu,
+    ) * 2.0 - 1.0;
+    return point + side * radial_noise * along * 0.018;
+}
+
 fn star_chromosphere_vertex_position(direction: vec3<f32>) -> vec3<f32> {
     var active_region = 0.0;
     for (var site_index = 0u; site_index < 8u; site_index += 1u) {
@@ -321,6 +365,14 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
         vertex.normal = direction;
         vertex.uv = direction.xy;
         vertex.uv_b = vec2<f32>(direction.z, 0.0);
+    } else if star_atmosphere.profile.x > 2.5 {
+        let fan_index = u32(clamp(floor(vertex.uv_b.x + 0.5), 0.0, 2.0));
+        vertex.position = star_streamer_vertex_position(vertex.uv.x, vertex.uv.y, fan_index);
+        vertex.normal = normalize(vertex.position);
+        vertex.uv_b = vec2<f32>(
+            f32(fan_index) + clamp(length(vertex.position) - 1.0, 0.0, 0.999),
+            3.0,
+        );
     } else if star_atmosphere.profile.x > 1.5 {
         let filament_index = u32(clamp(floor(vertex.uv_b.x + 0.5), 0.0, 3.0));
         vertex.position = star_filament_vertex_position(vertex.uv.x, vertex.uv.y, filament_index);
@@ -380,6 +432,25 @@ fn fragment(
         );
         let broken_network = smoothstep(0.28, 0.78, texture);
         let quiet_network = 0.012 + texture * 0.016 + broken_network * 0.008;
+        var coronal_hole_mask = 0.0;
+        for (var hole_index = 0u; hole_index < 2u; hole_index += 1u) {
+            let hole = star_atmosphere.coronal_holes[hole_index];
+            let hole_profile = star_atmosphere.coronal_hole_profiles[hole_index];
+            let chord_distance = distance(direction, normalize(hole.xyz));
+            let edge_noise = atmosphere_noise(
+                direction * 13.0 + vec3<f32>(
+                    star_atmosphere.corona_motion.x * 0.025,
+                    star_atmosphere.corona_motion.y * 0.018,
+                    star_atmosphere.corona_motion.z * 0.012,
+                ),
+                seed ^ (hole_index * 0x9e3779b9u),
+            );
+            let irregular_radius = 2.0 * sin(hole.w * 0.5)
+                * (0.90 + (edge_noise - 0.5) * 0.24);
+            let hole_shape = 1.0
+                - smoothstep(irregular_radius * 0.72, irregular_radius * 1.12, chord_distance);
+            coronal_hole_mask = max(coronal_hole_mask, hole_shape * hole_profile.x);
+        }
         var activity_glow = 0.0;
         for (var site_index = 0u; site_index < 8u; site_index += 1u) {
             let anchor = star_atmosphere.site_centers[site_index];
@@ -393,10 +464,56 @@ fn fragment(
         }
         let alpha = star_atmosphere.profile.y * star_atmosphere.profile.w
             * (quiet_network + activity_glow * 0.09
-                + limb_glow * (0.08 + texture * 0.13));
+                + limb_glow * (0.08 + texture * 0.13))
+            * (1.0 - coronal_hole_mask * 0.78);
         let chromosphere_color = color * vec3<f32>(1.28, 0.58, 0.30);
         let glow_contribution = clamp(alpha, 0.0, 0.30);
         pbr_input.material.base_color = vec4<f32>(chromosphere_color * glow_contribution, glow_contribution);
+        var out: FragmentOutput;
+        out.color = main_pass_post_lighting_processing(pbr_input, pbr_input.material.base_color);
+        return out;
+    }
+    if star_atmosphere.profile.x > 2.5 {
+        let fan_index = u32(clamp(floor(in.uv_b.x), 0.0, 2.0));
+        let fan_profile = star_atmosphere.streamer_profiles[fan_index];
+        let fan_radius = 1.0 + fract(in.uv_b.x);
+        let view_cosine = clamp(abs(dot(normalize(pbr_input.N), normalize(pbr_input.V))), 0.0, 1.0);
+        let projected_radius = fan_radius * sqrt(max(1.0 - view_cosine * view_cosine, 0.0));
+        let off_limb_weight = smoothstep(0.985, 1.075, projected_radius);
+        let fan_seed = star_atmosphere.identity.x ^ (fan_index * 0x27d4eb2du);
+        let fan_noise = atmosphere_noise(
+            vec3<f32>(
+                in.uv.x * 5.0 + f32(fan_index) * 7.0 + star_atmosphere.corona_motion.x * 0.06,
+                in.uv.y * 5.0 + f32(fan_index) * 3.0 + star_atmosphere.corona_motion.y * 0.04,
+                star_atmosphere.corona_motion.z * 0.035 + fan_profile.x,
+            ),
+            fan_seed,
+        );
+        let streamer_flow = atmosphere_noise(
+            vec3<f32>(
+                in.uv.x * 2.0 + f32(fan_index) * 4.0 + star_atmosphere.corona_motion.y * 0.025,
+                in.uv.y * 2.0 + star_atmosphere.corona_motion.z * 0.018,
+                star_atmosphere.corona_motion.x * 0.035 + fan_profile.x * 0.5,
+            ),
+            fan_seed ^ 0x85ebca6bu,
+        );
+        let edge_distance = min(in.uv.y, 1.0 - in.uv.y);
+        let soft_edge = smoothstep(0.0, 0.11, edge_distance);
+        let long_fade = smoothstep(0.0, 0.07, in.uv.x)
+            * (1.0 - smoothstep(0.86, 1.0, in.uv.x));
+        let broken_density = smoothstep(0.28, 0.82, fan_noise * 0.68 + streamer_flow * 0.32);
+        let streamer_lanes = 0.30 + 0.70 * pow(
+            max(0.0, 0.5 + 0.5 * sin(in.uv.y * 18.0 + streamer_flow * 3.0 + fan_profile.x)),
+            1.8,
+        );
+        let disk_transmission = mix(0.17, 0.92, off_limb_weight);
+        let alpha = star_atmosphere.profile.y * star_atmosphere.profile.w
+            * fan_profile.w * disk_transmission * soft_edge * long_fade
+            * (0.03 + broken_density * 0.20) * streamer_lanes;
+        color *= vec3<f32>(1.02, 0.83 + streamer_flow * 0.06, 0.65)
+            * (0.32 + broken_density * 0.38 + off_limb_weight * 0.12);
+        let glow_contribution = clamp(alpha, 0.0, 0.16);
+        pbr_input.material.base_color = vec4<f32>(color * glow_contribution, glow_contribution);
         var out: FragmentOutput;
         out.color = main_pass_post_lighting_processing(pbr_input, pbr_input.material.base_color);
         return out;

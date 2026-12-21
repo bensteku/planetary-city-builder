@@ -158,6 +158,8 @@ Active-region prototype status: the eight seeded sites are broad magnetic activi
 
 Cool filament prototype status: four irregular, low-arching strands use alternating active sites 0, 2, 4 and 6, but their centers sit near the active-region boundaries instead of directly over the spot centers. Their blended shader softens the disk-crossing contrast and limb transition, with noisy density and low off-limb emission. `game.inspect` reports each strand's site, activity, active flag, progress and duration. This remains a presentation approximation; filaments can also occur in quiet-Sun magnetic regions that have no visible sunspots.
 
+Large-scale corona prototype status: up to two independently seeded, irregular coronal-hole masks reduce only the low-contrast chromosphere emission; they do not darken the photosphere. Up to three broad streamer fans use separate roots and slow lifecycles, with tapered noisy sheets, faint emission over the disk and stronger visibility beyond the limb. Hole and fan schedules span multiple months of sandbox time. This is a visual approximation of large-scale coronal density structure; it does not simulate open magnetic fields or solar-wind transport. `game.inspect` reports capacities, current active counts, local centers, dimensions and lifecycle progress.
+
 ### Step 4 — Add distant and multi-star presentation
 
 1. Create a simpler distant representation and transition it to the full close-up treatment by projected size or zoom.

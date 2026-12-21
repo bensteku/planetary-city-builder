@@ -113,6 +113,9 @@ pub(super) fn inspect_scene(
                     "jet_strand_count": effects.jet_strand_count,
                     "cool_filament_count": effects.filament_strand_count,
                     "filament_representation": "softened seeded boundary strands with disk absorption and off-limb emission",
+                    "coronal_hole_representation": "irregular reduced-emission masks in the chromosphere layer",
+                    "streamer_fan_count": effects.streamer_fan_count,
+                    "streamer_representation": "seeded broad low-opacity coronal ribbons",
                     "eruption_layer": "analytic expansion of the first loop at the primary activity site",
                     "activity_complex": activity_json
                 })

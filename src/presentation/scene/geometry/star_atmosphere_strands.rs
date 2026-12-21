@@ -5,6 +5,7 @@ use bevy::prelude::{Mesh, Vec2, Vec3};
 pub(in crate::presentation) const STAR_PROMINENCE_LOOP_COUNT: usize = 8;
 pub(in crate::presentation) const STAR_JET_COUNT: usize = 3;
 pub(in crate::presentation) const STAR_FILAMENT_COUNT: usize = 4;
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const STAR_FILAMENT_SITE_INDICES: [usize; STAR_FILAMENT_COUNT] =
     [0, 2, 4, 6];
 const LOOP_PATH_SEGMENTS: usize = 112;

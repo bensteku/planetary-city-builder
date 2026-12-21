@@ -52,7 +52,7 @@ pub(super) fn apply_pending_regeneration(
             .map(|body| {
                 usize::from(body.material.is_some())
                     + usize::from(body.star_surface_material.is_some())
-                    + body.star_atmosphere.as_ref().map_or(0, |_| 3)
+                    + body.star_atmosphere.as_ref().map_or(0, |_| 4)
             })
             .sum::<usize>();
 
@@ -69,6 +69,7 @@ pub(super) fn apply_pending_regeneration(
             star_atmosphere_materials.remove(effects.strand_material.id());
             star_atmosphere_materials.remove(effects.chromosphere_material.id());
             star_atmosphere_materials.remove(effects.filament_material.id());
+            star_atmosphere_materials.remove(effects.corona_material.id());
         }
     }
     for ring in &presentation.rings {

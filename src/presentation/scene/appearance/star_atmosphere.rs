@@ -1,5 +1,6 @@
-use super::super::geometry::STAR_JET_COUNT;
+use super::super::geometry::{STAR_JET_COUNT, STAR_STREAMER_FAN_COUNT};
 use super::star::StarPresentationInput;
+use super::star_corona::{STAR_CORONAL_HOLE_CAPACITY, StarCoronaState, star_corona_state};
 use super::star_jets::star_jet_states;
 use super::star_spots::{STAR_SPOT_GROUP_COUNT, star_spot_states};
 use bevy::material::OpaqueRendererMethod;
@@ -24,7 +25,9 @@ pub(in crate::presentation::scene) struct StarAtmosphereUniform {
     pub(in crate::presentation::scene) color: Vec4,
     /// Seeded smooth short, medium and long term motion plus site progress.
     pub(in crate::presentation::scene) animation: Vec4,
-    /// Layer marker (chromosphere, hot strands or cool filaments), opacity, motion and visibility.
+    /// Smooth long-term corona drift independent from active-region schedules.
+    pub(in crate::presentation::scene) corona_motion: Vec4,
+    /// Layer marker (chromosphere, hot strands, cool filaments or streamers), opacity, motion and visibility.
     pub(in crate::presentation::scene) profile: Vec4,
     /// Stable star seed words.
     pub(in crate::presentation::scene) identity: UVec4,
@@ -40,6 +43,14 @@ pub(in crate::presentation::scene) struct StarAtmosphereUniform {
     pub(in crate::presentation::scene) eruption: Vec4,
     /// Three deterministic jet event states: strength, progress, length and orientation.
     pub(in crate::presentation::scene) jets: [Vec4; STAR_JET_COUNT],
+    /// Independent low-density coronal-hole centers and angular radii.
+    pub(in crate::presentation::scene) coronal_holes: [Vec4; STAR_CORONAL_HOLE_CAPACITY],
+    /// Coronal-hole strength, lifecycle progress and duration.
+    pub(in crate::presentation::scene) coronal_hole_profiles: [Vec4; STAR_CORONAL_HOLE_CAPACITY],
+    /// Independent streamer roots and angular root widths.
+    pub(in crate::presentation::scene) streamers: [Vec4; STAR_STREAMER_FAN_COUNT],
+    /// Streamer orientation, radial length, spread and activity strength.
+    pub(in crate::presentation::scene) streamer_profiles: [Vec4; STAR_STREAMER_FAN_COUNT],
 }
 
 impl Default for StarAtmosphereUniform {
@@ -47,6 +58,7 @@ impl Default for StarAtmosphereUniform {
         Self {
             color: Vec4::ONE,
             animation: Vec4::ZERO,
+            corona_motion: Vec4::ZERO,
             profile: Vec4::ZERO,
             identity: UVec4::ZERO,
             complex: Vec4::ZERO,
@@ -55,6 +67,10 @@ impl Default for StarAtmosphereUniform {
             site_profiles: [Vec4::ZERO; STAR_SPOT_GROUP_COUNT],
             eruption: Vec4::ZERO,
             jets: [Vec4::ZERO; STAR_JET_COUNT],
+            coronal_holes: [Vec4::ZERO; STAR_CORONAL_HOLE_CAPACITY],
+            coronal_hole_profiles: [Vec4::ZERO; STAR_CORONAL_HOLE_CAPACITY],
+            streamers: [Vec4::ZERO; STAR_STREAMER_FAN_COUNT],
+            streamer_profiles: [Vec4::ZERO; STAR_STREAMER_FAN_COUNT],
         }
     }
 }
@@ -79,15 +95,24 @@ impl StarAtmosphereUniform {
         let source_rgb = Vec3::new(source.red, source.green, source.blue);
         let display_color = source_rgb.lerp(Vec3::ONE, 0.2);
         let is_chromosphere = layer < 0.5;
-        let is_filament = layer > 1.5;
+        let is_filament = layer > 1.5 && layer < 2.5;
+        let is_streamer_layer = layer > 2.5;
         let opacity = if is_chromosphere {
             0.94
         } else if is_filament {
             0.86
+        } else if is_streamer_layer {
+            0.55
         } else {
             0.72
         };
-        let vertex_motion = if is_chromosphere { 0.012 } else { 0.035 };
+        let vertex_motion = if is_chromosphere {
+            0.012
+        } else if is_streamer_layer {
+            0.018
+        } else {
+            0.035
+        };
         let activity = input.activity.state_at_days(elapsed_days);
         let site_states = star_spot_states(input, elapsed_days);
         let site_centers =
@@ -112,8 +137,32 @@ impl StarAtmosphereUniform {
                 jet.orientation_rad,
             )
         });
+        let corona: StarCoronaState = star_corona_state(input.appearance_seed, elapsed_days);
+        let coronal_holes = corona
+            .holes
+            .map(|hole| hole.center_direction.extend(hole.angular_radius_rad));
+        let coronal_hole_profiles = corona.holes.map(|hole| {
+            Vec4::new(
+                hole.strength,
+                hole.progress,
+                hole.duration_days,
+                hole.event_index as f32,
+            )
+        });
+        let streamers = corona
+            .streamer_fans
+            .map(|fan| fan.root_direction.extend(fan.root_width_rad));
+        let streamer_profiles = corona.streamer_fans.map(|fan| {
+            Vec4::new(
+                fan.orientation_rad,
+                fan.length_radii,
+                fan.spread_radii,
+                fan.strength,
+            )
+        });
         Self {
             color: display_color.extend(1.0),
+            corona_motion: corona.motion,
             profile: Vec4::new(layer, opacity, vertex_motion, visibility),
             identity: UVec4::new(
                 input.appearance_seed as u32,
@@ -143,6 +192,10 @@ impl StarAtmosphereUniform {
                 0.0,
             ),
             jets,
+            coronal_holes,
+            coronal_hole_profiles,
+            streamers,
+            streamer_profiles,
             ..default()
         }
     }
@@ -158,7 +211,7 @@ impl MaterialExtension for StarAtmosphereExtension {
     }
 
     fn alpha_mode() -> Option<AlphaMode> {
-        // The base material selects additive hot plasma or blended filaments.
+        // The base material selects additive plasma or blended filaments.
         None
     }
 
@@ -189,11 +242,17 @@ pub(in crate::presentation::scene) fn star_filament_material(
     star_atmosphere_material_for_layer(input, 2.0)
 }
 
+pub(in crate::presentation::scene) fn star_large_scale_corona_material(
+    input: StarPresentationInput,
+) -> StarAtmosphereMaterial {
+    star_atmosphere_material_for_layer(input, 3.0)
+}
+
 fn star_atmosphere_material_for_layer(
     input: StarPresentationInput,
     layer: f32,
 ) -> StarAtmosphereMaterial {
-    let alpha_mode = if layer > 1.5 {
+    let alpha_mode = if layer > 1.5 && layer < 2.5 {
         AlphaMode::Blend
     } else {
         AlphaMode::Add
@@ -235,10 +294,15 @@ pub(in crate::presentation::scene) fn update_star_atmosphere_material(
         || params.site_centers != desired.site_centers
         || params.site_profiles != desired.site_profiles
         || params.jets != desired.jets
+        || params.coronal_holes != desired.coronal_holes
+        || params.coronal_hole_profiles != desired.coronal_hole_profiles
+        || params.streamers != desired.streamers
+        || params.streamer_profiles != desired.streamer_profiles
     {
         *params = desired;
     }
     params.animation = desired.animation;
+    params.corona_motion = desired.corona_motion;
     params.eruption = desired.eruption;
 }
 

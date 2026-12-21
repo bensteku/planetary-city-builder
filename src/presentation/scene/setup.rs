@@ -4,11 +4,12 @@ use super::{
         SolarMappedMaterial, SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput,
         StarSurfaceMaterial, body_material_for_kind, solar_luminous_power_lm,
         star_atmosphere_material, star_chromosphere_material, star_filament_material,
-        star_presentation_input, star_surface_material, surface_appearance,
+        star_large_scale_corona_material, star_presentation_input, star_surface_material,
+        surface_appearance,
     },
     geometry::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
-        SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
+        STAR_STREAMER_FAN_COUNT, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
@@ -226,6 +227,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
             let chromosphere_material =
                 star_atmosphere_materials.add(star_chromosphere_material(input));
             let filament_material = star_atmosphere_materials.add(star_filament_material(input));
+            let corona_material =
+                star_atmosphere_materials.add(star_large_scale_corona_material(input));
             commands.spawn((
                 Name::new(format!("chromosphere proxy for {}", record.id)),
                 Mesh3d(
@@ -253,13 +256,22 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 Transform::default(),
                 ChildOf(proxy_entity),
             ));
+            commands.spawn((
+                Name::new(format!("large-scale corona for {}", record.id)),
+                Mesh3d(sphere_meshes.atmosphere_streamer_topology.clone()),
+                MeshMaterial3d(corona_material.clone()),
+                Transform::default(),
+                ChildOf(proxy_entity),
+            ));
             Some(StarAtmospherePresentation {
                 strand_material,
                 chromosphere_material,
                 filament_material,
+                corona_material,
                 prominence_loop_count: STAR_PROMINENCE_LOOP_COUNT,
                 jet_strand_count: STAR_JET_COUNT,
                 filament_strand_count: STAR_FILAMENT_COUNT,
+                streamer_fan_count: STAR_STREAMER_FAN_COUNT,
             })
         } else {
             None

@@ -8,6 +8,7 @@ mod orbit_tessellation;
 mod ring_mesh;
 mod sphere_mesh;
 mod star_atmosphere_strands;
+mod star_corona_fans;
 
 pub(in crate::presentation) use crate::universe::MINOR_BODY_SHAPE_GENERATOR_VERSION;
 pub(in crate::presentation) use minor_body_interaction_envelope::MinorBodyInteractionEnvelope;
@@ -29,8 +30,9 @@ pub(in crate::presentation::scene) use sphere_mesh::{
     SPHERE_LOD_LEVEL_COUNT, create_sphere_lod_meshes, smoothstep01,
     sphere_lod_for_projected_diameter,
 };
+pub(in crate::presentation) use star_atmosphere_strands::STAR_FILAMENT_COUNT;
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use star_atmosphere_strands::STAR_FILAMENT_SITE_INDICES;
 pub(in crate::presentation) use star_atmosphere_strands::STAR_JET_COUNT;
 pub(in crate::presentation) use star_atmosphere_strands::STAR_PROMINENCE_LOOP_COUNT;
-pub(in crate::presentation) use star_atmosphere_strands::{
-    STAR_FILAMENT_COUNT, STAR_FILAMENT_SITE_INDICES,
-};
+pub(in crate::presentation) use star_corona_fans::STAR_STREAMER_FAN_COUNT;
