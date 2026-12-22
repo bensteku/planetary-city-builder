@@ -21,9 +21,10 @@ pub use model::{
     MIN_PLANET_SPACING_RATIO, MINOR_BODY_SHAPE_GENERATOR_VERSION, MOON_SPACING_RATIO,
     MajorMoonGenerationSettings, MajorMoonPopulationOutcome, MinorBodyShapeDescriptor,
     MinorMoonGenerationSettings, MinorMoonMaterial, MinorMoonOrbitClass, MinorMoonProperties,
-    OrbitElements, OrbitalFrameId, OrbitalFrameRecord, RING_PROFILE_VERSION,
-    ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
-    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SpinState, SystemId, ValueRange,
+    OrbitElements, OrbitalFrameId, OrbitalFrameRecord, PlanetaryOrbitGenerationSettings,
+    RING_PROFILE_VERSION, ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial,
+    RingSystemProfile, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SpinState,
+    StellarOrbitGenerationSettings, SystemId, ValueRange,
 };
 pub use orbit::{
     OrbitEvaluationError, OrbitalPosition, SystemBodyPosition, SystemFramePosition,

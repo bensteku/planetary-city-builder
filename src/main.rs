@@ -18,30 +18,19 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let mut default_generation_config = GenerationConfig::default();
-    // Keep the existing showcase planets and force only the stellar fixture to a binary.
-    default_generation_config.overrides.star_count = Some(CountRange::new(2, 2));
-    // Keep the showcase system broad enough to include both compact and distant orbits.
-    default_generation_config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
-        0.1 * ASTRONOMICAL_UNIT_M,
-        10.0 * ASTRONOMICAL_UNIT_M,
-    ));
-    default_generation_config.overrides.ring_system_probability =
-        Some(DEFAULT_RING_SYSTEM_PROBABILITY);
-    // Keep the ordinary gas-giant appearance comparison in the showcase system.
-    default_generation_config
-        .gas_giant_appearance
-        .marbled_style_probability = Some(0.30);
-    default_generation_config
-        .overrides
-        .force_innermost_gas_giant_ring = true;
-    let generated_system = generate_system(SystemId(1), 1225, &default_generation_config)
+    let generation_config = generation_config(options.evaluation_system);
+    let generated_system = generate_system(SystemId(1), 1225, &generation_config)
         .expect("the default system configuration is valid");
+    let window_title = match options.evaluation_system {
+        Some(EvaluationSystem::Binary) => "Planetary City-Builder | Binary Evaluation",
+        Some(EvaluationSystem::Ternary) => "Planetary City-Builder | Ternary Evaluation",
+        None => "Planetary City-Builder | M1.3 System Navigation",
+    };
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: "Planetary City-Builder | M1.3 System Navigation".to_owned(),
+            title: window_title.to_owned(),
             resolution: (1280, 720).into(),
             ..default()
         }),
@@ -74,18 +63,70 @@ fn main() {
     app.run();
 }
 
+#[derive(Clone, Copy)]
+enum EvaluationSystem {
+    Binary,
+    Ternary,
+}
+
+impl EvaluationSystem {
+    fn star_count(self) -> u8 {
+        match self {
+            Self::Binary => 2,
+            Self::Ternary => 3,
+        }
+    }
+}
+
 #[derive(Default)]
 struct StartupOptions {
     control_http: bool,
     debug_ring_plane_moon: bool,
+    evaluation_system: Option<EvaluationSystem>,
+}
+
+fn generation_config(evaluation_system: Option<EvaluationSystem>) -> GenerationConfig {
+    let mut config = GenerationConfig::default();
+    if let Some(evaluation_system) = evaluation_system {
+        config.overrides.star_count = Some(CountRange::new(
+            evaluation_system.star_count(),
+            evaluation_system.star_count(),
+        ));
+        return config;
+    }
+
+    // Keep the approved showcase planets while restoring its single-star fixture.
+    config.overrides.star_count = Some(CountRange::new(1, 1));
+    config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
+        0.1 * ASTRONOMICAL_UNIT_M,
+        10.0 * ASTRONOMICAL_UNIT_M,
+    ));
+    config.overrides.ring_system_probability = Some(DEFAULT_RING_SYSTEM_PROBABILITY);
+    config.gas_giant_appearance.marbled_style_probability = Some(0.30);
+    config.overrides.force_innermost_gas_giant_ring = true;
+    config
 }
 
 fn parse_args() -> Result<StartupOptions, String> {
     let mut options = StartupOptions::default();
-    for argument in std::env::args().skip(1) {
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--control-http" => options.control_http = true,
             "--debug-ring-plane-moon" => options.debug_ring_plane_moon = true,
+            "--evaluation-system" => {
+                if options.evaluation_system.is_some() {
+                    return Err("--evaluation-system may be specified only once".to_owned());
+                }
+                let value = arguments
+                    .next()
+                    .ok_or("--evaluation-system requires binary or ternary")?;
+                options.evaluation_system = Some(match value.as_str() {
+                    "binary" => EvaluationSystem::Binary,
+                    "ternary" => EvaluationSystem::Ternary,
+                    _ => return Err("--evaluation-system must be binary or ternary".to_owned()),
+                });
+            }
             _ => return Err(format!("unknown argument: {argument}")),
         }
     }

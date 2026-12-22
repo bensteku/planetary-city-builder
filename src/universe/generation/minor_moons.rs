@@ -7,13 +7,14 @@ use super::GenerationError;
 use super::minor_moon_orbits;
 use super::minor_moon_population;
 use super::minor_moon_properties;
+use super::orbital_host::{stellar_orbital_host_luminosity_w, stellar_orbital_host_mass_kg};
 use super::random::{GenerationStage, rng_for};
 
 pub(super) fn append_minor_moons(
     seed: u64,
     system_id: SystemId,
-    stellar_mass_kg: f64,
-    total_stellar_luminosity_w: f64,
+    stars: &[BodyRecord],
+    frames: &[super::super::model::OrbitalFrameRecord],
     settings: &ResolvedGenerationConfig,
     bodies: &mut Vec<BodyRecord>,
 ) -> Result<(), GenerationError> {
@@ -28,8 +29,12 @@ pub(super) fn append_minor_moons(
 
         let host_id = host.id;
         let host_for_generation = host.clone();
-        let stable_bounds = minor_moon_orbits::ring_plane_bounds(&host, stellar_mass_kg, settings);
-        let ring_band = minor_moon_orbits::embedded_ring_band(&host, stellar_mass_kg, settings);
+        let stellar_host_mass_kg = stellar_orbital_host_mass_kg(&host, stars, frames)?;
+        let stellar_host_luminosity_w = stellar_orbital_host_luminosity_w(&host, stars, frames)?;
+        let stable_bounds =
+            minor_moon_orbits::ring_plane_bounds(&host, stellar_host_mass_kg, settings);
+        let ring_band =
+            minor_moon_orbits::embedded_ring_band(&host, stellar_host_mass_kg, settings);
         let sampled_count = if stable_bounds.is_some() {
             minor_moon_population::sample_population_count(seed, &host, settings)
         } else {
@@ -77,7 +82,7 @@ pub(super) fn append_minor_moons(
                     host.id.path,
                     minor_index,
                     host,
-                    stellar_mass_kg,
+                    stellar_host_mass_kg,
                     settings,
                 )
             };
@@ -91,7 +96,7 @@ pub(super) fn append_minor_moons(
                 minor_index,
                 count,
                 host,
-                stellar_mass_kg,
+                stellar_mass_kg: stellar_host_mass_kg,
                 class,
                 ring_orbit,
                 settings,
@@ -102,7 +107,7 @@ pub(super) fn append_minor_moons(
                 minor_index,
                 host,
                 orbit,
-                total_stellar_luminosity_w,
+                total_stellar_luminosity_w: stellar_host_luminosity_w,
                 class,
                 settings,
             })?;

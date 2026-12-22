@@ -2,10 +2,12 @@ use super::super::constants::*;
 use super::config::*;
 use super::major_moons::MajorMoonGenerationSettings;
 use super::profiles::{GenerationProfile, ProfileTendencies, profile_tendencies};
+use super::resolve_orbits::{blend_planetary_orbit_settings, blend_stellar_orbit_settings};
 use super::validation::{
     validate_count, validate_eccentricity_range, validate_gas_giant_appearance,
-    validate_inclination_range, validate_major_moon_settings, validate_probability,
-    validate_range_bounds, validate_value_range,
+    validate_inclination_range, validate_major_moon_settings, validate_planetary_orbit_settings,
+    validate_probability, validate_range_bounds, validate_stellar_orbit_settings,
+    validate_value_range,
 };
 
 impl GenerationConfig {
@@ -105,6 +107,12 @@ impl GenerationConfig {
         let major_moons = overrides
             .major_moons
             .unwrap_or_else(|| blend_major_moon_settings(profiles, weights));
+        let stellar_orbits = overrides
+            .stellar_orbits
+            .unwrap_or_else(|| blend_stellar_orbit_settings(profiles, weights));
+        let planetary_orbits = overrides
+            .planetary_orbits
+            .unwrap_or_else(|| blend_planetary_orbit_settings(profiles, weights));
         let resolved = ResolvedGenerationConfig {
             profile_weights: normalized_profile_weights,
             gas_giant_appearance: self.gas_giant_appearance,
@@ -155,6 +163,8 @@ impl GenerationConfig {
             outer_companion_separation_m: overrides
                 .outer_companion_separation_m
                 .unwrap_or_else(|| blend_range_log(|profile| profile.outer_companion_separation_m)),
+            stellar_orbits,
+            planetary_orbits,
             star_spin_period_s: overrides
                 .star_spin_period_s
                 .unwrap_or_else(|| blend_range_log(|profile| profile.star_spin_period_s)),
@@ -211,6 +221,14 @@ impl GenerationConfig {
         validate_value_range(
             "outer companion separation",
             resolved.outer_companion_separation_m,
+        )?;
+        validate_stellar_orbit_settings(resolved.stellar_orbits)?;
+        validate_planetary_orbit_settings(resolved.planetary_orbits)?;
+        validate_range_bounds(
+            "circumstellar planet orbit",
+            resolved.planetary_orbits.circumstellar_semi_major_axis_m,
+            MIN_ORBIT_SEMI_MAJOR_AXIS_M,
+            MAX_ORBIT_SEMI_MAJOR_AXIS_M,
         )?;
         validate_value_range("star spin period", resolved.star_spin_period_s)?;
         validate_value_range(

@@ -1,6 +1,7 @@
 use super::super::constants::{ASTRONOMICAL_UNIT_M, EARTH_RADIUS_M, SOLAR_MASS_KG};
 use super::config::{CountRange, ValueRange};
 use super::major_moons::MajorMoonGenerationSettings;
+use super::orbit_settings::{PlanetaryOrbitGenerationSettings, StellarOrbitGenerationSettings};
 
 #[derive(Clone, Copy)]
 pub(super) enum GenerationProfile {
@@ -27,6 +28,8 @@ pub(super) struct ProfileTendencies {
     pub(super) moon_eccentricity: ValueRange,
     pub(super) binary_separation_m: ValueRange,
     pub(super) outer_companion_separation_m: ValueRange,
+    pub(super) stellar_orbits: StellarOrbitGenerationSettings,
+    pub(super) planetary_orbits: PlanetaryOrbitGenerationSettings,
     pub(super) star_spin_period_s: ValueRange,
     pub(super) rocky_planet_spin_period_s: ValueRange,
     pub(super) gas_giant_spin_period_s: ValueRange,
@@ -65,8 +68,25 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
             gas_giant_radius_m: ValueRange::new(4.0 * earth, 12.0 * earth),
             gas_giant_density_kg_m3: ValueRange::new(500.0, 2_500.0),
             moon_eccentricity: ValueRange::new(0.01, 0.07),
-            binary_separation_m: ValueRange::new(0.02 * au, 1.0 * au),
-            outer_companion_separation_m: ValueRange::new(5.0 * au, 100.0 * au),
+            // Raghavan et al. find a roughly log-normal period distribution with a
+            // median near 300 years, corresponding to roughly 50 AU for solar-type pairs.
+            // This broad support also covers compact Kepler-16 and wider Sirius/Alpha Cen pairs.
+            binary_separation_m: ValueRange::new(0.1 * au, 20_000.0 * au),
+            // A broad outer prior includes both compact triples and Alpha Cen C-like companions.
+            outer_companion_separation_m: ValueRange::new(10.0 * au, 100_000.0 * au),
+            stellar_orbits: StellarOrbitGenerationSettings {
+                binary_eccentricity: ValueRange::new(0.0, 0.7),
+                outer_companion_eccentricity: ValueRange::new(0.0, 0.7),
+                inclination_rad: ValueRange::new(0.0, 20.0_f64.to_radians()),
+                eccentricity_power: 0.5,
+                ..StellarOrbitGenerationSettings::default()
+            },
+            planetary_orbits: PlanetaryOrbitGenerationSettings {
+                circumstellar_probability: 0.35,
+                circumstellar_semi_major_axis_m: ValueRange::new(0.02 * au, 10.0 * au),
+                stability_margin: 0.15,
+                orbital_plane_tilt_rad: ValueRange::new(0.0, 5.0_f64.to_radians()),
+            },
             star_spin_period_s: ValueRange::new(10.0 * 86_400.0, 50.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(8.0 * 3_600.0, 5.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(6.0 * 3_600.0, 20.0 * 3_600.0),
@@ -99,8 +119,21 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
             gas_giant_radius_m: ValueRange::new(3.0 * earth, 9.0 * earth),
             gas_giant_density_kg_m3: ValueRange::new(600.0, 3_000.0),
             moon_eccentricity: ValueRange::new(0.01, 0.1),
-            binary_separation_m: ValueRange::new(0.01 * au, 0.5 * au),
-            outer_companion_separation_m: ValueRange::new(1.0 * au, 30.0 * au),
+            binary_separation_m: ValueRange::new(0.01 * au, 1_000.0 * au),
+            outer_companion_separation_m: ValueRange::new(5.0 * au, 20_000.0 * au),
+            stellar_orbits: StellarOrbitGenerationSettings {
+                binary_eccentricity: ValueRange::new(0.0, 0.65),
+                outer_companion_eccentricity: ValueRange::new(0.0, 0.7),
+                inclination_rad: ValueRange::new(0.0, 15.0_f64.to_radians()),
+                eccentricity_power: 0.4,
+                ..StellarOrbitGenerationSettings::default()
+            },
+            planetary_orbits: PlanetaryOrbitGenerationSettings {
+                circumstellar_probability: 0.55,
+                circumstellar_semi_major_axis_m: ValueRange::new(0.01 * au, 5.0 * au),
+                stability_margin: 0.2,
+                orbital_plane_tilt_rad: ValueRange::new(0.0, 8.0_f64.to_radians()),
+            },
             star_spin_period_s: ValueRange::new(5.0 * 86_400.0, 80.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(8.0 * 3_600.0, 8.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(6.0 * 3_600.0, 24.0 * 3_600.0),
@@ -133,8 +166,21 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
             gas_giant_radius_m: ValueRange::new(5.0 * earth, 15.0 * earth),
             gas_giant_density_kg_m3: ValueRange::new(400.0, 2_500.0),
             moon_eccentricity: ValueRange::new(0.01, 0.1),
-            binary_separation_m: ValueRange::new(0.03 * au, 2.0 * au),
-            outer_companion_separation_m: ValueRange::new(5.0 * au, 150.0 * au),
+            binary_separation_m: ValueRange::new(0.05 * au, 20_000.0 * au),
+            outer_companion_separation_m: ValueRange::new(20.0 * au, 200_000.0 * au),
+            stellar_orbits: StellarOrbitGenerationSettings {
+                binary_eccentricity: ValueRange::new(0.0, 0.7),
+                outer_companion_eccentricity: ValueRange::new(0.0, 0.7),
+                inclination_rad: ValueRange::new(0.0, 25.0_f64.to_radians()),
+                eccentricity_power: 0.6,
+                ..StellarOrbitGenerationSettings::default()
+            },
+            planetary_orbits: PlanetaryOrbitGenerationSettings {
+                circumstellar_probability: 0.25,
+                circumstellar_semi_major_axis_m: ValueRange::new(0.02 * au, 15.0 * au),
+                stability_margin: 0.15,
+                orbital_plane_tilt_rad: ValueRange::new(0.0, 8.0_f64.to_radians()),
+            },
             star_spin_period_s: ValueRange::new(5.0 * 86_400.0, 40.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(8.0 * 3_600.0, 5.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(6.0 * 3_600.0, 18.0 * 3_600.0),
@@ -167,8 +213,23 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
             gas_giant_radius_m: ValueRange::new(4.0 * earth, 14.0 * earth),
             gas_giant_density_kg_m3: ValueRange::new(400.0, 2_800.0),
             moon_eccentricity: ValueRange::new(0.01, 0.12),
-            binary_separation_m: ValueRange::new(0.01 * au, 5.0 * au),
-            outer_companion_separation_m: ValueRange::new(1.0 * au, 250.0 * au),
+            binary_separation_m: ValueRange::new(0.02 * au, 5_000.0 * au),
+            outer_companion_separation_m: ValueRange::new(10.0 * au, 100_000.0 * au),
+            stellar_orbits: StellarOrbitGenerationSettings {
+                binary_eccentricity: ValueRange::new(0.0, 0.7),
+                outer_companion_eccentricity: ValueRange::new(0.0, 0.7),
+                inclination_rad: ValueRange::new(0.0, 30.0_f64.to_radians()),
+                eccentricity_power: 0.7,
+                semi_major_axis_log10_std_dev_dex: 1.7,
+                hierarchy_safety_factor: 1.25,
+                ..StellarOrbitGenerationSettings::default()
+            },
+            planetary_orbits: PlanetaryOrbitGenerationSettings {
+                circumstellar_probability: 0.45,
+                circumstellar_semi_major_axis_m: ValueRange::new(0.02 * au, 15.0 * au),
+                stability_margin: 0.2,
+                orbital_plane_tilt_rad: ValueRange::new(0.0, 12.0_f64.to_radians()),
+            },
             star_spin_period_s: ValueRange::new(2.0 * 86_400.0, 120.0 * 86_400.0),
             rocky_planet_spin_period_s: ValueRange::new(6.0 * 3_600.0, 10.0 * 86_400.0),
             gas_giant_spin_period_s: ValueRange::new(5.0 * 3_600.0, 24.0 * 3_600.0),

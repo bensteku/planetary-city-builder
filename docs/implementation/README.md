@@ -8,3 +8,4 @@ This folder contains feature-specific implementation guides and accepted subsyst
 | [Moon systems and ring interactions](moons-and-rings-implementation.md) | Current implementation of major and minor moon generation, presentation, controls and ring relationships. |
 | [Ring systems and minor-moon wakes](ring-systems.md) | Accepted ring profile, rendering and 2D moon-wake behavior. |
 | [Visual star design](visual-star-design.md) | Star-specific appearance direction and prototype implementation path. |
+| [Scale-robust rendering and distant-object presentation](scale-robust-rendering-and-distant-object-presentation.md) | Planned system-local camera-relative coordinates and screen-space treatment of unresolved stars, planets and moons. |

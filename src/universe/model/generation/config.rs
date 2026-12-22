@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::super::constants::MAX_MINOR_MOONS_PER_PLANET;
 use super::major_moons::MajorMoonGenerationSettings;
+use super::orbit_settings::{PlanetaryOrbitGenerationSettings, StellarOrbitGenerationSettings};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ValueRange {
@@ -159,6 +160,10 @@ pub struct GenerationOverrides {
     pub moon_eccentricity: Option<ValueRange>,
     pub binary_separation_m: Option<ValueRange>,
     pub outer_companion_separation_m: Option<ValueRange>,
+    /// Full manually-authored stellar orbital-shape and hierarchy settings.
+    pub stellar_orbits: Option<StellarOrbitGenerationSettings>,
+    /// Full manually-authored multi-star planet architecture and stability settings.
+    pub planetary_orbits: Option<PlanetaryOrbitGenerationSettings>,
     pub star_spin_period_s: Option<ValueRange>,
     pub rocky_planet_spin_period_s: Option<ValueRange>,
     pub gas_giant_spin_period_s: Option<ValueRange>,
@@ -208,6 +213,10 @@ pub struct ResolvedGenerationConfig {
     pub moon_eccentricity: ValueRange,
     pub binary_separation_m: ValueRange,
     pub outer_companion_separation_m: ValueRange,
+    #[serde(default)]
+    pub stellar_orbits: StellarOrbitGenerationSettings,
+    #[serde(default)]
+    pub planetary_orbits: PlanetaryOrbitGenerationSettings,
     pub star_spin_period_s: ValueRange,
     pub rocky_planet_spin_period_s: ValueRange,
     pub gas_giant_spin_period_s: ValueRange,
@@ -257,6 +266,12 @@ pub enum GenerationConfigError {
         name: &'static str,
     },
     InvalidMajorMoonSetting {
+        name: &'static str,
+    },
+    InvalidStellarOrbitSetting {
+        name: &'static str,
+    },
+    InvalidPlanetaryOrbitSetting {
         name: &'static str,
     },
     MinorMoonHotEccentricityOverlapsColdRange,
@@ -309,6 +324,14 @@ impl fmt::Display for GenerationConfigError {
             Self::InvalidMajorMoonSetting { name } => write!(
                 formatter,
                 "major-moon generation setting {name} is outside its supported range"
+            ),
+            Self::InvalidStellarOrbitSetting { name } => write!(
+                formatter,
+                "stellar-orbit generation setting {name} is outside its supported range"
+            ),
+            Self::InvalidPlanetaryOrbitSetting { name } => write!(
+                formatter,
+                "planetary-orbit generation setting {name} is outside its supported range"
             ),
             Self::MinorMoonHotEccentricityOverlapsColdRange => write!(
                 formatter,

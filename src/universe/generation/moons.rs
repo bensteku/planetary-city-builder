@@ -6,6 +6,7 @@ use super::super::model::{
 };
 use super::GenerationError;
 use super::orbit_layout::{self, MoonOrbitBounds, moon_orbit_axis, orbit_elements};
+use super::orbital_host::stellar_orbital_host_mass_kg;
 use super::physical::{
     ensure_body_values, ensure_positive_finite, mass_from_radius_and_density,
     radius_from_mass_and_density,
@@ -38,14 +39,16 @@ struct PlannedMajorMoon {
 pub(super) fn plan_moons(
     seed: u64,
     planets: &[BodyRecord],
-    star_mass_kg: f64,
+    stars: &[BodyRecord],
+    frames: &[super::super::model::OrbitalFrameRecord],
     settings: &ResolvedGenerationConfig,
 ) -> Result<MoonPlan, GenerationError> {
     let mut hosts = Vec::with_capacity(planets.len());
     let mut total_count = 0_u8;
     for (planet_index, planet) in planets.iter().enumerate() {
         let host_settings = host_settings(planet.kind, settings)?;
-        let bounds = orbit_layout::stable_moon_orbit_bounds(planet, star_mass_kg, settings);
+        let stellar_host_mass_kg = stellar_orbital_host_mass_kg(planet, stars, frames)?;
+        let bounds = orbit_layout::stable_moon_orbit_bounds(planet, stellar_host_mass_kg, settings);
         let capacity = bounds.map_or(0, |bounds| {
             moon_capacity(bounds, settings.moon_eccentricity.max)
         });

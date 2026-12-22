@@ -1,15 +1,18 @@
-use rand::RngExt;
-
 use super::super::model::{
     BodyId, BodyKind, BodyPath, BodyRecord, MAX_AUTHORED_ORBITAL_RATE_RAD_S,
     MIN_AUTHORED_ORBITAL_RATE_RAD_S, OrbitElements, OrbitalFrameId, OrbitalFrameRecord,
     ResolvedGenerationConfig, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SystemId,
 };
 use super::GenerationError;
-use super::orbit_layout::orbit_elements;
 use super::physical::{ensure_body_values, ensure_positive_finite};
-use super::random::{GenerationStage, rng_for, rng_for_frame, sample_log_range, sample_range};
+use super::random::{GenerationStage, rng_for, sample_log_range};
 use super::spin::{SpinStages, generate_spin};
+
+type StarGeneration = (
+    Vec<OrbitalFrameRecord>,
+    Vec<BodyRecord>,
+    Option<OrbitalFrameId>,
+);
 
 fn star_path(index: u8) -> BodyPath {
     if index == 0 {
@@ -32,14 +35,7 @@ pub(super) fn generate_stars(
     system_id: SystemId,
     star_count: u8,
     settings: &ResolvedGenerationConfig,
-) -> Result<
-    (
-        Vec<OrbitalFrameRecord>,
-        Vec<BodyRecord>,
-        Option<OrbitalFrameId>,
-    ),
-    GenerationError,
-> {
+) -> Result<StarGeneration, GenerationError> {
     let mut stars = Vec::with_capacity(usize::from(star_count));
     for index in 0..star_count {
         let path = star_path(index);
@@ -113,7 +109,14 @@ pub(super) fn generate_stars(
         orbit_is_override: false,
     }];
     if star_count == 2 {
-        let relative = generate_pair_orbit(seed, root_id.index, settings, false, total_mass_kg)?;
+        let relative = super::stellar_orbits::generate_pair_orbit(
+            seed,
+            root_id.index,
+            settings,
+            false,
+            total_mass_kg,
+            stars[0].radius_m + stars[1].radius_m,
+        )?;
         let (first, remainder) = stars.split_at_mut(1);
         assign_pair_components(&mut first[0], &mut remainder[0], root_id, relative)?;
         frames[0].relative_orbit = Some(relative);
@@ -125,7 +128,16 @@ pub(super) fn generate_stars(
         system: system_id,
         index: 1,
     };
-    let outer_relative = generate_pair_orbit(seed, root_id.index, settings, true, total_mass_kg)?;
+    let (inner_relative, outer_relative) =
+        super::stellar_orbits::generate_stable_hierarchical_orbits(
+            seed,
+            inner_id.index,
+            root_id.index,
+            settings,
+            inner_mass_kg,
+            stars[2].mass_kg,
+            stars[0].radius_m + stars[1].radius_m,
+        )?;
     let (inner_orbit, tertiary_orbit) =
         split_pair_orbit(outer_relative, inner_mass_kg, stars[2].mass_kg, false)?;
     frames.push(OrbitalFrameRecord {
@@ -141,49 +153,10 @@ pub(super) fn generate_stars(
     stars[2].parent_frame = Some(root_id);
     stars[2].orbit = Some(tertiary_orbit);
 
-    let inner_relative = generate_pair_orbit(seed, inner_id.index, settings, false, inner_mass_kg)?;
     let (first, remainder) = stars.split_at_mut(1);
     assign_pair_components(&mut first[0], &mut remainder[0], inner_id, inner_relative)?;
     frames[1].relative_orbit = Some(inner_relative);
     Ok((frames, stars, Some(inner_id)))
-}
-
-fn generate_pair_orbit(
-    seed: u64,
-    frame_index: u8,
-    settings: &ResolvedGenerationConfig,
-    outer_companion: bool,
-    pair_mass_kg: f64,
-) -> Result<OrbitElements, GenerationError> {
-    let frame = OrbitalFrameId {
-        system: SystemId(0),
-        index: frame_index,
-    };
-    let mut shape_rng = rng_for_frame(seed, frame, GenerationStage::FrameOrbitShape);
-    let separation_range = if outer_companion {
-        settings.outer_companion_separation_m
-    } else {
-        settings.binary_separation_m
-    };
-    let separation_m = sample_log_range(&mut shape_rng, separation_range);
-    let eccentricity = sample_range(&mut shape_rng, settings.planet_eccentricity);
-    let mut orientation_rng = rng_for_frame(seed, frame, GenerationStage::FrameOrbitOrientation);
-    let inclination_rad = sample_range(&mut orientation_rng, settings.planet_inclination_rad);
-    let longitude_ascending_node_rad = orientation_rng.random_range(0.0..std::f64::consts::TAU);
-    let argument_of_periapsis_rad = orientation_rng.random_range(0.0..std::f64::consts::TAU);
-    let mut phase_rng = rng_for_frame(seed, frame, GenerationStage::FrameOrbitPhase);
-    let mean_anomaly_at_epoch_rad = phase_rng.random_range(0.0..std::f64::consts::TAU);
-    let rate = kepler_mean_motion(separation_m, pair_mass_kg);
-    ensure_positive_finite("stellar mean motion", rate)?;
-    Ok(orbit_elements(
-        separation_m,
-        eccentricity,
-        inclination_rad,
-        longitude_ascending_node_rad,
-        argument_of_periapsis_rad,
-        mean_anomaly_at_epoch_rad,
-        None,
-    ))
 }
 
 fn assign_pair_components(
@@ -234,8 +207,4 @@ fn split_pair_orbit(
     };
     second.mean_motion_override_rad_s = Some(mean_motion_rad_s);
     Ok((first, second))
-}
-
-fn kepler_mean_motion(semi_major_axis_m: f64, total_mass_kg: f64) -> f64 {
-    (super::super::model::GRAVITATIONAL_CONSTANT * total_mass_kg / semi_major_axis_m.powi(3)).sqrt()
 }

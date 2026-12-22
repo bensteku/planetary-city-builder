@@ -7,6 +7,7 @@ use super::super::model::{
 };
 use super::GenerationError;
 use super::orbit_limits;
+use super::orbital_host::stellar_orbital_host_mass_kg;
 use super::physical::ensure_positive_finite;
 use super::random::{GenerationStage, rng_for, sample_log_range, sample_range};
 
@@ -18,10 +19,10 @@ pub(super) const MAX_GAPS: u8 = 4;
 pub(super) fn generate_ring_systems(
     seed: u64,
     planets: &mut [BodyRecord],
-    total_stellar_mass_kg: f64,
+    stars: &[BodyRecord],
+    frames: &[super::super::model::OrbitalFrameRecord],
     settings: &ResolvedGenerationConfig,
 ) -> Result<(), GenerationError> {
-    ensure_positive_finite("total stellar mass for ring limits", total_stellar_mass_kg)?;
     let forced_host = if settings.force_innermost_gas_giant_ring {
         Some(innermost_gas_giant(planets).ok_or(GenerationError::MissingForcedRingHost)?)
     } else {
@@ -32,6 +33,8 @@ pub(super) fn generate_ring_systems(
         .iter_mut()
         .filter(|planet| planet.kind == BodyKind::GasGiant)
     {
+        let stellar_host_mass_kg = stellar_orbital_host_mass_kg(planet, stars, frames)?;
+        ensure_positive_finite("stellar host mass for ring limits", stellar_host_mass_kg)?;
         let forced = Some(planet.id) == forced_host;
         let mut occurrence_rng = rng_for(seed, planet.id.path, GenerationStage::RingOccurrence);
         let occurrence_draw = (!forced).then(|| occurrence_rng.random::<f64>());
@@ -39,7 +42,7 @@ pub(super) fn generate_ring_systems(
             planet.ring_generation = Some(generate_selected_ring(
                 seed,
                 planet,
-                total_stellar_mass_kg,
+                stellar_host_mass_kg,
                 settings.ring_system_probability,
                 None,
                 true,
@@ -58,7 +61,7 @@ pub(super) fn generate_ring_systems(
         planet.ring_generation = Some(generate_selected_ring(
             seed,
             planet,
-            total_stellar_mass_kg,
+            stellar_host_mass_kg,
             settings.ring_system_probability,
             Some(draw),
             false,

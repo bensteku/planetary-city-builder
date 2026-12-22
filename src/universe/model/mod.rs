@@ -15,7 +15,8 @@ pub use generated::GeneratedSystem;
 pub use generation::{
     CountRange, GasGiantAppearanceSettings, GenerationConfig, GenerationConfigError,
     GenerationOverrides, GenerationProfileWeights, MajorMoonGenerationSettings,
-    MinorMoonGenerationSettings, ResolvedGenerationConfig, ValueRange,
+    MinorMoonGenerationSettings, PlanetaryOrbitGenerationSettings, ResolvedGenerationConfig,
+    StellarOrbitGenerationSettings, ValueRange,
 };
 pub use identity::{BodyId, BodyPath, OrbitalFrameId, SystemId};
 pub use major_moon::MajorMoonPopulationOutcome;

@@ -385,7 +385,7 @@ pub(in crate::presentation::remote) fn describe(
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with profile_weights, optional physical overrides including a major_moons host-budget override, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
+            "config": "GenerationConfig with profile_weights, optional physical overrides including major_moons, stellar_orbits, and planetary_orbits settings, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
         },
         "major_moon_population_schema": {
             "body_field": "bodies[].major_moon_population; present on generated rocky planets and gas giants",

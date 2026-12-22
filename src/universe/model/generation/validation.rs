@@ -1,6 +1,7 @@
 use super::super::constants::MAX_GENERATED_DENSITY_KG_M3;
 use super::config::{CountRange, GasGiantAppearanceSettings, GenerationConfigError, ValueRange};
 use super::major_moons::MajorMoonGenerationSettings;
+use super::orbit_settings::{PlanetaryOrbitGenerationSettings, StellarOrbitGenerationSettings};
 pub(super) fn validate_count(
     name: &'static str,
     range: CountRange,
@@ -192,5 +193,102 @@ pub(super) fn validate_inclination_range(range: ValueRange) -> Result<(), Genera
     {
         return Err(GenerationConfigError::InvalidInclinationRange);
     }
+    Ok(())
+}
+
+pub(super) fn validate_stellar_orbit_settings(
+    settings: StellarOrbitGenerationSettings,
+) -> Result<(), GenerationConfigError> {
+    validate_eccentricity_range("stellar binary", settings.binary_eccentricity).map_err(|_| {
+        GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "binary_eccentricity",
+        }
+    })?;
+    validate_eccentricity_range(
+        "outer stellar companion",
+        settings.outer_companion_eccentricity,
+    )
+    .map_err(|_| GenerationConfigError::InvalidStellarOrbitSetting {
+        name: "outer_companion_eccentricity",
+    })?;
+    if settings.binary_eccentricity.max > 0.7 || settings.outer_companion_eccentricity.max > 0.7 {
+        return Err(GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "eccentricity_support",
+        });
+    }
+    validate_inclination_range(settings.inclination_rad).map_err(|_| {
+        GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "inclination_rad",
+        }
+    })?;
+    if !settings.short_period_eccentricity_max.is_finite()
+        || !(0.0..=0.7).contains(&settings.short_period_eccentricity_max)
+        || settings.short_period_eccentricity_max < settings.binary_eccentricity.min
+        || settings.short_period_eccentricity_max < settings.outer_companion_eccentricity.min
+    {
+        return Err(GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "short_period_eccentricity_max",
+        });
+    }
+    if !settings.circularization_period_days.is_finite()
+        || settings.circularization_period_days <= 0.0
+        || !settings.full_eccentricity_period_days.is_finite()
+        || settings.full_eccentricity_period_days <= settings.circularization_period_days
+    {
+        return Err(GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "eccentricity_period_thresholds",
+        });
+    }
+    if !settings.eccentricity_power.is_finite()
+        || !(0.0..=2.0).contains(&settings.eccentricity_power)
+    {
+        return Err(GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "eccentricity_power",
+        });
+    }
+    if !settings.semi_major_axis_log10_std_dev_dex.is_finite()
+        || !(0.0..=5.0).contains(&settings.semi_major_axis_log10_std_dev_dex)
+    {
+        return Err(GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "semi_major_axis_log10_std_dev_dex",
+        });
+    }
+    if !settings.hierarchy_safety_factor.is_finite()
+        || !(1.0..=5.0).contains(&settings.hierarchy_safety_factor)
+    {
+        return Err(GenerationConfigError::InvalidStellarOrbitSetting {
+            name: "hierarchy_safety_factor",
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn validate_planetary_orbit_settings(
+    settings: PlanetaryOrbitGenerationSettings,
+) -> Result<(), GenerationConfigError> {
+    validate_probability(
+        "circumstellar planet architecture",
+        settings.circumstellar_probability,
+    )
+    .map_err(|_| GenerationConfigError::InvalidPlanetaryOrbitSetting {
+        name: "circumstellar_probability",
+    })?;
+    validate_value_range(
+        "circumstellar planet orbit",
+        settings.circumstellar_semi_major_axis_m,
+    )
+    .map_err(|_| GenerationConfigError::InvalidPlanetaryOrbitSetting {
+        name: "circumstellar_semi_major_axis_m",
+    })?;
+    if !settings.stability_margin.is_finite() || !(0.0..=0.5).contains(&settings.stability_margin) {
+        return Err(GenerationConfigError::InvalidPlanetaryOrbitSetting {
+            name: "stability_margin",
+        });
+    }
+    validate_inclination_range(settings.orbital_plane_tilt_rad).map_err(|_| {
+        GenerationConfigError::InvalidPlanetaryOrbitSetting {
+            name: "orbital_plane_tilt_rad",
+        }
+    })?;
     Ok(())
 }

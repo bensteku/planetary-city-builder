@@ -58,6 +58,7 @@ pub(super) enum GenerationStage {
     MinorMoonTidalLock = 57,
     MoonBudget = 58,
     MoonMass = 59,
+    PlanetOrbitArchitecture = 60,
 }
 
 pub(super) fn sample_profiled_count(
@@ -92,6 +93,42 @@ pub(super) fn sample_range(rng: &mut ChaCha8Rng, range: ValueRange) -> f64 {
 
 pub(super) fn sample_log_range(rng: &mut ChaCha8Rng, range: ValueRange) -> f64 {
     (rng.random_range(range.min.ln()..=range.max.ln())).exp()
+}
+
+/// Sample a bounded normal draw in log10 space, centered on the range's geometric midpoint.
+pub(super) fn sample_log_normal_range(
+    rng: &mut ChaCha8Rng,
+    range: ValueRange,
+    standard_deviation_dex: f64,
+) -> f64 {
+    if range.min == range.max || standard_deviation_dex <= f64::EPSILON {
+        return 10.0_f64.powf(0.5 * (range.min.log10() + range.max.log10()));
+    }
+    let minimum = range.min.log10();
+    let maximum = range.max.log10();
+    let mean = 0.5 * (minimum + maximum);
+    for _ in 0..64 {
+        let u1 = rng.random::<f64>().max(f64::MIN_POSITIVE);
+        let u2 = rng.random::<f64>();
+        let normal = (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos();
+        let sample = mean + standard_deviation_dex * normal;
+        if sample >= minimum && sample <= maximum {
+            return 10.0_f64.powf(sample);
+        }
+    }
+    sample_log_range(rng, range)
+}
+
+/// Draw from a bounded eccentricity law p(e) proportional to e^power.
+pub(super) fn sample_eccentricity_power_law(
+    rng: &mut ChaCha8Rng,
+    range: ValueRange,
+    power: f64,
+) -> f64 {
+    let integral_power = power + 1.0;
+    let minimum = range.min.powf(integral_power);
+    let maximum = range.max.powf(integral_power);
+    (minimum + rng.random::<f64>() * (maximum - minimum)).powf(1.0 / integral_power)
 }
 
 pub(super) fn sample_count(rng: &mut ChaCha8Rng, range: CountRange) -> u8 {

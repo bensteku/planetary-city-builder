@@ -1,11 +1,13 @@
 use rand::RngExt;
 
 use super::super::model::{
-    BodyId, BodyKind, BodyPath, BodyRecord, OrbitalFrameId, ResolvedGenerationConfig, SystemId,
+    BodyId, BodyKind, BodyPath, BodyRecord, OrbitalFrameId, OrbitalFrameRecord,
+    ResolvedGenerationConfig, SystemId,
 };
 use super::GenerationError;
 use super::orbit_layout::{self, orbit_elements};
 use super::physical::{ensure_body_values, ensure_positive_finite, mass_from_radius_and_density};
+use super::planet_zones::{choose_planet_orbit_parent, planet_plane};
 use super::random::{GenerationStage, rng_for, sample_count, sample_log_range, sample_range};
 use super::spin::{SpinStages, generate_spin};
 
@@ -13,15 +15,27 @@ pub(super) fn generate_planets(
     seed: u64,
     id: SystemId,
     star_count: u8,
-    star_id: BodyId,
+    stars: &[BodyRecord],
+    frames: &[OrbitalFrameRecord],
     planet_parent_frame: Option<OrbitalFrameId>,
     settings: &ResolvedGenerationConfig,
 ) -> Result<Vec<BodyRecord>, super::GenerationError> {
     let mut count_rng = rng_for(seed, BodyPath::Star, GenerationStage::PlanetCount);
-    let planet_count = sample_count(&mut count_rng, settings.planet_count);
+    let sampled_planet_count = sample_count(&mut count_rng, settings.planet_count);
+    if sampled_planet_count == 0 {
+        return Ok(Vec::new());
+    }
+    let orbit_parent = choose_planet_orbit_parent(
+        seed,
+        star_count,
+        stars,
+        frames,
+        planet_parent_frame,
+        settings,
+    )?;
+    let planet_count = sampled_planet_count.min(orbit_parent.maximum_planet_count);
     let planet_orbits =
-        orbit_layout::generate_planet_orbits(seed, planet_count, settings.planet_orbit_radius_m);
-    let star_parent_id = (star_count == 1).then_some(star_id);
+        orbit_layout::generate_planet_orbits(seed, planet_count, orbit_parent.radius_range_m);
 
     let mut planets = Vec::with_capacity(usize::from(planet_count));
     for (index, orbit_radius_m) in planet_orbits.into_iter().enumerate() {
@@ -58,9 +72,8 @@ pub(super) fn generate_planets(
         let eccentricity = sample_range(&mut shape_rng, settings.planet_eccentricity);
         let mut orientation_rng = rng_for(seed, path, GenerationStage::PlanetOrbitOrientation);
         let argument_of_periapsis_rad = orientation_rng.random_range(0.0..std::f64::consts::TAU);
-        let mut plane_rng = rng_for(seed, path, GenerationStage::PlanetOrbitPlane);
-        let inclination_rad = sample_range(&mut plane_rng, settings.planet_inclination_rad);
-        let longitude_ascending_node_rad = plane_rng.random_range(0.0..std::f64::consts::TAU);
+        let (inclination_rad, longitude_ascending_node_rad) =
+            planet_plane(seed, index, orbit_parent, settings);
         let mut orbit_rng = rng_for(seed, path, GenerationStage::PlanetOrbitPhase);
         let spin_period_range = if kind == BodyKind::GasGiant {
             settings.gas_giant_spin_period_s
@@ -81,8 +94,8 @@ pub(super) fn generate_planets(
         );
         planets.push(BodyRecord {
             id: BodyId::planet(id, index),
-            parent: star_parent_id,
-            parent_frame: planet_parent_frame,
+            parent: orbit_parent.body,
+            parent_frame: orbit_parent.frame,
             kind,
             mass_kg,
             radius_m,

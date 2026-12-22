@@ -12,19 +12,23 @@ mod minor_moons;
 mod moons;
 mod orbit_layout;
 mod orbit_limits;
+mod orbital_host;
 mod physical;
+mod planet_zones;
 mod planets;
 mod random;
 mod ring_validation;
 mod rings;
 mod spin;
 mod stars;
+mod stellar_orbits;
 mod validation;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum GenerationError {
     InvalidConfig(GenerationConfigError),
     InvalidDerivedValue(&'static str),
+    NoStablePlanetOrbitZone,
     MissingForcedRingHost,
     ForcedRingUnavailable { host: super::model::BodyId },
 }
@@ -36,6 +40,10 @@ impl fmt::Display for GenerationError {
             Self::InvalidDerivedValue(name) => {
                 write!(formatter, "generated {name} is not finite and positive")
             }
+            Self::NoStablePlanetOrbitZone => write!(
+                formatter,
+                "the configured planetary orbit ranges do not intersect a stable multi-star zone"
+            ),
             Self::MissingForcedRingHost => {
                 write!(
                     formatter,
@@ -74,39 +82,27 @@ pub fn generate_system(
         settings.star_count,
         settings.star_count_probabilities,
     );
-    let (frames, mut stars, planet_parent_frame) =
+    let (frames, stars, planet_parent_frame) =
         stars::generate_stars(seed, id, star_count, &settings)?;
     let star_mass_kg = stars.iter().map(|star| star.mass_kg).sum::<f64>();
-    let star_luminosity_w = stars
-        .iter()
-        .filter_map(|star| star.luminosity_w)
-        .sum::<f64>();
     physical::ensure_positive_finite("total stellar mass", star_mass_kg)?;
-    let star_id = stars[0].id;
-
     let mut planets = planets::generate_planets(
         seed,
         id,
         star_count,
-        star_id,
+        &stars,
+        &frames,
         planet_parent_frame,
         &settings,
     )?;
-    rings::generate_ring_systems(seed, &mut planets, star_mass_kg, &settings)?;
-    let moon_plan = moons::plan_moons(seed, &planets, star_mass_kg, &settings)?;
+    rings::generate_ring_systems(seed, &mut planets, &stars, &frames, &settings)?;
+    let moon_plan = moons::plan_moons(seed, &planets, &stars, &frames, &settings)?;
 
     let mut bodies =
         Vec::with_capacity(stars.len() + planets.len() + usize::from(moon_plan.total_count));
-    bodies.append(&mut stars);
+    bodies.extend(stars.iter().cloned());
     moons::append_planets_and_moons(seed, id, planets, moon_plan, &settings, &mut bodies)?;
-    minor_moons::append_minor_moons(
-        seed,
-        id,
-        star_mass_kg,
-        star_luminosity_w,
-        &settings,
-        &mut bodies,
-    )?;
+    minor_moons::append_minor_moons(seed, id, &stars, &frames, &settings, &mut bodies)?;
 
     validation::validate_generated_bodies(&bodies, &frames)?;
 
