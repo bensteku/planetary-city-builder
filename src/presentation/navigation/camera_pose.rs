@@ -1,3 +1,4 @@
+use bevy::math::DVec3;
 use bevy::prelude::{Transform, Vec2, Vec3};
 
 const ORBIT_PITCH_LIMIT_RAD: f32 = 1.45;
@@ -9,36 +10,41 @@ const DEFAULT_SYSTEM_ELEVATION_RAD: f32 = std::f32::consts::FRAC_PI_6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CameraPose {
-    pub(crate) target: Vec3,
+    /// High-precision target in system-scene display coordinates (`f64`).
+    pub(crate) target: DVec3,
+    /// Camera orientation angles in radians.
     pub(crate) yaw_rad: f32,
     pub(crate) pitch_rad: f32,
+    /// Camera-to-target distance in display units (`f32`).
     pub(crate) distance: f32,
 }
 
 impl CameraPose {
     pub(crate) const fn overview_default() -> Self {
         Self {
-            target: Vec3::ZERO,
+            target: DVec3::ZERO,
             yaw_rad: 0.0,
             pitch_rad: DEFAULT_SYSTEM_ELEVATION_RAD,
             distance: 180.0,
         }
     }
 
-    pub(crate) fn transform(self) -> Transform {
+    /// Build a render-local camera transform after subtracting the display origin in `f64`.
+    pub(crate) fn transform(self, origin_display: DVec3) -> Transform {
+        let local_target = (self.target - origin_display).as_vec3();
         let horizontal_distance = self.distance * self.pitch_rad.cos();
         let camera_offset = Vec3::new(
             horizontal_distance * self.yaw_rad.sin(),
             -horizontal_distance * self.yaw_rad.cos(),
             self.distance * self.pitch_rad.sin(),
         );
-        Transform::from_translation(self.target + camera_offset).looking_at(self.target, Vec3::Z)
+        Transform::from_translation(local_target + camera_offset).looking_at(local_target, Vec3::Z)
     }
 
     pub(super) fn interpolate(self, other: Self, amount: f32) -> Self {
         let amount = amount.clamp(0.0, 1.0);
         Self {
-            target: self.target.lerp(other.target, amount),
+            target: self.target.lerp(other.target, amount as f64),
             yaw_rad: lerp_angle(self.yaw_rad, other.yaw_rad, amount),
             pitch_rad: self.pitch_rad + (other.pitch_rad - self.pitch_rad) * amount,
             distance: (self.distance.ln() + (other.distance.ln() - self.distance.ln()) * amount)
@@ -67,7 +73,7 @@ impl CameraPose {
         let (right, up) = self.screen_axes();
         let translation = -right * delta_pixels.x * world_units_per_pixel
             + up * delta_pixels.y * world_units_per_pixel;
-        self.target += translation;
+        self.target += translation.as_dvec3();
         translation
     }
 

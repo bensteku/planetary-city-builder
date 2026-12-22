@@ -6,6 +6,7 @@ mod appearance;
 mod body_edit;
 mod body_positions;
 mod camera_aim;
+mod focused_major_moon_positions;
 mod frame_edit;
 mod frame_positions;
 mod geometry;

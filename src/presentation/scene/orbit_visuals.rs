@@ -1,6 +1,6 @@
 use super::{
     appearance::solar_luminous_power_lm,
-    geometry::{adaptive_orbit_path_points, orbit_color},
+    geometry::{adaptive_orbit_path_points, localize_orbit_path_point, orbit_color},
     ring_aware_orbits::{
         MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
     },
@@ -12,7 +12,8 @@ use crate::presentation::{
     navigation::{NavigationMode, NavigationState},
 };
 use crate::universe::GeneratedSystemMetadata;
-use crate::universe::{BodyKind, BodyRecord, OrbitalPosition};
+use crate::universe::{BodyKind, BodyRecord, OrbitalPosition, RingGenerationOutcome};
+use bevy::math::DVec3;
 use bevy::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -29,7 +30,8 @@ pub(super) fn update_orbit_visuals(
     mut gizmos: Gizmos,
     mut orbit_points: Local<Vec<Vec3>>,
 ) {
-    let (camera, camera_transform, projection) = *camera;
+    let (camera, _, projection) = *camera;
+    let camera_transform = GlobalTransform::from(presentation.render_frame.camera_local_transform);
     let viewport_size = camera
         .physical_viewport_size()
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
@@ -90,11 +92,13 @@ pub(super) fn update_orbit_visuals(
             display_scale.blend()
         };
         let presentation_radius = body_link.presentation_radius;
-        let (orbit_mapping, parent_position, mapping_kind, orbit_parent_body) =
+        let (orbit_mapping, parent_system_display_position, mapping_kind, orbit_parent_body) =
             if let Some(parent_index) = body_link.parent_index {
                 let parent_link = &presentation.bodies[parent_index];
                 let parent_display_radius = presentation.display_radii[parent_index];
                 let parent_body = body_records.get(parent_link.domain_entity).ok();
+                let parent_system_display_position =
+                    presentation.system_display_positions[parent_index];
                 let mapping = if is_moon && let Some(parent_body) = parent_body {
                     moon_orbit_mapping(
                         &display_scale,
@@ -113,17 +117,19 @@ pub(super) fn update_orbit_visuals(
                 };
                 (
                     mapping,
-                    presentation.display_positions[parent_index],
+                    parent_system_display_position,
                     body_link.kind,
                     parent_body,
                 )
             } else if let Some(parent_frame_index) = body_link.parent_frame_index {
+                let parent_system_display_position =
+                    presentation.frame_system_display_positions[parent_frame_index];
                 (
                     MoonOrbitMapping {
                         parent_display_radius: 0.0,
                         orbit_display_scale: 1.0,
                     },
-                    presentation.frame_display_positions[parent_frame_index],
+                    parent_system_display_position,
                     if body.kind == BodyKind::Star {
                         BodyKind::RockyPlanet
                     } else {
@@ -137,7 +143,7 @@ pub(super) fn update_orbit_visuals(
                         parent_display_radius: 0.0,
                         orbit_display_scale: 1.0,
                     },
-                    Vec3::ZERO,
+                    DVec3::ZERO,
                     body_link.kind,
                     None,
                 )
@@ -149,6 +155,21 @@ pub(super) fn update_orbit_visuals(
             display_scale.adaptive_context_spacing_scale()
         };
         let map_offset = |physical_offset: OrbitalPosition| {
+            if presentation.render_frame.physical_mapping_active
+                && presentation.minor_body_local_view.is_some()
+                && body.kind == BodyKind::MinorMoon
+                && orbit_parent_body.is_some_and(|parent| {
+                    matches!(
+                        parent.ring_generation.as_ref(),
+                        Some(RingGenerationOutcome::Generated { .. })
+                    )
+                })
+            {
+                return scale_orbital_offset(
+                    physical_offset,
+                    DisplayScale::PHYSICAL_RADIUS_MULTIPLIER,
+                );
+            }
             if body.kind == BodyKind::MinorMoon
                 && body.parent == focused_major_moon_host_id
                 && let Some(scale) = focused_major_moon_orbit_scale
@@ -180,7 +201,14 @@ pub(super) fn update_orbit_visuals(
             map_offset,
             clip_from_world,
             viewport_size,
-            |point| parent_position + point * context_spacing_scale,
+            |point| {
+                localize_orbit_path_point(
+                    parent_system_display_position,
+                    point,
+                    context_spacing_scale,
+                    presentation.render_frame.origin_display,
+                )
+            },
             &mut orbit_points,
         );
         gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));
@@ -188,7 +216,7 @@ pub(super) fn update_orbit_visuals(
 
     draw_unresolved_markers(
         camera,
-        camera_transform,
+        &camera_transform,
         projection,
         viewport_size.y as f32,
         &presentation,

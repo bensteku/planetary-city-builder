@@ -101,7 +101,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     commands.spawn((
         Camera3d::default(),
         Exposure::SUNLIGHT,
-        CameraPose::overview_default().transform(),
+        CameraPose::overview_default().transform(bevy::math::DVec3::ZERO),
         SystemCamera,
     ));
 }
@@ -127,6 +127,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
     *presentation = PresentationState::default();
     bodies.sort_by_key(|(_, record)| record.id);
     frames.sort_by_key(|(_, record)| record.id);
+    let frame_count = frames.len();
 
     for (domain_entity, frame) in frames {
         let parent_frame_index = frame.parent_frame.and_then(|parent_id| {
@@ -144,9 +145,16 @@ pub(in crate::presentation::scene) fn populate_presentation(
     presentation.bodies.reserve(bodies.len());
     presentation.rings.reserve(bodies.len());
     presentation.display_positions.reserve(bodies.len());
+    presentation.system_display_positions.reserve(bodies.len());
     presentation.display_radii.reserve(bodies.len());
     presentation.physical_positions_m.reserve(bodies.len());
     presentation.orbit_bounds.reserve(bodies.len());
+    presentation.frame_display_positions.reserve(frame_count);
+    presentation
+        .frame_system_display_positions
+        .reserve(frame_count);
+    presentation.frame_physical_positions_m.reserve(frame_count);
+    presentation.frame_orbit_bounds.reserve(frame_count);
 
     let stellar_luminosity_w = bodies
         .iter()

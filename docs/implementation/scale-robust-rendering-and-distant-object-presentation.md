@@ -1,6 +1,6 @@
 # Scale-robust stellar-system rendering and distant objects
 
-**Status:** Agreed design direction; implementation plan only. The steps below do not authorize adjacent feature work. Confirm the supported extent and coordinate contract against the current generator before implementation.
+**Status:** Steps 1 through 4 are implemented; Steps 5 through 8 remain planned. The 3 pc extent remains a documentation and test target, not a code limit.
 
 ## 1. Problem
 
@@ -30,7 +30,20 @@ The existing physical scale is `10,000,000,000 physical metres per system-scene 
 
 Retain Adaptive, Presentation and Physical modes. Their display mapping and exaggeration behavior are presentation policy; they must not rewrite physical state. The new origin should be applied consistently to whichever mapped coordinates are submitted to the renderer. For Physical mode, compute the local offset directly from high-precision physical positions. Other modes may use their existing compressed mapping, but their camera, bodies, orbit paths, lights and picking inputs must share a coherent local frame.
 
-**Provisional support envelope:** A 3 pc maximum radius from the system barycentre is a practical starting target, not a promise of arbitrary `f64` ranges. Current profile supports reach at most 200,000 AU for an outer companion and 20,000 AU for an inner pair, with stellar-orbit eccentricity up to 0.7; their conservative combined apastron extent is about 1.8 pc from the system barycentre before small planetary offsets. The 3 pc radius leaves margin around those current profile defaults. User-edited generation ranges must either be validated against the renderer's supported envelope or accompanied by a deliberately tested larger envelope. The broad `MAX_ORBIT_SEMI_MAJOR_AXIS_M` validation guard is not a rendering-support guarantee.
+### Coordinate domains and units
+
+| Data | Domain and units | Contract |
+|---|---|---|
+| Evaluated physical body and orbital-frame positions | System-barycentre-relative physical metres, `DVec3` / `f64` | Derived from analytic parent-relative orbital offsets. Independent of camera and render origin. |
+| Mapped presentation positions | System-scene display units, hierarchically composed in `DVec3` / `f64` | Presentation-only output of Adaptive, Presentation or Physical mapping. Physical world positions remain available in `DVec3`; compressed mappings retain their current display policy. Render-local arrays are `Vec3` / `f32`, after subtracting the active origin. |
+| Render-local positions | Display units relative to `RenderFrameState.origin_display`, `Vec3` / `f32` | Stored body and frame arrays are local. Physical mapping computes `(position_m - origin_m) / METERS_PER_DISPLAY_UNIT` in `f64`, then narrows. |
+| Camera pose | System-scene target in `DVec3` display units, local focus offset and distance in display units, yaw and pitch in radians | The rendered camera subtracts the active origin in `f64` and uses the same local frame as bodies and geometry. Rebasing preserves the system-space navigation target. |
+
+For compressed display modes, derive body, path and camera render positions through the same active mapping and origin policy. Keep physical positions available for lighting and inspection. The physical mapping factor is `10,000,000,000 physical metres per physical display unit`; convert physical offsets in metres before applying it.
+
+**Provisional test envelope, not a code limit:** Current generation-profile supports ([profiles.rs](../../src/universe/model/generation/profiles.rs)) reach at most 200,000 AU for the outer companion and 20,000 AU for the inner pair, with eccentricity up to 0.7. The log-normal semi-major-axis draw is bounded by the resolved range ([random.rs](../../src/universe/generation/random.rs)). Their relative-orbit apastron bounds are 340,000 AU and 34,000 AU. In a hierarchical triple, component barycentric orbits are mass fractions of their relative orbits ([stars.rs](../../src/universe/generation/stars.rs)), so adding those two maxima gives a conservative stellar extent below 374,000 AU, about 1.81 pc from the system barycentre. The largest profile planet-orbit range is 80 AU with eccentricity up to 0.2, or at most 96 AU at apastron; multi-star stability further restricts some placements ([planet_zones.rs](../../src/universe/generation/planet_zones.rs)). This is negligible beside the stellar bound. The 3 pc value leaves margin around current profile defaults and is a practical test target, not a hard renderer or generation boundary.
+
+Do not add a code limit at 3 pc or reject generation settings or physical orbit edits solely because they exceed it. Existing numerical and structural validation still applies. Values beyond this document's test envelope are not promised to render correctly; investigate and extend the tested envelope if a real use case or observed failure warrants it. The broad `MAX_ORBIT_SEMI_MAJOR_AXIS_M` validation guard is not a rendering-support guarantee.
 
 Camera-relative coordinates address numeric precision. They do not promise that a finite perspective view can include every body in a wide system, nor that all bodies retain mesh detail in an overview. Keep camera clipping and depth-buffer behavior as an explicit projection problem. Detail should follow projected size; unresolved objects use the screen-space policy below.
 
@@ -46,23 +59,27 @@ The initial implementation should keep the existing marker thresholds and calibr
 
 ## 3. Implementation guide
 
-### Step 1 — Fix the supported coordinate envelope and invariants
+### Step 1 — Confirm the coordinate test envelope and invariants
 
 1. Inspect the resolved generation ranges, orbital-frame composition and editable overrides. Confirm the 3 pc test envelope against the maximum generated apastron and planetary offsets.
-2. Decide how configuration handles values beyond the supported envelope: reject them with a useful validation error, or explicitly extend the tested renderer contract.
-3. Write down the coordinate domains and units for physical system positions, mapped presentation positions, render-local positions and camera pose. Make all conversions explicit at their definition sites.
+2. Keep the 3 pc envelope as a documentation and test target derived from current profiles. Do not enforce it against generation settings or editable physical orbits.
+3. Write down the coordinate domains and units for physical system positions, mapped presentation positions, render-local positions and camera pose. Keep conversions explicit at their definition sites.
 4. Define invariants: world positions are independent of camera origin; all render inputs in a pass use the same origin; subtract before narrowing; rebasing cannot alter simulation, orbit or selection state.
 
-**Acceptance:** Current generated profiles fit the supported envelope, and out-of-envelope editable settings have deterministic, visible validation behavior.
+**Acceptance:** The current profile maxima and hierarchical orbit composition fit inside the 3 pc test envelope with planetary offsets included. Coordinate domains, units and rebasing invariants are explicit. No renderer-specific configuration limit is added; values beyond the test envelope remain governed by existing numerical and structural validation only.
 
 ### Step 2 — Introduce a high-precision system render origin
 
 1. Add an explicit render-frame state holding the chosen system-local origin and the corresponding camera-local transform.
 2. Keep body and orbital-frame physical positions in `DVec3`. Derive camera-relative physical display positions as `(position_m - origin_m) / METERS_PER_DISPLAY_UNIT`, then convert that local result to `Vec3`.
 3. Represent navigation target/focus positions so rebasing does not make the camera jump or change what body is selected. Keep any local camera offset separate from its high-precision system anchor where needed.
-4. Rebase when the camera anchor moves far enough to threaten local precision. Rebase in one presentation update so bodies and camera never temporarily use different origins.
+4. Choose the active focus/aim anchor or camera target on each presentation update, then localize body/frame arrays and the camera against that same origin. This keeps them in one frame without a separate rebase threshold.
 
 **Acceptance:** Translating a generated system's system-local origin while preserving relative positions produces the same local render coordinates and camera view within the chosen floating-point tolerance.
+
+**Implemented:** `PresentationState` now carries a render-frame origin and camera-local transform. Physical positions are localized by subtracting the render origin in `DVec3` metres before dividing by the declared metres-per-display-unit factor. The origin follows a focused minor-body anchor, otherwise the aimed/focus-transition anchor, or the camera target. Navigation targets and camera-aim positions remain in system-scene coordinates. Render-local arrays are shared by camera, navigation, picking, collision, selection, body/ring proxy and orbit-camera consumers; inspection reports both system display positions and render-local positions. Root-relative orbit extents remain independent of the render origin.
+
+**Validation:** Unit checks cover physical-coordinate and camera-transform invariance under large system translations. The owner compiled the game and confirmed the severe Physical-scale rendering distortions are gone; targeted consumer and geometry cases remain part of the later visual audit.
 
 ### Step 3 — Migrate all physical-scale render consumers
 
@@ -70,11 +87,19 @@ Update body proxies, camera transforms, navigation/focus, picking, collision che
 
 **Acceptance:** Close views near the primary star, a distant companion, a planet around either star, and a minor moon retain correct relative placement after origin rebases. Picking and focus select the same bodies before and after a rebase.
 
+**Implemented:** Camera, focus, picking rays and candidates, pan/zoom collision, selection indicators, orbit-camera projection, unresolved markers, body/ring proxy transforms, parent shadows, stellar lights and ring-light host positions now use render-local coordinates. Physical shader inputs subtract the physical render origin in `f64`; physical `DVec3` positions remain available for lighting and inspection. Inspection labels system display positions separately from render-local positions. Orbit bounds remain root-relative.
+
+**Validation:** New physical picking and focus-transition tests retain the same selected body and local camera view after large system translations. The owner confirmed the broad Physical-scale render fix in a compiled game. Step 4 will audit orbit paths and other secondary geometry under rebasing.
+
 ### Step 4 — Rebuild line and secondary geometry from local/high-precision inputs
 
 Audit orbit-guide sampling, orbital-frame paths, ring geometry, atmospheric layers, corona/loop strands, selection and debug lines. Evaluate orbital offsets in high precision where they are combined with large parent/system positions. Subtract the render origin before producing `f32` vertices or transforms. Keep projected-error-based tessellation and its bounded vertex budget.
 
 **Acceptance:** Wide-system orbit paths remain smooth and attached to their bodies across camera rebases. No rectangular slivers, quantized jumps or isolated geometry appear in the 3 pc test envelope.
+
+**Implemented:** Mapped body and orbital-frame positions now compose hierarchically in `DVec3` display units. Orbit-guide vertices combine each mapped orbital offset with the high-precision parent position, subtract the shared render origin, then narrow to `Vec3`. Projected-error tessellation and its 2,049-vertex bound remain in place. The audit confirmed ring mesh vertices and stellar atmosphere/corona strands are body-local; their proxy transforms use the render-local frame. Ring centers, selection markers, unresolved markers and scene gizmos also consume local positions.
+
+**Validation:** New numerical tests confirm system-translation invariance and preserve sub-unit orbit offsets near the 3 pc display extent. The latest library test run passes all 77 tests. The full suite separately fails `tests/universe_generation.rs` because its seed-42 golden summary says generator v16 while current generation reports v17; the other nine tests in that integration target pass. No universe-generation code or fixture was changed by this implementation. GPU-visible path smoothness and sliver absence have not been independently checked in this step.
 
 ### Step 5 — Separate precision from camera clipping and depth range
 
@@ -83,7 +108,11 @@ Audit orbit-guide sampling, orbital-frame paths, ring geometry, atmospheric laye
 3. Check how stars and bodies behind the camera or outside clip space are culled for both meshes and unresolved cues. Keep orbit-line clipping independent from the absolute system extent.
 4. If ordinary perspective depth precision is insufficient for the supported views, document the measured failure and compare projection options before introducing a broader rendering change.
 
-**Acceptance:** Physical-scale overview can frame the supported system extent without clipping it due to a fixed far plane; close-up depth ordering remains stable. Full-system overview may show bodies as points or omit bodies outside the chosen view, but it does not promise close-up detail across the entire system.
+**Acceptance:** Physical-scale overview can frame the stellar extent of a fixture within the 3 pc test envelope without clipping it due to a fixed far plane; close-up depth ordering remains stable. A wide-system view may show stars as points and omit planets outside the chosen view. It does not promise planet visibility or close-up detail across the entire system.
+
+**Implemented:** Ordinary views now derive the far plane from the furthest positive camera-forward body extent plus margin, without the previous 10,000-display-unit cap. Bodies behind the camera do not expand that range. Minor-body local views keep their existing local-view far bound. Unresolved-body markers now reject marker points outside the projection's depth interval; body meshes continue to use Bevy frustum culling, and orbit paths keep their projected-depth handling.
+
+**Validation:** Projection tests cover a 3 pc-range forward depth, confirm that bodies behind the camera do not expand the far plane, and check the reverse-Z marker clip interval. The all-targets development-control check and all 77 library tests pass. The full suite’s only failure is the seed-42 generation summary fixture expecting v16 while current generation reports v17. Bevy uses reverse-Z depth, but close-up depth ordering has not shown a measured failure or been visually rechecked here; the existing camera-relative near-plane policy remains unchanged.
 
 ### Step 6 — Add cheap unresolved-body gates
 
@@ -112,7 +141,7 @@ Visual captures require explicit authorization for the current turn and must use
 
 ## 4. Risks and boundaries
 
-- **System extent and configurable generation:** the 3 pc envelope is derived from current profile defaults. Manual overrides can exceed it; silently accepting such values would make the renderer contract misleading.
+- **System extent and configurable generation:** the 3 pc test envelope is derived from current profile defaults, not enforced in code. Manual overrides can exceed it, and rendering beyond the tested envelope is not guaranteed. Revisit the envelope in response to a concrete use case or observed failure.
 - **Depth precision:** camera-relative positions do not by themselves fix z-buffer precision. Near/far tuning must be evaluated separately.
 - **Lighting calibration:** bolometric stellar luminosity is not the same as visible-band pixel flux. A renderer-tuned spectral response can look consistent without claiming physical photometry.
 - **Occultation cost:** overlap checks grow with candidate count if implemented naively. Use screen-space bins or another bounded candidate structure, and test only overlapping projected disks.

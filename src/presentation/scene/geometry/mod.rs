@@ -24,7 +24,9 @@ pub(in crate::presentation) use minor_body_shape::{
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use minor_body_shape_v2::MINOR_BODY_SHAPE_TUNING;
 pub(in crate::presentation::scene) use orbit::orbit_color;
-pub(in crate::presentation::scene) use orbit_tessellation::adaptive_orbit_path_points;
+pub(in crate::presentation::scene) use orbit_tessellation::{
+    adaptive_orbit_path_points, localize_orbit_path_point,
+};
 pub(in crate::presentation::scene) use ring_mesh::{SharedRingMesh, create_ring_mesh};
 pub(in crate::presentation::scene) use sphere_mesh::{
     SPHERE_LOD_LEVEL_COUNT, create_sphere_lod_meshes, smoothstep01,

@@ -98,6 +98,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
             Vec2::from_array(delta_physical_px),
             physical_viewport.y,
             anchor_position,
+            presentation.render_frame.origin_display,
             presentation.system_pan_radius,
             body_candidates(presentation),
         ),
@@ -129,7 +130,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
                         .position(|body| body.body_id == body_id)?;
                     let body_link = presentation.bodies.get(body_index)?;
                     let body = body_records.get(body_link.domain_entity).ok()?;
-                    let body_center = *presentation.display_positions.get(body_index)?;
+                    let local_body_center = *presentation.display_positions.get(body_index)?;
                     let radius = display_scale.map_body_radius_blended(
                         body.radius_m,
                         body.kind,
@@ -140,7 +141,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
                     let camera_position = current_camera_transform.translation;
                     let view_direction = current_camera_transform.forward().as_vec3();
                     let body_depth_from_target =
-                        (body_center - camera_position).dot(view_direction);
+                        (local_body_center - camera_position).dot(view_direction);
                     let framing_distance =
                         radius / (max_view_fraction * (vertical_fov(projection) * 0.5).tan());
                     Some((framing_distance - body_depth_from_target).max(1.0e-5))
@@ -149,6 +150,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
             navigation.zoom(
                 wheel_steps,
                 anchor_position,
+                presentation.render_frame.origin_display,
                 overview_minimum_distance,
                 body_candidates(presentation),
             );

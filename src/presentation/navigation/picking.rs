@@ -4,6 +4,7 @@ use crate::universe::BodyId;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PickRay {
+    /// Origin in render-local system-scene display units.
     pub(crate) origin: Vec3,
     pub(crate) direction: Vec3,
 }
@@ -11,6 +12,7 @@ pub(crate) struct PickRay {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PickCandidate {
     pub(crate) body_id: BodyId,
+    /// Center in the same render-local frame as `PickRay::origin`.
     pub(crate) center: Vec3,
     pub(crate) radius: f32,
 }

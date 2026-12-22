@@ -340,7 +340,7 @@ mod tests {
             elapsed_seconds,
             angular_rate * GAS_FINE_CLOUD_ADVECTION_FACTOR,
             wind,
-            -0.9,
+            -2.0,
             appearance.cloud_fine_turnover_multiplier,
             0.3,
         );
@@ -348,7 +348,7 @@ mod tests {
             elapsed_seconds,
             angular_rate * GAS_FINE_CLOUD_ADVECTION_FACTOR,
             wind,
-            -2.3,
+            -2.7,
             appearance.cloud_fine_turnover_multiplier,
             1.2,
         );

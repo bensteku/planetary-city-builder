@@ -42,9 +42,12 @@ pub(super) fn ring_lighting_uniform(
             .as_vec3()
             .extend(0.0),
         host_position_radius: Vec4::new(
-            (host_position_m.x / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
-            (host_position_m.y / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
-            (host_position_m.z / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
+            ((host_position_m.x - presentation.render_frame.origin_physical_m.x)
+                / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
+            ((host_position_m.y - presentation.render_frame.origin_physical_m.y)
+                / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
+            ((host_position_m.z - presentation.render_frame.origin_physical_m.z)
+                / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
             (host_radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32,
         ),
         seed: bevy::prelude::UVec4::new(

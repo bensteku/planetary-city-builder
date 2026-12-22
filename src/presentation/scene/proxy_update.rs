@@ -6,7 +6,6 @@ use super::{
         evaluate_jet_phases, evaluate_storm_motion, star_presentation_input,
         update_star_atmosphere_material,
     },
-    camera_aim::camera_transform,
     geometry::{
         MINOR_BODY_LOD_LEVEL_COUNT, MinorBodyShapeMeshCache, smoothstep01,
         sphere_lod_for_projected_diameter,
@@ -19,7 +18,7 @@ use super::{
     },
     unresolved_visibility::evaluate_unresolved_marker,
 };
-use crate::presentation::{DisplayScale, navigation::NavigationState};
+use crate::presentation::DisplayScale;
 use crate::universe::{BodyKind, BodyRecord, GeneratedSystemMetadata, SandboxClock};
 use bevy::prelude::*;
 
@@ -30,7 +29,6 @@ pub(super) fn update_body_proxies(
     time: Res<Time<Real>>,
     clock: Res<SandboxClock>,
     cloud_wind_speed_multiplier: Res<CloudWindSpeedMultiplier>,
-    navigation: Res<NavigationState>,
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
     sphere_meshes: Res<SharedSphereMeshes>,
@@ -49,7 +47,7 @@ pub(super) fn update_body_proxies(
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()))
         .y as f32;
     let vertical_fov_rad = vertical_fov(projection);
-    let active_camera_transform = camera_transform(&navigation, &presentation);
+    let active_camera_transform = presentation.render_frame.camera_local_transform;
     let camera_position = active_camera_transform.translation;
     let view_direction = active_camera_transform.forward().as_vec3();
     let simulated_frame_delta_seconds = if clock.is_paused() {
@@ -67,10 +65,7 @@ pub(super) fn update_body_proxies(
         let display_position = presentation.display_positions[index];
         let physical_position_m = presentation.physical_positions_m[index];
         let display_radius = presentation.display_radii[index];
-        let local_origin_m = presentation
-            .minor_body_local_view
-            .map_or(bevy::math::DVec3::ZERO, |view| view.origin_physical_m);
-        let physical_center = ((physical_position_m - local_origin_m)
+        let physical_center = ((physical_position_m - presentation.render_frame.origin_physical_m)
             / DisplayScale::METERS_PER_DISPLAY_UNIT)
             .as_vec3();
         let physical_radius = (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32;

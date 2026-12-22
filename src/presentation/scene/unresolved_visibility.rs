@@ -47,7 +47,8 @@ pub(super) fn draw_unresolved_markers(
             continue;
         };
         let clip_center = clip_from_world * center.extend(1.0);
-        if clip_center.w <= 0.0
+        if !clip_center.is_finite()
+            || clip_center.w <= 0.0
             || clip_center.x.abs() > clip_center.w
             || clip_center.y.abs() > clip_center.w
         {
@@ -61,6 +62,10 @@ pub(super) fn draw_unresolved_markers(
             continue;
         };
         let marker_center = center + to_camera * (body_radius * 1.05 + depth * 1.0e-5);
+        let clip_marker_center = clip_from_world * marker_center.extend(1.0);
+        if !is_inside_depth_clip(clip_marker_center) {
+            continue;
+        }
         let marker_half_length =
             depth * tangent_half_fov * UNRESOLVED_MARKER_DIAMETER_PX / viewport_height;
         let color = Color::srgba(
@@ -80,6 +85,13 @@ pub(super) fn draw_unresolved_markers(
             color,
         );
     }
+}
+
+fn is_inside_depth_clip(clip_position: Vec4) -> bool {
+    clip_position.is_finite()
+        && clip_position.w > 0.0
+        && clip_position.z >= 0.0
+        && clip_position.z <= clip_position.w
 }
 
 pub(super) fn evaluate_unresolved_marker(
@@ -179,4 +191,19 @@ pub(super) fn evaluate_unresolved_marker(
 fn smoothstep01(value: f64) -> f32 {
     let amount = value.clamp(0.0, 1.0) as f32;
     amount * amount * (3.0 - 2.0 * amount)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_inside_depth_clip;
+    use bevy::math::Vec4;
+
+    #[test]
+    fn unresolved_marker_depth_accepts_only_the_reverse_z_clip_interval() {
+        assert!(is_inside_depth_clip(Vec4::new(0.0, 0.0, 1.0, 1.0)));
+        assert!(is_inside_depth_clip(Vec4::new(0.0, 0.0, 0.0, 1.0)));
+        assert!(!is_inside_depth_clip(Vec4::new(0.0, 0.0, -0.01, 1.0)));
+        assert!(!is_inside_depth_clip(Vec4::new(0.0, 0.0, 1.01, 1.0)));
+        assert!(!is_inside_depth_clip(Vec4::new(0.0, 0.0, 0.5, 0.0)));
+    }
 }

@@ -4,7 +4,6 @@ use super::{
         RING_GRAIN_SPACING_SCALE, RING_MOON_WAKE_SHADER_SLOTS, RING_PARTICLE_DIAMETER_SCALE,
         RingDisplayMaterial, RingDisplayUniform, RingMoonWakeUniform, SolarMappedMaterial,
     },
-    camera_aim::camera_transform,
     geometry::smoothstep01,
     navigation::vertical_fov,
     ring_lighting::ring_lighting_uniform,
@@ -15,7 +14,7 @@ use super::{
         SceneCameraSingle,
     },
 };
-use crate::presentation::{DisplayScale, navigation::NavigationState};
+use crate::presentation::DisplayScale;
 use crate::universe::{
     BodyRecord, MAX_STARS, RingGenerationOutcome, RingSystemProfile, SandboxClock,
 };
@@ -39,7 +38,6 @@ const SHEAR_DETAIL_START_CELLS_PER_PIXEL: f32 = 0.35;
 pub(super) fn update_ring_proxies(
     ring_motion_clock: Res<RingMotionClock>,
     clock: Res<SandboxClock>,
-    navigation: Res<NavigationState>,
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
     mut presentation: ResMut<PresentationState>,
@@ -54,7 +52,7 @@ pub(super) fn update_ring_proxies(
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
     let viewport_height = viewport.y as f32;
     let viewport_diagonal_px = Vec2::new(viewport.x as f32, viewport_height).length();
-    let active_camera_transform = camera_transform(&navigation, &presentation);
+    let active_camera_transform = presentation.render_frame.camera_local_transform;
     let camera_position = active_camera_transform.translation;
     let view_direction = active_camera_transform.forward().as_vec3();
     let focal_pixels = viewport_focal_pixels(viewport_height, vertical_fov(projection));
@@ -124,10 +122,7 @@ pub(super) fn update_ring_proxies(
         // Dimensionless mapping from system display units to physical display units.
         let physical_per_display_unit =
             (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT) as f32 / display_radius;
-        let local_origin_m = presentation
-            .minor_body_local_view
-            .map_or(DVec3::ZERO, |view| view.origin_physical_m);
-        let physical_center = ((physical_position_m - local_origin_m)
+        let physical_center = ((physical_position_m - presentation.render_frame.origin_physical_m)
             / DisplayScale::METERS_PER_DISPLAY_UNIT)
             .as_vec3();
         let physical_offset = physical_center - display_position * physical_per_display_unit;

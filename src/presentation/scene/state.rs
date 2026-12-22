@@ -233,21 +233,53 @@ pub(in crate::presentation) struct PresentationState {
     pub(in crate::presentation) bodies: Vec<PresentationBody>,
     pub(in crate::presentation) rings: Vec<PresentationRing>,
     pub(in crate::presentation) frames: Vec<PresentationFrame>,
+    /// Render-local mapped positions in display units (`f32`), relative to `render_frame.origin_display`.
     pub(in crate::presentation) display_positions: Vec<Vec3>,
+    /// Hierarchically composed mapped system-scene positions in display units (`f64`).
+    pub(in crate::presentation) system_display_positions: Vec<DVec3>,
     pub(in crate::presentation) display_radii: Vec<f32>,
+    /// Evaluated positions relative to the system barycentre, in physical metres (`f64`).
     pub(in crate::presentation) physical_positions_m: Vec<DVec3>,
-    pub(in crate::presentation::scene) frame_display_positions: Vec<Vec3>,
+    /// Orbital-frame mapped positions in the same display frame and units as `display_positions`.
+    pub(in crate::presentation) frame_display_positions: Vec<Vec3>,
+    /// Hierarchically composed mapped system-scene frame positions in display units (`f64`).
+    pub(in crate::presentation) frame_system_display_positions: Vec<DVec3>,
+    /// Evaluated orbital-frame positions relative to the system barycentre, in physical metres (`f64`).
     pub(in crate::presentation) frame_physical_positions_m: Vec<DVec3>,
     pub(in crate::presentation::scene) frame_orbit_bounds: Vec<f32>,
     /// Cumulative root-relative extent through each body's surface and generated ring.
     pub(in crate::presentation::scene) orbit_bounds: Vec<f32>,
     pub(in crate::presentation::scene) system_pan_radius: f32,
+    pub(in crate::presentation) render_frame: RenderFrameState,
     pub(in crate::presentation) minor_body_local_view: Option<MinorBodyLocalView>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::presentation) struct RenderFrameState {
+    /// System-barycentre-relative physical origin in metres (`f64`).
+    pub(in crate::presentation) origin_physical_m: DVec3,
+    /// System-scene display origin (`f64`), subtracted before render-local narrowing.
+    pub(in crate::presentation) origin_display: DVec3,
+    /// Physical positions directly define rendered positions in the active scale blend.
+    pub(in crate::presentation) physical_mapping_active: bool,
+    /// Camera transform expressed in the same render-local display frame as positions.
+    pub(in crate::presentation) camera_local_transform: Transform,
+}
+
+impl Default for RenderFrameState {
+    fn default() -> Self {
+        Self {
+            origin_physical_m: DVec3::ZERO,
+            origin_display: DVec3::ZERO,
+            physical_mapping_active: false,
+            camera_local_transform: Transform::IDENTITY,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::presentation) struct MinorBodyLocalView {
     pub(in crate::presentation) body_id: BodyId,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) host_id: BodyId,
-    pub(in crate::presentation) origin_physical_m: DVec3,
 }

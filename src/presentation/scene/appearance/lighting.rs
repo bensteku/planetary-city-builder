@@ -225,7 +225,7 @@ const MAX_PRESENTATION_ILLUMINATION_GAIN: f64 = 64.0;
 pub(in crate::presentation::scene) fn presentation_illumination_gain(
     body_kind: BodyKind,
     physical_position_m: DVec3,
-    display_position: Vec3,
+    system_display_position: DVec3,
     physical_orbit_blend: f32,
     presentation: &PresentationState,
     body_records: &Query<&BodyRecord>,
@@ -246,14 +246,15 @@ pub(in crate::presentation::scene) fn presentation_illumination_gain(
         let Some(star_physical_position) = presentation.physical_positions_m.get(star_index) else {
             continue;
         };
-        let Some(star_display_position) = presentation.display_positions.get(star_index) else {
+        let Some(star_display_position) = presentation.system_display_positions.get(star_index)
+        else {
             continue;
         };
         let luminosity_w = star.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W);
         let physical_distance_m = physical_position_m
             .distance(*star_physical_position)
             .max(1.0);
-        let display_distance_m = f64::from(display_position.distance(*star_display_position))
+        let display_distance_m = system_display_position.distance(*star_display_position)
             * DisplayScale::METERS_PER_DISPLAY_UNIT;
         let display_distance_m = display_distance_m.clamp(1.0, ASTRONOMICAL_UNIT_M);
         physical_irradiance += luminosity_w / physical_distance_m.powi(2);

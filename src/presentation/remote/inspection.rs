@@ -20,8 +20,10 @@ use super::super::{
         ring_effective_time_rate, ring_presentation_time_multiplier, star_presentation_input,
     },
 };
+mod coordinates;
 mod ring_presentation;
 mod star_activity;
+use self::coordinates::{render_frame_json, system_display_position};
 use self::star_activity::star_activity_inspection_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
@@ -290,13 +292,18 @@ pub(super) fn inspect_scene(
             });
             let bulk_density_kg_m3 = record.mass_kg
                 / ((4.0 / 3.0) * std::f64::consts::PI * record.radius_m.powi(3));
+            let render_local_position = presentation.display_positions.get(index).copied();
+            let physical_position_m = presentation.physical_positions_m.get(index).copied();
+            let system_display_position =
+                system_display_position(presentation.system_display_positions.get(index).copied());
             Some(json!({
                 "id": body.body_id,
                 "parent_id": record.parent,
                 "parent_frame_id": record.parent_frame,
                 "kind": record.kind.as_str(),
-                "display_position": presentation.display_positions.get(index).map(|position| [position.x, position.y, position.z]),
-                "physical_position_m": presentation.physical_positions_m.get(index).map(|position| position.to_array()),
+                "display_position": system_display_position,
+                "render_local_position": render_local_position.map(|position| position.to_array()),
+                "physical_position_m": physical_position_m.map(|position| position.to_array()),
                 "display_radius": presentation.display_radii.get(index),
                 "local_orbit_display_scale": body.local_orbit_display_scale,
                 "mass_kg": record.mass_kg,
@@ -337,6 +344,14 @@ pub(super) fn inspect_scene(
         .enumerate()
         .filter_map(|(index, frame)| {
             let record = world.get::<OrbitalFrameRecord>(frame.domain_entity)?;
+            let physical_position_m = presentation.frame_physical_positions_m.get(index).copied();
+            let render_local_position = presentation.frame_display_positions.get(index).copied();
+            let system_display_position = system_display_position(
+                presentation
+                    .frame_system_display_positions
+                    .get(index)
+                    .copied(),
+            );
             Some(json!({
                 "id": record.id,
                 "parent_frame_id": record.parent_frame,
@@ -345,7 +360,9 @@ pub(super) fn inspect_scene(
                 "relative_orbit_is_override": record.relative_orbit_is_override,
                 "orbit": record.orbit,
                 "orbit_is_override": record.orbit_is_override,
-                "physical_position_m": presentation.frame_physical_positions_m.get(index).map(|position| position.to_array()),
+                "display_position": system_display_position,
+                "render_local_position": render_local_position.map(|position| position.to_array()),
+                "physical_position_m": physical_position_m.map(|position| position.to_array()),
             }))
         })
         .collect();
@@ -386,6 +403,7 @@ pub(super) fn inspect_scene(
                     "up": transform.up().as_vec3().to_array()
                 }))
             },
+            "render_frame": render_frame_json(presentation),
             "viewport_physical_px": viewport
         },
         "scale": {
@@ -397,7 +415,9 @@ pub(super) fn inspect_scene(
             "active": minor_local_view.is_some(),
             "selected_body_id": minor_local_view.map(|view| view.body_id),
             "host_body_id": minor_local_view.map(|view| view.host_id),
-            "origin_physical_m": minor_local_view.map(|view| view.origin_physical_m.to_array()),
+            "origin_physical_m": minor_local_view.map(|_| {
+                presentation.render_frame.origin_physical_m.to_array()
+            }),
             "meters_per_display_unit": crate::presentation::DisplayScale::METERS_PER_DISPLAY_UNIT,
             "physical_scale_blend": display_scale.blend(),
             "context_body_ids": minor_context_body_ids,

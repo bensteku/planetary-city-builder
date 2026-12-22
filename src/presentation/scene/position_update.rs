@@ -1,6 +1,9 @@
 use super::{
-    adaptive_layout::adaptive_focus_context_spacing_target, body_positions::update_body_positions,
-    frame_positions::update_frame_positions, state::PresentationState,
+    adaptive_layout::adaptive_focus_context_spacing_target,
+    body_positions::update_body_positions,
+    camera_aim::camera_transform,
+    frame_positions::update_frame_positions,
+    state::{MinorBodyLocalView, PresentationState},
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -36,10 +39,12 @@ pub(super) fn update_scene_positions(
     let context_spacing_scale = display_scale.adaptive_context_spacing_scale();
 
     presentation.display_positions.clear();
+    presentation.system_display_positions.clear();
     presentation.display_radii.clear();
     presentation.physical_positions_m.clear();
     presentation.orbit_bounds.clear();
     presentation.frame_display_positions.clear();
+    presentation.frame_system_display_positions.clear();
     presentation.frame_physical_positions_m.clear();
     presentation.frame_orbit_bounds.clear();
     presentation.system_pan_radius = 0.0;
@@ -66,17 +71,18 @@ pub(super) fn update_scene_positions(
         &body_records,
         &frame_records,
     );
-    apply_minor_body_local_view(
+    // Keep hierarchical evaluation system-relative, then localize all render arrays together.
+    apply_render_origin(
         &display_scale,
-        &mut navigation,
+        &navigation,
         &mut presentation,
         &body_records,
     );
 }
 
-fn apply_minor_body_local_view(
+fn apply_render_origin(
     display_scale: &DisplayScale,
-    navigation: &mut NavigationState,
+    navigation: &NavigationState,
     presentation: &mut PresentationState,
     body_records: &Query<&BodyRecord>,
 ) {
@@ -90,55 +96,73 @@ fn apply_minor_body_local_view(
                 .find(|body| body.body_id == *body_id)
                 .is_some_and(|body| body.kind == BodyKind::MinorMoon)
         });
-    let Some(body_id) = focused_minor_id else {
-        presentation.minor_body_local_view = None;
-        return;
-    };
-    let Some(body_index) = presentation
-        .bodies
-        .iter()
-        .position(|body| body.body_id == body_id)
-    else {
-        presentation.minor_body_local_view = None;
-        return;
-    };
-    let body_link = &presentation.bodies[body_index];
-    let Ok(body) = body_records.get(body_link.domain_entity) else {
-        presentation.minor_body_local_view = None;
-        return;
-    };
-    let Some(host_id) = body.parent else {
-        presentation.minor_body_local_view = None;
-        return;
-    };
-    let Some(origin_physical_m) = presentation.physical_positions_m.get(body_index).copied() else {
-        presentation.minor_body_local_view = None;
-        return;
-    };
-    let origin_display = presentation.display_positions[body_index];
-    if navigation.minor_local_origin_display().is_none() {
-        navigation.enter_minor_local_frame(origin_display);
-    } else {
-        navigation.update_minor_local_origin_display(origin_display);
-    }
-
-    presentation.minor_body_local_view = Some(super::state::MinorBodyLocalView {
-        body_id,
-        host_id,
-        origin_physical_m,
+    let minor_local_view = focused_minor_id.and_then(|body_id| {
+        let body_index = presentation
+            .bodies
+            .iter()
+            .position(|body| body.body_id == body_id)?;
+        let body_link = &presentation.bodies[body_index];
+        let body = body_records.get(body_link.domain_entity).ok()?;
+        let host_id = body.parent?;
+        let origin_physical_m = *presentation.physical_positions_m.get(body_index)?;
+        Some((body_id, host_id, body_index, origin_physical_m))
     });
-    let physical_scale_active = display_scale.blend() >= 1.0;
+
+    let origin_index = minor_local_view
+        .map(|(_, _, body_index, _)| body_index)
+        .or_else(|| {
+            navigation
+                .camera_aim_body_id()
+                .or_else(|| navigation.transition_anchor())
+                .or_else(|| navigation.focused_anchor())
+                .and_then(|body_id| {
+                    presentation
+                        .bodies
+                        .iter()
+                        .position(|body| body.body_id == body_id)
+                })
+        });
+    let physical_mapping_active = display_scale.blend() >= 1.0;
+    let origin_physical_m = minor_local_view
+        .map(|(_, _, _, origin_physical_m)| origin_physical_m)
+        .or_else(|| {
+            origin_index.and_then(|index| presentation.physical_positions_m.get(index).copied())
+        })
+        .unwrap_or(navigation.pose.target * DisplayScale::METERS_PER_DISPLAY_UNIT);
+    let origin_display = if physical_mapping_active {
+        origin_physical_m / DisplayScale::METERS_PER_DISPLAY_UNIT
+    } else {
+        origin_index
+            .and_then(|index| presentation.system_display_positions.get(index).copied())
+            .unwrap_or(navigation.pose.target)
+    };
+    presentation.render_frame.origin_physical_m = origin_physical_m;
+    presentation.render_frame.origin_display = origin_display;
+    presentation.render_frame.physical_mapping_active = physical_mapping_active;
+    presentation.minor_body_local_view =
+        minor_local_view.map(|(body_id, host_id, _, _)| MinorBodyLocalView { body_id, host_id });
+
+    presentation.display_positions.clear();
     for index in 0..presentation.bodies.len() {
         let body_link = &presentation.bodies[index];
         let Some(physical_position_m) = presentation.physical_positions_m.get(index).copied()
         else {
+            presentation.display_positions.push(bevy::math::Vec3::ZERO);
             continue;
         };
-        let mapped_relative = presentation.display_positions[index] - origin_display;
-        let mut physical_relative = ((physical_position_m - origin_physical_m)
-            / DisplayScale::METERS_PER_DISPLAY_UNIT)
-            .as_vec3();
-        if body_link.kind == BodyKind::MinorMoon
+        let mut system_display_position = if physical_mapping_active {
+            physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT
+        } else {
+            presentation.system_display_positions[index]
+        };
+        let mut render_local_position = if physical_mapping_active {
+            physical_position_to_local(physical_position_m, origin_physical_m)
+        } else {
+            (system_display_position - origin_display).as_vec3()
+        };
+        if physical_mapping_active
+            && minor_local_view.is_some()
+            && body_link.kind == BodyKind::MinorMoon
             && let Some(parent_index) = body_link.parent_index
             && let Some(parent_position_m) =
                 presentation.physical_positions_m.get(parent_index).copied()
@@ -148,38 +172,69 @@ fn apply_minor_body_local_view(
                 Some(RingGenerationOutcome::Generated { .. })
             )
         {
-            let host_relative = ((parent_position_m - origin_physical_m)
-                / DisplayScale::METERS_PER_DISPLAY_UNIT)
-                .as_vec3();
-            let moon_from_host = ((physical_position_m - parent_position_m)
-                / DisplayScale::METERS_PER_DISPLAY_UNIT)
-                .as_vec3();
-            physical_relative =
-                host_relative + moon_from_host * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER as f32;
+            let moon_from_host = physical_position_m - parent_position_m;
+            // Dimensionless radius-scale multiplier is applied to the physical meter offset before unit conversion.
+            system_display_position = (parent_position_m
+                + moon_from_host * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER)
+                / DisplayScale::METERS_PER_DISPLAY_UNIT;
+            render_local_position = (system_display_position - origin_display).as_vec3();
         }
-        presentation.display_positions[index] = if physical_scale_active {
-            physical_relative
-        } else {
-            mapped_relative
-        };
+        if physical_mapping_active {
+            presentation.system_display_positions[index] = system_display_position;
+        }
+        presentation.display_positions.push(render_local_position);
     }
-    for (index, position) in presentation.frame_display_positions.iter_mut().enumerate() {
+    presentation.frame_display_positions.clear();
+    for index in 0..presentation.frames.len() {
         if let Some(physical_position_m) = presentation.frame_physical_positions_m.get(index) {
-            let mapped_relative = *position - origin_display;
-            let physical_relative = ((*physical_position_m - origin_physical_m)
-                / DisplayScale::METERS_PER_DISPLAY_UNIT)
-                .as_vec3();
-            *position = if physical_scale_active {
-                physical_relative
+            let system_display_position = if physical_mapping_active {
+                *physical_position_m / DisplayScale::METERS_PER_DISPLAY_UNIT
             } else {
-                mapped_relative
+                presentation.frame_system_display_positions[index]
             };
+            if physical_mapping_active {
+                presentation.frame_system_display_positions[index] = system_display_position;
+            }
+            let render_local_position = if physical_mapping_active {
+                physical_position_to_local(*physical_position_m, origin_physical_m)
+            } else {
+                (system_display_position - origin_display).as_vec3()
+            };
+            presentation
+                .frame_display_positions
+                .push(render_local_position);
+        } else {
+            presentation
+                .frame_display_positions
+                .push(bevy::math::Vec3::ZERO);
         }
     }
-    presentation.system_pan_radius = presentation
-        .display_positions
-        .iter()
-        .zip(&presentation.display_radii)
-        .map(|(position, radius)| position.length() + radius)
-        .fold(0.0, f32::max);
+    presentation.render_frame.camera_local_transform = camera_transform(navigation, presentation);
+}
+
+fn physical_position_to_local(
+    position_m: bevy::math::DVec3,
+    origin_m: bevy::math::DVec3,
+) -> bevy::math::Vec3 {
+    ((position_m - origin_m) / DisplayScale::METERS_PER_DISPLAY_UNIT).as_vec3()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn physical_render_coordinates_ignore_system_translation() {
+        let origin = bevy::math::DVec3::new(9.0e16, -2.0e16, 5.0e15);
+        let relative_position_m = bevy::math::DVec3::new(1.0e12, 2.0e11, -4.0e11);
+        let system_translation = bevy::math::DVec3::new(4.0e16, -8.0e15, 2.0e15);
+        let local = physical_position_to_local(origin + relative_position_m, origin);
+        let translated_local = physical_position_to_local(
+            origin + system_translation + relative_position_m,
+            origin + system_translation,
+        );
+
+        assert!(local.abs_diff_eq(translated_local, 1.0e-5));
+        assert!(local.abs_diff_eq(bevy::math::Vec3::new(100.0, 20.0, -40.0), 1.0e-5));
+    }
 }
