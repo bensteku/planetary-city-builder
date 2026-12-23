@@ -1,7 +1,6 @@
 use bevy::math::DVec3;
 use bevy::prelude::{Resource, Vec2, Vec3};
 
-use crate::presentation::ScaleMode;
 use crate::universe::BodyId;
 
 use super::{
@@ -59,7 +58,6 @@ pub(crate) struct NavigationState {
     overview_zoom_out_locked: bool,
     overview_target_fraction: DVec3,
     transition: Option<CameraTransition>,
-    minor_closeup_restore_scale: Option<ScaleMode>,
     pub(crate) left_dragged: bool,
     pub(crate) left_drag_accumulated: Vec2,
     pub(crate) left_drag_distance: f32,
@@ -85,7 +83,6 @@ impl Default for NavigationState {
             overview_zoom_out_locked: false,
             overview_target_fraction: DVec3::ZERO,
             transition: None,
-            minor_closeup_restore_scale: None,
             left_dragged: false,
             left_drag_accumulated: Vec2::ZERO,
             left_drag_distance: 0.0,
@@ -222,30 +219,6 @@ impl NavigationState {
         } else {
             None
         }
-    }
-
-    pub(crate) fn begin_minor_body_focus(&mut self, target: FocusTarget, restore_scale: ScaleMode) {
-        self.minor_closeup_restore_scale
-            .get_or_insert(restore_scale);
-        self.start_focus(target);
-    }
-
-    pub(crate) fn minor_closeup_restore_scale(&self) -> Option<ScaleMode> {
-        self.minor_closeup_restore_scale
-    }
-
-    pub(crate) fn set_minor_closeup_restore_scale(&mut self, scale: ScaleMode) {
-        if self.minor_closeup_restore_scale.is_some() {
-            self.minor_closeup_restore_scale = Some(scale);
-        }
-    }
-
-    pub(crate) fn take_minor_closeup_restore_scale(&mut self) -> Option<ScaleMode> {
-        self.minor_closeup_restore_scale.take()
-    }
-
-    pub(crate) fn end_minor_body_closeup(&mut self) -> Option<ScaleMode> {
-        self.minor_closeup_restore_scale.take()
     }
 
     pub(crate) fn advance(&mut self, delta_seconds: f32, anchor_position: Option<DVec3>) {

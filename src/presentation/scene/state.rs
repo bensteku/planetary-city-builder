@@ -269,7 +269,7 @@ pub(in crate::presentation) struct PresentationState {
     pub(in crate::presentation::scene) orbit_bounds: Vec<f32>,
     pub(in crate::presentation::scene) system_pan_radius: f32,
     pub(in crate::presentation) render_frame: RenderFrameState,
-    pub(in crate::presentation) minor_body_local_view: Option<MinorBodyLocalView>,
+    pub(in crate::presentation) minor_body_closeup: Option<MinorBodyCloseup>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -296,7 +296,7 @@ impl Default for RenderFrameState {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(in crate::presentation) struct MinorBodyLocalView {
+pub(in crate::presentation) struct MinorBodyCloseup {
     pub(in crate::presentation) body_id: BodyId,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) host_id: BodyId,

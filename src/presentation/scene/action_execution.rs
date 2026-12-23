@@ -3,6 +3,7 @@ use super::{
     appearance::{CloudWindSpeedMultiplier, SolarMappedMaterial},
     geometry::MinorBodyShapeMeshCache,
     minor_body_regeneration::regenerate_focused_minor_body_appearance,
+    navigation::focused_minor_body_id,
     ring_motion::RingMotionClock,
     state::{
         PendingReplacement, PendingSystemReplacement, PresentationState, PrimaryWindowSingle,
@@ -174,6 +175,6 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
     display_scale.advance(
         time.delta_secs(),
         navigation.pose.distance,
-        navigation.minor_closeup_restore_scale().is_some(),
+        focused_minor_body_id(&navigation, &presentation).is_some(),
     );
 }

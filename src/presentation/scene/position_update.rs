@@ -3,7 +3,7 @@ use super::{
     body_positions::update_body_positions,
     camera_aim::camera_transform,
     frame_positions::update_frame_positions,
-    state::{MinorBodyLocalView, PresentationState},
+    state::{MinorBodyCloseup, PresentationState},
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -18,14 +18,12 @@ pub(super) fn update_scene_positions(
     time: Res<Time<Real>>,
     clock: Res<SandboxClock>,
     mut display_scale: ResMut<DisplayScale>,
-    mut navigation: ResMut<NavigationState>,
+    navigation: Res<NavigationState>,
     mut presentation: ResMut<PresentationState>,
     body_records: Query<&BodyRecord>,
     frame_records: Query<&OrbitalFrameRecord>,
 ) {
-    let target_spacing_scale = if display_scale.mode() == ScaleMode::Adaptive
-        && navigation.minor_closeup_restore_scale().is_none()
-    {
+    let target_spacing_scale = if display_scale.mode() == ScaleMode::Adaptive {
         adaptive_focus_context_spacing_target(
             &display_scale,
             &navigation,
@@ -48,12 +46,6 @@ pub(super) fn update_scene_positions(
     presentation.frame_physical_positions_m.clear();
     presentation.frame_orbit_bounds.clear();
     presentation.system_pan_radius = 0.0;
-
-    if navigation.mode == NavigationMode::Overview
-        && let Some(restore_scale) = navigation.take_minor_closeup_restore_scale()
-    {
-        display_scale.set_mode(restore_scale);
-    }
 
     update_frame_positions(
         &clock,
@@ -86,48 +78,37 @@ fn apply_render_origin(
     presentation: &mut PresentationState,
     body_records: &Query<&BodyRecord>,
 ) {
-    let focused_minor_id = (navigation.mode == NavigationMode::Focused)
+    let minor_body_closeup = (navigation.mode == NavigationMode::Focused)
         .then_some(navigation.selected_body)
         .flatten()
-        .filter(|body_id| {
+        .and_then(|body_id| {
             presentation
                 .bodies
                 .iter()
-                .find(|body| body.body_id == *body_id)
-                .is_some_and(|body| body.kind == BodyKind::MinorMoon)
-        });
-    let minor_local_view = focused_minor_id.and_then(|body_id| {
-        let body_index = presentation
-            .bodies
-            .iter()
-            .position(|body| body.body_id == body_id)?;
-        let body_link = &presentation.bodies[body_index];
-        let body = body_records.get(body_link.domain_entity).ok()?;
-        let host_id = body.parent?;
-        let origin_physical_m = *presentation.physical_positions_m.get(body_index)?;
-        Some((body_id, host_id, body_index, origin_physical_m))
-    });
-
-    let origin_index = minor_local_view
-        .map(|(_, _, body_index, _)| body_index)
-        .or_else(|| {
-            navigation
-                .camera_aim_body_id()
-                .or_else(|| navigation.transition_anchor())
-                .or_else(|| navigation.focused_anchor())
-                .and_then(|body_id| {
-                    presentation
-                        .bodies
-                        .iter()
-                        .position(|body| body.body_id == body_id)
+                .find(|body| body.body_id == body_id)
+                .filter(|body| body.kind == BodyKind::MinorMoon)
+                .and_then(|body_link| {
+                    let body = body_records.get(body_link.domain_entity).ok()?;
+                    Some(MinorBodyCloseup {
+                        body_id,
+                        host_id: body.parent?,
+                    })
                 })
         });
+
+    let origin_index = navigation
+        .camera_aim_body_id()
+        .or_else(|| navigation.transition_anchor())
+        .or_else(|| navigation.focused_anchor())
+        .and_then(|body_id| {
+            presentation
+                .bodies
+                .iter()
+                .position(|body| body.body_id == body_id)
+        });
     let physical_mapping_active = display_scale.blend() >= 1.0;
-    let origin_physical_m = minor_local_view
-        .map(|(_, _, _, origin_physical_m)| origin_physical_m)
-        .or_else(|| {
-            origin_index.and_then(|index| presentation.physical_positions_m.get(index).copied())
-        })
+    let origin_physical_m = origin_index
+        .and_then(|index| presentation.physical_positions_m.get(index).copied())
         .unwrap_or(navigation.pose.target * DisplayScale::METERS_PER_DISPLAY_UNIT);
     let origin_display = if physical_mapping_active {
         origin_physical_m / DisplayScale::METERS_PER_DISPLAY_UNIT
@@ -139,8 +120,7 @@ fn apply_render_origin(
     presentation.render_frame.origin_physical_m = origin_physical_m;
     presentation.render_frame.origin_display = origin_display;
     presentation.render_frame.physical_mapping_active = physical_mapping_active;
-    presentation.minor_body_local_view =
-        minor_local_view.map(|(body_id, host_id, _, _)| MinorBodyLocalView { body_id, host_id });
+    presentation.minor_body_closeup = minor_body_closeup;
 
     presentation.display_positions.clear();
     for index in 0..presentation.bodies.len() {
@@ -161,7 +141,7 @@ fn apply_render_origin(
             (system_display_position - origin_display).as_vec3()
         };
         if physical_mapping_active
-            && minor_local_view.is_some()
+            && minor_body_closeup.is_some()
             && body_link.kind == BodyKind::MinorMoon
             && let Some(parent_index) = body_link.parent_index
             && let Some(parent_position_m) =

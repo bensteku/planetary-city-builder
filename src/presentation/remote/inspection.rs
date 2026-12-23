@@ -289,7 +289,7 @@ pub(super) fn inspect_scene(
                     ),
                     "lod_level_count": MINOR_BODY_LOD_LEVEL_COUNT,
                     "mesh_cached": minor_shape_cache.contains(descriptor),
-                    "closeup_active": presentation.minor_body_local_view.is_some_and(|view| view.body_id == body.body_id)
+                    "closeup_active": presentation.minor_body_closeup.is_some_and(|view| view.body_id == body.body_id)
                 })
             });
             let bulk_density_kg_m3 = record.mass_kg
@@ -379,8 +379,8 @@ pub(super) fn inspect_scene(
         })
         .collect();
 
-    let minor_local_view = presentation.minor_body_local_view;
-    let minor_context_body_ids: Vec<_> = minor_local_view.map_or_else(Vec::new, |view| {
+    let minor_body_closeup = presentation.minor_body_closeup;
+    let minor_context_body_ids: Vec<_> = minor_body_closeup.map_or_else(Vec::new, |view| {
         let host_index = presentation
             .bodies
             .iter()
@@ -408,10 +408,10 @@ pub(super) fn inspect_scene(
         },
         "scale": scale_state_json(*display_scale),
         "minor_body_closeup": {
-            "active": minor_local_view.is_some(),
-            "selected_body_id": minor_local_view.map(|view| view.body_id),
-            "host_body_id": minor_local_view.map(|view| view.host_id),
-            "origin_physical_m": minor_local_view.map(|_| {
+            "active": minor_body_closeup.is_some(),
+            "selected_body_id": minor_body_closeup.map(|view| view.body_id),
+            "host_body_id": minor_body_closeup.map(|view| view.host_id),
+            "origin_physical_m": minor_body_closeup.map(|_| {
                 presentation.render_frame.origin_physical_m.to_array()
             }),
             "meters_per_display_unit": crate::presentation::DisplayScale::METERS_PER_DISPLAY_UNIT,

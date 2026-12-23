@@ -38,6 +38,9 @@ pub(super) fn adaptive_focus_context_spacing_target(
     else {
         return 1.0;
     };
+    if focused_link.kind == BodyKind::MinorMoon {
+        return 1.0;
+    }
     let Ok(focused_body) = body_records.get(focused_link.domain_entity) else {
         return 1.0;
     };

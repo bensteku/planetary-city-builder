@@ -167,7 +167,7 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, minor-body shape and mesh-cache state; physical close-up frame and context IDs; ring profiles; and ring presentation clock"
+                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
             },
             "game.capture": {
                 "params": {
@@ -190,14 +190,15 @@ pub(in crate::presentation::remote) fn describe(
             "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system"
         ],
         "keyboard_shortcuts": {
-            "I": "temporary lighting-debug action; aim at major system bodies from inside to outside, then wrap to the innermost body",
+            "Escape": "in overview, clear the selection; outside overview, return to overview",
+            "S": "cycle active visual scale mode: adaptive -> presentation -> physical -> adaptive; while focused on a minor moon, apply the mode immediately and smoothly retarget the camera",
             "U": "toggle selection and orbit indicators",
-            "S": "cycle visual scale mode",
-            "T": "cycle simulation speed: stopped, real time, 2x real time, 1/32 default, 1/16 default, 1/8 default, 1/4 default, half default, default",
-            "W": "cycle gas giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000",
-            "F8": "cycle ring-wake diagnostics: off, displacement flow, site-map Jacobian",
-            "J": "regenerate the focused minor body's seeded shape and surface appearance",
-            "Space": "pause or resume without changing the selected speed"
+            "I": "aim the camera at the next star or major planet ordered by orbit extent, wrapping to the first; minor moons are skipped",
+            "T": "cycle simulation speed: 1, 3, 60, 3600, 21600, 43200, 86400, 604800 simulated seconds per real second; does not resume a paused clock",
+            "W": "cycle gas-giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000; preserve current cloud phase",
+            "F8": "cycle ring-wake debug view: off -> flow -> jacobian -> inverse_residual -> off",
+            "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",
+            "Space": "pause or resume the simulation without changing the selected speed"
         },
         "physical_units": {
             "mass_kg": "kilograms",
@@ -242,7 +243,7 @@ pub(in crate::presentation::remote) fn describe(
             "adaptive_focused_visual_radius_scope": "one-third of the previous mapped radius when the host planet is focused in Adaptive mode; changes rendered/pick radius only, not physical radius or orbit positions",
             "adaptive_ring_host_minor_moon_orbit_mapping": "ring-host minor-moon centers and orbit paths use the same host display-radius / host physical-radius factor as rendered ring radii at every zoom level, preserving their radial position relative to ring gaps and bands",
             "shape_descriptor": "generator_version plus deterministic u64 seed; drives a cached seeded mesh with triaxial, bilobate, impact-sculpted, faceted, or equatorial-ridge morphology",
-            "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the spin-invariant interaction envelope semiaxes in body radii, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up frame",
+            "shape_presentation": "bodies[].minor_body_shape_presentation reports deterministic morphology, shader surface kind, local axis scales and its dominant feature axis, the spin-invariant interaction envelope semiaxes in body radii, the proxy's attached mesh asset, cached LOD match and vertex bounds, mesh generator version, four available LOD levels, cache state, and whether this body owns the active close-up context",
             "regenerate_appearance": "game.action with type regenerate_minor_body_appearance and body_id; only accepted while that minor body is fully focused. Advances its deterministic shape seed and rebuilds its mesh and rocky surface appearance without changing physical or orbital state",
             "shape_tuning": {
                 "supported_versions": [MINOR_BODY_SHAPE_GENERATOR_VERSION],
@@ -260,7 +261,7 @@ pub(in crate::presentation::remote) fn describe(
                 "facet_plane_count": MINOR_BODY_SHAPE_TUNING.facet_plane_count,
                 "facet_plane_offset_range": MINOR_BODY_SHAPE_TUNING.facet_plane_offset_range
             },
-            "closeup_frame": "game.inspect.minor_body_closeup; camera zoom continuously blends adaptive presentation toward physical scale. A selected minor body's local precision frame subtracts DVec3 positions before f32 conversion, but does not hide other bodies, orbit paths, or ring systems. Zooming out follows the same scale curve; ReturnToOverview remains an explicit camera action",
+            "closeup_frame": "game.inspect.minor_body_closeup; in Adaptive mode camera zoom uses an earlier distance curve toward physical scale. The shared camera-relative render origin follows the focused minor body and subtracts DVec3 positions before f32 conversion, while other bodies, orbit paths, and ring systems remain available. Changing scale mode applies immediately and smoothly retargets the camera. Zooming out follows the Adaptive distance curve; ReturnToOverview remains an explicit camera action",
             "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",
         },
         "unresolved_body_markers": {

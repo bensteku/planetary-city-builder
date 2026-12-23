@@ -29,7 +29,7 @@ pub(super) fn regenerate_focused_minor_body_appearance(
     if navigation.mode != NavigationMode::Focused
         || navigation.selected_body != Some(body_id)
         || !presentation
-            .minor_body_local_view
+            .minor_body_closeup
             .is_some_and(|view| view.body_id == body_id)
     {
         return Err("a minor body must be fully focused before regenerating its appearance".into());

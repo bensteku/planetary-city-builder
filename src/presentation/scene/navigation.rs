@@ -32,6 +32,24 @@ pub(in crate::presentation::scene) fn body_candidates(
         })
 }
 
+pub(super) fn focused_minor_body_id(
+    navigation: &NavigationState,
+    presentation: &PresentationState,
+) -> Option<BodyId> {
+    if !matches!(
+        navigation.mode,
+        NavigationMode::Focusing | NavigationMode::Focused
+    ) {
+        return None;
+    }
+    let body_id = navigation.selected_body?;
+    presentation
+        .bodies
+        .iter()
+        .find(|body| body.body_id == body_id && body.kind == BodyKind::MinorMoon)
+        .map(|body| body.body_id)
+}
+
 pub(in crate::presentation::scene) fn advance_navigation_state(
     time: Res<Time<Real>>,
     camera: SceneCameraSingle,
@@ -92,12 +110,16 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     presentation.render_frame.camera_local_transform = active_camera_transform;
     **transform = active_camera_transform;
     if let Projection::Perspective(perspective) = &mut **projection {
-        let is_minor_local_view = presentation.minor_body_local_view.is_some();
-        let near_floor = if is_minor_local_view { 1.0e-12 } else { 1.0e-5 };
+        let is_minor_body_closeup = presentation.minor_body_closeup.is_some();
+        let near_floor = if is_minor_body_closeup {
+            1.0e-12
+        } else {
+            1.0e-5
+        };
         perspective.near = (navigation.pose.distance * 0.001).clamp(near_floor, 0.1);
         let camera_position = active_camera_transform.translation;
-        let minimum_far = if is_minor_local_view { 1.0e-5 } else { 512.0 };
-        let far_margin = if is_minor_local_view { 0.01 } else { 32.0 };
+        let minimum_far = if is_minor_body_closeup { 1.0e-5 } else { 512.0 };
+        let far_margin = if is_minor_body_closeup { 0.01 } else { 32.0 };
         let farthest_depth = required_far_plane(
             camera_position,
             active_camera_transform.forward().as_vec3(),
@@ -106,7 +128,7 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
             minimum_far,
             far_margin,
         );
-        perspective.far = if is_minor_local_view {
+        perspective.far = if is_minor_body_closeup {
             farthest_depth.min(1_000_000.0)
         } else {
             farthest_depth
@@ -152,7 +174,7 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     indicator_transform.rotation = active_camera_transform.rotation;
     let camera_position = active_camera_transform.translation;
     let depth = camera_position.distance(selected_position).max(
-        if presentation.minor_body_local_view.is_some() {
+        if presentation.minor_body_closeup.is_some() {
             1.0e-12
         } else {
             0.05
@@ -307,16 +329,11 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
         .position(|body| body.body_id == body_id)?;
     let body_link = presentation.bodies.get(body_index)?;
     let body = body_records.get(body_link.domain_entity).ok()?;
-    let focal_body_radius = if body.kind == BodyKind::MinorMoon {
-        (body.radius_m / DisplayScale::METERS_PER_DISPLAY_UNIT
-            * DisplayScale::PHYSICAL_RADIUS_MULTIPLIER) as f32
-    } else {
-        display_scale.map_body_radius_blended(
-            body.radius_m,
-            body.kind,
-            display_scale.focus_radius_blend(),
-        )
-    };
+    let focal_body_radius = display_scale.map_body_radius_blended(
+        body.radius_m,
+        body.kind,
+        display_scale.focus_radius_blend(),
+    );
     let max_view_fraction = display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
     let tangent_half_fov = (vertical_fov_rad * 0.5).tan();
     let minimum_distance = focal_body_radius / (max_view_fraction * tangent_half_fov);

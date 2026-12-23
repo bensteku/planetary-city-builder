@@ -10,7 +10,7 @@ use super::{
     state::{PresentationState, UiOverlayState},
 };
 use crate::presentation::{
-    DisplayScale, ScaleMode,
+    DisplayScale,
     actions::GameAction,
     navigation::{NavigationState, PickRay, pick_body},
 };
@@ -158,20 +158,14 @@ pub(in crate::presentation::scene) fn apply_game_action(
             );
         }
         GameAction::FocusBody { body_id } => {
-            let target_kind = presentation
+            if !presentation
                 .bodies
                 .iter()
-                .find(|body| body.body_id == body_id)
-                .map(|body| body.kind)
-                .ok_or_else(|| format!("body {body_id} does not exist in the current scene"))?;
-            if target_kind != crate::universe::BodyKind::MinorMoon
-                && let Some(previous_scale) = navigation.end_minor_body_closeup()
+                .any(|body| body.body_id == body_id)
             {
-                display_scale.set_mode(previous_scale);
-            }
-            let previous_scale = display_scale.mode();
-            if target_kind == crate::universe::BodyKind::MinorMoon {
-                display_scale.set_mode(ScaleMode::Adaptive);
+                return Err(format!(
+                    "body {body_id} does not exist in the current scene"
+                ));
             }
             let focus_target = focus_target_for_body(
                 body_id,
@@ -186,11 +180,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 },
             )
             .ok_or_else(|| format!("body {body_id} does not exist in the current scene"))?;
-            if target_kind == crate::universe::BodyKind::MinorMoon {
-                navigation.begin_minor_body_focus(focus_target, previous_scale);
-            } else {
-                navigation.start_focus(focus_target);
-            }
+            navigation.start_focus(focus_target);
         }
         GameAction::LookAtBody { body_id } => {
             look_at_body(body_id, navigation, presentation, anchor_position)?;
@@ -215,26 +205,18 @@ pub(in crate::presentation::scene) fn apply_game_action(
             );
         }
         GameAction::CycleScaleMode => {
-            if navigation.minor_closeup_restore_scale().is_some() {
-                display_scale.set_mode(navigation.minor_closeup_restore_scale().unwrap());
-                let selected = display_scale.cycle_mode();
-                navigation.set_minor_closeup_restore_scale(selected);
-                display_scale.set_mode(ScaleMode::Adaptive);
-                info!("scale mode after minor-body close-up: {selected:?}");
-            } else {
-                info!("scale mode: {:?}", display_scale.cycle_mode());
-                retarget_focused_body_for_scale_mode(
-                    navigation,
-                    *display_scale,
-                    presentation,
-                    body_records,
-                    FocusFrame {
-                        elapsed_seconds: clock.elapsed_seconds(),
-                        viewport_size: physical_viewport,
-                        vertical_fov_rad: vertical_fov(projection),
-                    },
-                );
-            }
+            info!("scale mode: {:?}", display_scale.cycle_mode());
+            retarget_focused_body_for_scale_mode(
+                navigation,
+                *display_scale,
+                presentation,
+                body_records,
+                FocusFrame {
+                    elapsed_seconds: clock.elapsed_seconds(),
+                    viewport_size: physical_viewport,
+                    vertical_fov_rad: vertical_fov(projection),
+                },
+            );
         }
         GameAction::CycleSimulationSpeed => {
             let (time_scale, label) = next_simulation_time_preset(clock.time_scale());
@@ -259,23 +241,18 @@ pub(in crate::presentation::scene) fn apply_game_action(
             info!("ring wake debug mode: {}", mode.as_str());
         }
         GameAction::SetScaleMode { mode } => {
-            if navigation.minor_closeup_restore_scale().is_some() {
-                navigation.set_minor_closeup_restore_scale(mode);
-                display_scale.set_mode(ScaleMode::Adaptive);
-            } else {
-                display_scale.set_mode(mode);
-                retarget_focused_body_for_scale_mode(
-                    navigation,
-                    *display_scale,
-                    presentation,
-                    body_records,
-                    FocusFrame {
-                        elapsed_seconds: clock.elapsed_seconds(),
-                        viewport_size: physical_viewport,
-                        vertical_fov_rad: vertical_fov(projection),
-                    },
-                );
-            }
+            display_scale.set_mode(mode);
+            retarget_focused_body_for_scale_mode(
+                navigation,
+                *display_scale,
+                presentation,
+                body_records,
+                FocusFrame {
+                    elapsed_seconds: clock.elapsed_seconds(),
+                    viewport_size: physical_viewport,
+                    vertical_fov_rad: vertical_fov(projection),
+                },
+            );
         }
         GameAction::TogglePause => {
             let paused = !clock.is_paused();

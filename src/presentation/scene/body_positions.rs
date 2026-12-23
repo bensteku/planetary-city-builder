@@ -34,12 +34,15 @@ pub(super) fn update_body_positions(
     )
     .then_some(navigation.selected_body)
     .flatten();
-    let minor_zoom_active = navigation.minor_closeup_restore_scale().is_some();
-    let focused_parent_id = focused_body_id.and_then(|body_id| {
+    let focused_body_link = focused_body_id.and_then(|body_id| {
         let body_link = presentation
             .bodies
             .iter()
             .find(|body| body.body_id == body_id)?;
+        Some(body_link)
+    });
+    let minor_zoom_active = focused_body_link.is_some_and(|body| body.kind == BodyKind::MinorMoon);
+    let focused_parent_id = focused_body_link.and_then(|body_link| {
         let body = body_records.get(body_link.domain_entity).ok()?;
         matches!(
             body.kind,
@@ -48,13 +51,7 @@ pub(super) fn update_body_positions(
         .then_some(body.parent)
         .flatten()
     });
-    let focused_major_moon_host_id = focused_body_id
-        .and_then(|focused_id| {
-            presentation
-                .bodies
-                .iter()
-                .find(|candidate| candidate.body_id == focused_id)
-        })
+    let focused_major_moon_host_id = focused_body_link
         .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
         .and(focused_parent_id);
     let stellar_visual_scale_groups =

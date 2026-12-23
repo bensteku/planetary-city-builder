@@ -41,28 +41,22 @@ pub(super) fn update_orbit_visuals(
     )
     .then_some(navigation.selected_body)
     .flatten();
-    let focused_major_moon_host_id = focused_body_id
-        .and_then(|focused_id| {
-            presentation
-                .bodies
-                .iter()
-                .find(|candidate| candidate.body_id == focused_id)
-        })
+    let focused_body = focused_body_id.and_then(|focused_id| {
+        presentation
+            .bodies
+            .iter()
+            .find(|candidate| candidate.body_id == focused_id)
+    });
+    let minor_zoom_active = focused_body.is_some_and(|focused| focused.kind == BodyKind::MinorMoon);
+    let focused_major_moon_host_id = focused_body
         .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
         .and_then(|focused| focused.parent_index)
         .and_then(|parent_index| presentation.bodies.get(parent_index))
         .map(|parent| parent.body_id);
-    let focused_major_moon_orbit_scale = focused_body_id
-        .and_then(|focused_id| {
-            presentation
-                .bodies
-                .iter()
-                .find(|candidate| candidate.body_id == focused_id)
-        })
+    let focused_major_moon_orbit_scale = focused_body
         .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
         .map(|focused| focused.presentation_orbit_scale_factor)
         .filter(|scale| scale.is_finite() && *scale > 0.0);
-    let minor_zoom_active = navigation.minor_closeup_restore_scale().is_some();
     let visible_body_count = if ui_overlays.visible {
         presentation.bodies.len()
     } else {
@@ -155,7 +149,7 @@ pub(super) fn update_orbit_visuals(
         };
         let map_offset = |physical_offset: OrbitalPosition| {
             if presentation.render_frame.physical_mapping_active
-                && presentation.minor_body_local_view.is_some()
+                && presentation.minor_body_closeup.is_some()
                 && body.kind == BodyKind::MinorMoon
                 && orbit_parent_body.is_some_and(|parent| {
                     matches!(

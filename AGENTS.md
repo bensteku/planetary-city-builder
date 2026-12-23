@@ -23,6 +23,8 @@ For every feature, expose every supported feature-level action and state manipul
 
 The HTTP interface is opt-in, development-only and loopback-bound. Expose only the allowlisted `game.*` API; do not expose arbitrary code execution or generic ECS/resource mutation. Follow [the command-control guide](docs/command-control.md) and the shared action design in [technical architecture](docs/design/technical-architecture.md).
 
+Document every addition or change to a development keyboard toggle or shortcut in [the development key toggles reference](docs/dev-key-toggles.md) in the same change. Keep the listed key, conditions and effect aligned with the implementation.
+
 ## Module size and organization
 
 - Organize Rust source into cohesive, domain- or functionality-based modules. Each file should have a clear responsibility; avoid arbitrary line shuffling, generic catch-all modules, oversized `mod.rs` files and giant functions.
