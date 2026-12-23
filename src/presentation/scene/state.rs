@@ -132,6 +132,8 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation::scene) local_orbit_bound: f32,
     /// Dimensionless multiplier on this body's already-mapped display-space orbit offset.
     pub(in crate::presentation) local_orbit_display_scale: f32,
+    /// Dimensionless presentation-layout clearance multiplier for this body's orbit offset.
+    pub(in crate::presentation) orbit_clearance_scale: f32,
     /// Display-space distance / physical distance in display units; convert meter offsets by dividing by METERS_PER_DISPLAY_UNIT first.
     pub(in crate::presentation) presentation_orbit_scale_factor: f64,
     pub(in crate::presentation) domain_entity: Entity,
@@ -243,6 +245,21 @@ pub(in crate::presentation) struct PresentationFrame {
     pub(in crate::presentation) id: OrbitalFrameId,
     pub(in crate::presentation) domain_entity: Entity,
     pub(in crate::presentation::scene) parent_frame_index: Option<usize>,
+    /// Dimensionless presentation-layout clearance multiplier for this frame's orbit offset.
+    pub(in crate::presentation) orbit_clearance_scale: f32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(in crate::presentation::scene) enum LayoutNode {
+    Body(usize),
+    Frame(usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::presentation::scene) struct LayoutChild {
+    pub(in crate::presentation::scene) parent: LayoutNode,
+    pub(in crate::presentation::scene) node: LayoutNode,
+    pub(in crate::presentation::scene) semi_major_axis_m: f64,
 }
 
 #[derive(Resource, Default)]
@@ -267,6 +284,10 @@ pub(in crate::presentation) struct PresentationState {
     pub(in crate::presentation::scene) frame_orbit_bounds: Vec<f32>,
     /// Cumulative root-relative extent through each body's surface and generated ring.
     pub(in crate::presentation::scene) orbit_bounds: Vec<f32>,
+    /// Reused scratch storage for bottom-up presentation layout clearance.
+    pub(in crate::presentation::scene) layout_children: Vec<LayoutChild>,
+    pub(in crate::presentation::scene) body_layout_extents: Vec<f32>,
+    pub(in crate::presentation::scene) frame_layout_extents: Vec<f32>,
     pub(in crate::presentation::scene) system_pan_radius: f32,
     pub(in crate::presentation) render_frame: RenderFrameState,
     pub(in crate::presentation) minor_body_closeup: Option<MinorBodyCloseup>,

@@ -1,10 +1,16 @@
-use super::{ring_aware_orbits::scale_orbital_offset, state::PresentationState};
+use super::ring_aware_orbits::scale_orbital_offset;
+use super::state::PresentationState;
+use crate::presentation::ScaleMode;
 use crate::universe::{BodyId, BodyKind, OrbitalPosition};
 
 pub(super) fn apply_focused_major_moon_positions(
     focused_body_id: Option<BodyId>,
+    scale_mode: ScaleMode,
     presentation: &mut PresentationState,
 ) {
+    if scale_mode == ScaleMode::Presentation {
+        return;
+    }
     let Some(focused_body_id) = focused_body_id else {
         return;
     };

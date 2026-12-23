@@ -163,7 +163,8 @@ pub(super) fn update_orbit_visuals(
                     DisplayScale::PHYSICAL_RADIUS_MULTIPLIER,
                 );
             }
-            if body.kind == BodyKind::MinorMoon
+            if display_scale.mode() != ScaleMode::Presentation
+                && body.kind == BodyKind::MinorMoon
                 && body.parent == focused_major_moon_host_id
                 && let Some(scale) = focused_major_moon_orbit_scale
             {
@@ -178,7 +179,7 @@ pub(super) fn update_orbit_visuals(
                     presentation_radius,
                     body_orbit_blend,
                     orbit_mapping,
-                )
+                ) * body_link.orbit_clearance_scale
             } else {
                 display_scale.map_orbital_offset_blended(
                     physical_offset,
@@ -187,6 +188,7 @@ pub(super) fn update_orbit_visuals(
                     presentation_radius,
                     body_orbit_blend,
                 ) * orbit_mapping.orbit_display_scale
+                    * body_link.orbit_clearance_scale
             }
         };
         adaptive_orbit_path_points(

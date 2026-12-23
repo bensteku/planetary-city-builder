@@ -16,6 +16,7 @@ mod navigation;
 mod orbit_visuals;
 mod physical_record_edits;
 mod position_update;
+mod presentation_layout;
 mod proxy_update;
 mod regeneration;
 mod ring_aware_orbits;

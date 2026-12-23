@@ -3,6 +3,7 @@ use super::{
     body_positions::update_body_positions,
     camera_aim::camera_transform,
     frame_positions::update_frame_positions,
+    presentation_layout::update_orbit_clearance_scales,
     state::{MinorBodyCloseup, PresentationState},
 };
 use crate::presentation::{
@@ -35,6 +36,12 @@ pub(super) fn update_scene_positions(
     };
     display_scale.advance_adaptive_context_spacing_scale(time.delta_secs(), target_spacing_scale);
     let context_spacing_scale = display_scale.adaptive_context_spacing_scale();
+    update_orbit_clearance_scales(
+        &display_scale,
+        &mut presentation,
+        &body_records,
+        &frame_records,
+    );
 
     presentation.display_positions.clear();
     presentation.system_display_positions.clear();

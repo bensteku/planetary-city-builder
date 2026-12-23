@@ -308,6 +308,7 @@ pub(super) fn inspect_scene(
                 "physical_position_m": physical_position_m.map(|position| position.to_array()),
                 "display_radius": presentation.display_radii.get(index),
                 "local_orbit_display_scale": body.local_orbit_display_scale,
+                "orbit_clearance_scale": body.orbit_clearance_scale,
                 "mass_kg": record.mass_kg,
                 "mass_is_override": record.mass_is_override,
                 "radius_m": record.radius_m,
@@ -375,6 +376,7 @@ pub(super) fn inspect_scene(
                 "display_position": system_display_position,
                 "render_local_position": render_local_position.map(|position| position.to_array()),
                 "physical_position_m": physical_position_m.map(|position| position.to_array()),
+                "orbit_clearance_scale": frame.orbit_clearance_scale,
             }))
         })
         .collect();

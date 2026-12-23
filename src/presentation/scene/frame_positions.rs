@@ -52,7 +52,8 @@ pub(super) fn update_frame_positions(
                             0.0,
                             0.0,
                             display_scale.blend(),
-                        ) * context_spacing_scale;
+                        ) * context_spacing_scale
+                            * frame_link.orbit_clearance_scale;
                         (
                             parent_system_display + mapped_offset.as_dvec3(),
                             parent_physical + orbital_offset_dvec3(local_position_m),
@@ -87,6 +88,7 @@ pub(super) fn update_frame_positions(
                 )
                 .length()
                 * context_spacing_scale
+                * frame_link.orbit_clearance_scale
         });
         push_frame_position(presentation, system_display_position, physical_position);
         presentation

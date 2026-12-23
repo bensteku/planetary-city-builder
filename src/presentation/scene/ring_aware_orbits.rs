@@ -67,9 +67,8 @@ pub(super) fn moon_orbit_mapping(
     }
 }
 
-/// Map ring-host minor moons with the same host-relative scale used by the visible ring radii.
-/// The rendered host radius already blends from its adaptive radius to its physical radius, so
-/// scaling the moon orbit by that same radius keeps gaps and bands registered throughout zoom.
+/// Keep Presentation minor-moon positions tied to their physical host-radius ratios. Adaptive
+/// ring-host moonlets retain their existing shared mapping with the visible ring radii.
 pub(super) fn map_moon_orbit_offset(
     display_scale: &DisplayScale,
     physical_offset: OrbitalPosition,
@@ -83,9 +82,10 @@ pub(super) fn map_moon_orbit_offset(
         host.ring_generation.as_ref(),
         Some(RingGenerationOutcome::Generated { .. })
     );
-    if display_scale.mode() == ScaleMode::Adaptive
+    let host_local_mapping = display_scale.mode() == ScaleMode::Presentation
+        || (display_scale.mode() == ScaleMode::Adaptive && has_generated_ring);
+    if host_local_mapping
         && moon.kind == BodyKind::MinorMoon
-        && has_generated_ring
         && host.radius_m.is_finite()
         && host.radius_m > 0.0
         && mapping.parent_display_radius.is_finite()

@@ -144,6 +144,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             id: frame.id,
             domain_entity,
             parent_frame_index,
+            orbit_clearance_scale: 1.0,
         });
     }
     presentation.bodies.reserve(bodies.len());
@@ -159,6 +160,11 @@ pub(in crate::presentation::scene) fn populate_presentation(
         .reserve(frame_count);
     presentation.frame_physical_positions_m.reserve(frame_count);
     presentation.frame_orbit_bounds.reserve(frame_count);
+    presentation
+        .layout_children
+        .reserve(bodies.len() + frame_count);
+    presentation.body_layout_extents.resize(bodies.len(), 0.0);
+    presentation.frame_layout_extents.resize(frame_count, 0.0);
 
     let stellar_luminosity_w = bodies
         .iter()
@@ -295,6 +301,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             presentation_radius,
             local_orbit_bound: 0.0,
             local_orbit_display_scale: 1.0,
+            orbit_clearance_scale: 1.0,
             presentation_orbit_scale_factor: 1.0,
             domain_entity,
             proxy_entity,

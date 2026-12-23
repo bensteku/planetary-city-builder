@@ -1,6 +1,6 @@
 use super::ring_aware_orbits::{MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping};
 use super::{
-    apparent_extent::rendered_body_extent, appearance::presentation_illumination_gain,
+    apparent_extent::body_visual_extent, appearance::presentation_illumination_gain,
     camera_aim::camera_transform, state::PresentationState,
     stellar_visual_scale::StellarVisualScaleGroups,
 };
@@ -178,7 +178,9 @@ pub(super) fn update_body_positions(
                 parent_display_radius: 0.0,
                 orbit_display_scale: 1.0,
             });
-        presentation.bodies[index].local_orbit_display_scale = orbit_mapping.orbit_display_scale;
+        let orbit_clearance_scale = presentation.bodies[index].orbit_clearance_scale;
+        presentation.bodies[index].local_orbit_display_scale =
+            orbit_mapping.orbit_display_scale * orbit_clearance_scale;
 
         let orbit_positions = match (parent_index, parent_frame_index, body.orbit) {
             (Some(parent_index), None, Some(orbit)) => {
@@ -200,7 +202,8 @@ pub(super) fn update_body_positions(
                                 presentation_radius,
                                 body_orbit_blend,
                                 orbit_mapping,
-                            ) * spacing_scale;
+                            ) * spacing_scale
+                                * orbit_clearance_scale;
                             (
                                 parent_system_display_position + mapped_offset.as_dvec3(),
                                 parent_physical_position_m
@@ -253,7 +256,8 @@ pub(super) fn update_body_positions(
                                 0.0,
                                 presentation_radius,
                                 body_orbit_blend,
-                            ) * context_spacing_scale;
+                            ) * context_spacing_scale
+                                * orbit_clearance_scale;
                             (
                                 parent_system_display_position + mapped_offset.as_dvec3(),
                                 parent_physical_position_m
@@ -392,17 +396,23 @@ pub(super) fn update_body_positions(
                 ) * orbit_mapping.orbit_display_scale
             };
             let spacing_scale = if is_moon { 1.0 } else { context_spacing_scale };
-            mapped_apoapsis.length() * spacing_scale
+            mapped_apoapsis.length() * spacing_scale * orbit_clearance_scale
         });
         presentation.bodies[index].local_orbit_bound = local_orbit_bound;
-        let orbit_bound =
-            parent_bound + local_orbit_bound + rendered_body_extent(body, display_radius);
+        let orbit_bound = parent_bound
+            + local_orbit_bound
+            + body_visual_extent(
+                body,
+                display_radius,
+                presentation.bodies[index].interaction_envelope,
+            );
         presentation.orbit_bounds.push(orbit_bound);
         presentation.system_pan_radius = presentation.system_pan_radius.max(orbit_bound);
     }
 
     super::focused_major_moon_positions::apply_focused_major_moon_positions(
         focused_body_id,
+        display_scale.mode(),
         presentation,
     );
 

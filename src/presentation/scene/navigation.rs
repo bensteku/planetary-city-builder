@@ -387,7 +387,8 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
                 orbit_mapping.parent_display_radius,
                 body_link.presentation_radius,
                 orbit_blend,
-            ) * orbit_mapping.orbit_display_scale;
+            ) * orbit_mapping.orbit_display_scale
+                * body_link.orbit_clearance_scale;
             let parent_radius = display_scale.map_body_radius_blended(
                 parent.radius_m,
                 parent.kind,
