@@ -5,6 +5,7 @@ use super::appearance::{
 };
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use super::ring_wake_diagnostics::RingWakeDiagnostics;
+use super::unresolved_visibility::UnresolvedMarkerEvaluationStatus;
 use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -143,9 +144,26 @@ pub(in crate::presentation) struct PresentationBody {
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) lighting_gain: f32,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) stellar_illumination_visibility: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) projected_diameter_px: f32,
     #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
     pub(in crate::presentation) reflected_pixel_flux_estimate: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) conservative_upper_bound_pixel_flux_estimate: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) unresolved_marker_evaluation_status:
+        UnresolvedMarkerEvaluationStatus,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) detailed_star_evaluations: u8,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) stellar_point_cue_weight: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) stellar_point_cue_linear_intensity: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) stellar_camera_visibility: f32,
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) stellar_mesh_emission_weight: f32,
     pub(in crate::presentation) unresolved_marker_alpha: f32,
     pub(in crate::presentation::scene) material: Option<Handle<SolarMappedMaterial>>,
     pub(in crate::presentation::scene) star_surface_material: Option<Handle<StarSurfaceMaterial>>,

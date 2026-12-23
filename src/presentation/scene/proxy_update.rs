@@ -11,11 +11,13 @@ use super::{
         sphere_lod_for_projected_diameter,
     },
     navigation::vertical_fov,
-    parent_shadow::parent_shadow_uniform,
+    screen_space_cues::stellar_emission_weights,
     state::{
         MutableBodyRenderProxies, PresentationState, PrimaryWindowSingle, SceneCameraSingle,
         SharedSphereMeshes,
     },
+    stellar_eclipse::STAR_POINT_FADE_START_DIAMETER_PX,
+    stellar_shadow::StellarShadowIndex,
     unresolved_visibility::evaluate_unresolved_marker,
 };
 use crate::presentation::DisplayScale;
@@ -38,6 +40,7 @@ pub(super) fn update_body_proxies(
     mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
     mut star_atmosphere_materials: ResMut<Assets<StarAtmosphereMaterial>>,
     metadata: Res<GeneratedSystemMetadata>,
+    shadow_index: Res<StellarShadowIndex>,
     body_records: Query<&BodyRecord>,
     mut render_proxies: MutableBodyRenderProxies,
 ) {
@@ -50,18 +53,34 @@ pub(super) fn update_body_proxies(
     let active_camera_transform = presentation.render_frame.camera_local_transform;
     let camera_position = active_camera_transform.translation;
     let view_direction = active_camera_transform.forward().as_vec3();
+    let clip_from_world =
+        camera.clip_from_view() * Mat4::from(active_camera_transform.compute_affine().inverse());
     let simulated_frame_delta_seconds = if clock.is_paused() {
         0.0
     } else {
         (clock.time_scale() * time.delta_secs_f64()).max(0.0)
     };
     for index in 0..presentation.bodies.len() {
-        let body_link = &presentation.bodies[index];
-        let body_id = body_link.body_id;
-        let proxy_entity = body_link.proxy_entity;
-        let Ok(body) = body_records.get(body_link.domain_entity) else {
+        let (body_id, proxy_entity, domain_entity, body_kind) = {
+            let body_link = &presentation.bodies[index];
+            (
+                body_link.body_id,
+                body_link.proxy_entity,
+                body_link.domain_entity,
+                body_link.kind,
+            )
+        };
+        let Ok(body) = body_records.get(domain_entity) else {
             continue;
         };
+        let (stellar_shadows, stellar_illumination_visibility) = if body_kind == BodyKind::Star {
+            (Default::default(), 1.0)
+        } else {
+            shadow_index.uniform_for_receiver(index, false, &presentation)
+        };
+        presentation.bodies[index].stellar_illumination_visibility =
+            stellar_illumination_visibility;
+        let body_link = &presentation.bodies[index];
         let display_position = presentation.display_positions[index];
         let physical_position_m = presentation.physical_positions_m[index];
         let display_radius = presentation.display_radii[index];
@@ -78,12 +97,6 @@ pub(super) fn update_body_proxies(
             physical_offset.y,
             physical_offset.z,
         );
-        let parent_shadow = parent_shadow_uniform(
-            body_link.kind,
-            body_link.parent_index,
-            &presentation,
-            &body_records,
-        );
         let orientation = body
             .spin
             .orientation_at_seconds(clock.elapsed_seconds())
@@ -99,6 +112,7 @@ pub(super) fn update_body_proxies(
             index,
             projected_diameter_px,
             camera_position,
+            clip_from_world,
             &presentation,
             &body_records,
         );
@@ -147,6 +161,12 @@ pub(super) fn update_body_proxies(
             smoothstep01((projected_diameter_px - 360.0) / (820.0 - 360.0))
         } else {
             0.0
+        };
+        let (star_mesh_emission_weight, star_point_cue_weight) = if body_link.kind == BodyKind::Star
+        {
+            stellar_emission_weights(projected_diameter_px)
+        } else {
+            (1.0, 0.0)
         };
         let jet_phases = if body_link.kind == BodyKind::GasGiant {
             evaluate_jet_phases(
@@ -197,7 +217,7 @@ pub(super) fn update_body_proxies(
                 let params = &material.extension.params;
                 params.position_transform != position_transform
                     || params.illumination.x != body_link.lighting_gain
-                    || params.parent_shadow != parent_shadow
+                    || params.stellar_shadows != stellar_shadows
                     || params.gas_flow != gas_flow
                     || params.gas_motion != gas_motion
                     || params.jet_speed_profiles != jet_phases.profiles
@@ -211,7 +231,7 @@ pub(super) fn update_body_proxies(
             let params = &mut material.extension.params;
             params.position_transform = position_transform;
             params.illumination.x = body_link.lighting_gain;
-            params.parent_shadow = parent_shadow;
+            params.stellar_shadows = stellar_shadows;
             params.gas_flow = gas_flow;
             params.gas_motion = gas_motion;
             params.jet_speed_profiles = jet_phases.profiles;
@@ -255,7 +275,12 @@ pub(super) fn update_body_proxies(
             params.surface.z = StarSurfaceUniform::hull_phase_for_elapsed_days(elapsed_days);
             params.update_activity_for_elapsed_days(input, elapsed_days);
             params.update_active_region_phases(elapsed_days);
-            params.lod = Vec4::new(mesh_morph, star_close_detail, star_ultra_close_detail, 0.0);
+            params.lod = Vec4::new(
+                mesh_morph,
+                star_close_detail,
+                star_ultra_close_detail,
+                star_mesh_emission_weight,
+            );
         }
         if let Some(effects) = &body_link.star_atmosphere
             && let Some(input) = star_presentation_input(metadata.seed, body)
@@ -294,7 +319,13 @@ pub(super) fn update_body_proxies(
             render_proxies.get_mut(proxy_entity)
         {
             debug_assert_eq!(proxy.body_id, body_id);
-            *visibility = Visibility::Visible;
+            *visibility = if body_link.kind == BodyKind::Star
+                && projected_diameter_px <= STAR_POINT_FADE_START_DIAMETER_PX
+            {
+                Visibility::Hidden
+            } else {
+                Visibility::Visible
+            };
             if proxy.mesh_lod_index != mesh_lod_index || mesh.0 != mesh_handle {
                 mesh.0 = mesh_handle;
                 proxy.mesh_lod_index = mesh_lod_index;
@@ -309,8 +340,16 @@ pub(super) fn update_body_proxies(
             );
         }
         presentation.bodies[index].projected_diameter_px = projected_diameter_px;
+        presentation.bodies[index].stellar_mesh_emission_weight = star_mesh_emission_weight;
+        presentation.bodies[index].stellar_point_cue_weight = star_point_cue_weight;
         presentation.bodies[index].reflected_pixel_flux_estimate =
             unresolved_marker.reflected_pixel_flux_estimate;
+        presentation.bodies[index].conservative_upper_bound_pixel_flux_estimate =
+            unresolved_marker.conservative_upper_bound_pixel_flux_estimate;
+        presentation.bodies[index].unresolved_marker_evaluation_status =
+            unresolved_marker.evaluation_status;
+        presentation.bodies[index].detailed_star_evaluations =
+            unresolved_marker.detailed_star_evaluations;
         presentation.bodies[index].unresolved_marker_alpha = unresolved_marker.marker_alpha;
     }
 }

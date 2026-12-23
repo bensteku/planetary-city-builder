@@ -147,11 +147,13 @@ pub(in crate::presentation::scene) fn apply_game_action(
                     Some((framing_distance - body_depth_from_target).max(1.0e-5))
                 })
                 .unwrap_or(10.0);
+            let overview_maximum_distance = navigation.overview_max_distance();
             navigation.zoom(
                 wheel_steps,
                 anchor_position,
                 presentation.render_frame.origin_display,
                 overview_minimum_distance,
+                overview_maximum_distance,
                 body_candidates(presentation),
             );
         }

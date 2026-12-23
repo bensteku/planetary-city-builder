@@ -13,6 +13,7 @@ mod star_corona;
 mod star_jets;
 mod star_spots;
 mod star_surface;
+mod stellar_shadow;
 mod storm_motion;
 mod surface;
 mod surface_features;
@@ -24,8 +25,8 @@ pub(in crate::presentation) use cloud_wind::{
 };
 pub(in crate::presentation) use jet_phase::{JetPhaseUniforms, evaluate_jet_phases};
 pub(in crate::presentation::scene) use lighting::{
-    DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, ParentShadowUniform,
-    SolarMappedLighting, SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
+    DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR_SRGB, SolarMappedLighting,
+    SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
     presentation_illumination_gain, solar_luminous_power_lm,
 };
 pub(in crate::presentation::scene) use ring_material::RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS;
@@ -55,6 +56,10 @@ pub(in crate::presentation) use star_spots::{
 };
 pub(in crate::presentation::scene) use star_surface::{
     StarSurfaceMaterial, StarSurfaceUniform, star_surface_material,
+};
+pub(in crate::presentation::scene) use stellar_shadow::{
+    MAX_RING_SHADOWS_PER_STAR, MAX_SPHERE_SHADOWS_PER_STAR, StellarRingShadowUniform,
+    StellarShadowUniform,
 };
 pub(in crate::presentation) use storm_motion::{StormMotionUniforms, evaluate_storm_motion};
 pub(in crate::presentation::scene) use surface::{SurfaceAppearance, surface_appearance};

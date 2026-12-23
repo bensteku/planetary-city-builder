@@ -2,13 +2,16 @@ use super::{
     camera_aim::{body_system_display_position, camera_transform},
     ring_aware_orbits::moon_orbit_mapping,
     state::{
-        MutableSceneCamera, MutableSelectionIndicator, PresentationState, SelectionIndicator,
-        UiOverlayState,
+        MutableSceneCamera, MutableSelectionIndicator, PresentationState, PrimaryWindowSingle,
+        SceneCameraSingle, SelectionIndicator, UiOverlayState,
     },
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
-    navigation::{CameraPose, FocusTarget, NavigationMode, NavigationState, PickCandidate},
+    navigation::{
+        CameraPose, FocusTarget, NavigationMode, NavigationState, PickCandidate,
+        overview_max_distance,
+    },
 };
 use crate::universe::{BodyId, BodyKind, BodyRecord};
 use bevy::math::DVec3;
@@ -31,13 +34,26 @@ pub(in crate::presentation::scene) fn body_candidates(
 
 pub(in crate::presentation::scene) fn advance_navigation_state(
     time: Res<Time<Real>>,
+    camera: SceneCameraSingle,
+    window: PrimaryWindowSingle,
     mut navigation: ResMut<NavigationState>,
     mut presentation: ResMut<PresentationState>,
     body_records: Query<&BodyRecord>,
 ) {
+    let (camera, _, projection) = *camera;
     let anchor_position = navigation_anchor_position(&navigation, &presentation, &body_records);
     navigation.update_overview_target_for_system(presentation.system_pan_radius);
     navigation.advance(time.delta_secs(), anchor_position);
+    let viewport = camera
+        .physical_viewport_size()
+        .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
+    let maximum_distance = overview_max_distance(
+        presentation.system_pan_radius,
+        navigation.pose.target,
+        vertical_fov(projection),
+        viewport.as_vec2(),
+    );
+    navigation.update_overview_max_distance(maximum_distance, time.delta_secs());
     presentation.render_frame.camera_local_transform = camera_transform(&navigation, &presentation);
 }
 

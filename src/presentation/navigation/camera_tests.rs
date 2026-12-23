@@ -1,3 +1,4 @@
+use super::super::camera_pose::overview_max_distance;
 use super::*;
 use crate::universe::SystemId;
 
@@ -216,13 +217,83 @@ fn focus_keeps_the_same_body_and_local_view_after_rebasing() {
 #[test]
 fn zoom_is_exponential_and_clamped_to_safe_bounds() {
     let mut pose = CameraPose::overview_default();
-    pose.zoom(1.0, OVERVIEW_MIN_DISTANCE);
+    pose.zoom(1.0, OVERVIEW_MIN_DISTANCE, BASE_MAX_CAMERA_DISTANCE);
     let once = pose.distance;
-    pose.zoom(1.0, OVERVIEW_MIN_DISTANCE);
+    pose.zoom(1.0, OVERVIEW_MIN_DISTANCE, BASE_MAX_CAMERA_DISTANCE);
     assert!((pose.distance / once - once / 180.0).abs() < 1.0e-5);
 
-    pose.zoom(10_000.0, OVERVIEW_MIN_DISTANCE);
+    pose.zoom(10_000.0, OVERVIEW_MIN_DISTANCE, BASE_MAX_CAMERA_DISTANCE);
     assert_eq!(pose.distance, OVERVIEW_MIN_DISTANCE);
-    pose.zoom(-10_000.0, OVERVIEW_MIN_DISTANCE);
-    assert_eq!(pose.distance, MAX_CAMERA_DISTANCE);
+    pose.zoom(-10_000.0, OVERVIEW_MIN_DISTANCE, BASE_MAX_CAMERA_DISTANCE);
+    assert_eq!(pose.distance, BASE_MAX_CAMERA_DISTANCE);
+}
+
+#[test]
+fn overview_max_distance_fits_the_system_in_the_limiting_viewport_dimension() {
+    let vertical_fov = std::f32::consts::FRAC_PI_4;
+    let wide_viewport = Vec2::new(1920.0, 1080.0);
+    let wide_limit = overview_max_distance(3_000.0, DVec3::ZERO, vertical_fov, wide_viewport);
+    assert!(wide_limit > BASE_MAX_CAMERA_DISTANCE);
+    let limiting_half_angle = (0.8 * (vertical_fov * 0.5).tan()).atan();
+    let expected_limit = 3_000.0 / limiting_half_angle.sin();
+    assert!((wide_limit - expected_limit).abs() < 1.0e-3);
+
+    let portrait_limit =
+        overview_max_distance(3_000.0, DVec3::ZERO, vertical_fov, Vec2::new(600.0, 1200.0));
+    assert!(portrait_limit > wide_limit);
+
+    let panned_limit = overview_max_distance(
+        3_000.0,
+        DVec3::new(3_000.0, 0.0, 0.0),
+        vertical_fov,
+        wide_viewport,
+    );
+    assert!(panned_limit > wide_limit);
+}
+
+#[test]
+fn overview_at_maximum_tracks_scale_bounds_until_zoomed_back_in() {
+    let mut navigation = NavigationState::default();
+    navigation.zoom(
+        -10_000.0,
+        None,
+        DVec3::ZERO,
+        OVERVIEW_MIN_DISTANCE,
+        BASE_MAX_CAMERA_DISTANCE,
+        std::iter::empty(),
+    );
+    assert!(navigation.is_at_overview_max_distance());
+
+    navigation.update_overview_max_distance(4_000.0, 0.016);
+    assert_eq!(navigation.pose.distance, 4_000.0);
+    assert!(navigation.is_at_overview_max_distance());
+
+    navigation.zoom(
+        1.0,
+        None,
+        DVec3::ZERO,
+        OVERVIEW_MIN_DISTANCE,
+        4_000.0,
+        std::iter::empty(),
+    );
+    assert!(!navigation.is_at_overview_max_distance());
+    let zoomed_in_distance = navigation.pose.distance;
+    navigation.update_overview_max_distance(8_000.0, 0.016);
+    assert_eq!(navigation.pose.distance, zoomed_in_distance);
+}
+
+#[test]
+fn overview_distance_eases_back_to_a_smaller_scale_limit() {
+    let mut navigation = NavigationState::default();
+    navigation.pose.distance = 4_000.0;
+    navigation.update_overview_max_distance(2_000.0, 0.1);
+    assert!(navigation.pose.distance < 4_000.0);
+    assert!(navigation.pose.distance > 2_000.0);
+    assert!(!navigation.is_at_overview_max_distance());
+
+    for _ in 0..100 {
+        navigation.update_overview_max_distance(2_000.0, 0.1);
+    }
+    assert_eq!(navigation.pose.distance, 2_000.0);
+    assert!(navigation.is_at_overview_max_distance());
 }

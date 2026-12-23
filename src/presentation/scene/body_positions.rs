@@ -445,6 +445,8 @@ pub(super) fn update_body_positions(
             presentation,
             body_records,
         );
+        // The scale-aware shadow index updates this after render positions are finalized.
+        presentation.bodies[index].stellar_illumination_visibility = 1.0;
     }
 }
 

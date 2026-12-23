@@ -20,6 +20,8 @@ Gas giants retain their own appearance goals. Their calmer-looking sphere presen
 
 Granulation, spots, flares, loops, corona and related motion are decorative. They do not model stellar weather, alter orbits, change gameplay state or modulate a planet’s illumination based on individual visible events. The authoritative star record determines its position, luminosity and other physical properties. Those properties determine where scene lighting originates and its physical color and intensity. The rendered surface is not the source of truth for lighting.
 
+Geometric occultations are a separate visibility calculation. Another star may temporarily block some of a source star’s apparent disk from a camera or a receiving body. This changes the visible or received flux for that viewpoint, while the source star’s authoritative luminosity and emitted color remain unchanged.
+
 The star’s visible RGB appearance and the light delivered to other scene objects may need separate display treatments. Exposure, tone mapping and deliberate emissive presentation must not silently change the authoritative luminosity or spectrum.
 
 ### 1.3 First prototype
@@ -110,6 +112,8 @@ These goals are part of the wider star design, separate from the first surface-s
 
 Users should be able to bias generation parameters independently or through blendable profiles. Examples include increasing the share of Sun-like stars and changing the frequency of binary or ternary systems. These weights are generation preferences; they should blend the underlying distributions rather than averaging finished systems. Preserve deterministic generation and provenance as required by [world-generation design](../design/world-generation.md).
 
+The optional Cinematic highlight setting is a separate composition-level guarantee: it can surface a stable close-pair binary or hierarchical triple without changing the ordinary stellar population or these profile weights. See [cinematic generation and highlight systems](../design/world-generation.md#53-cinematic-generation-and-highlight-systems).
+
 Single stars, binaries and hierarchical triples are already represented in the physical model. Each visible star should render as an independently seeded component at its analytic position, and each contributes scene lighting from its own physical properties. A combined glow may be a presentation effect, but it does not merge their authoritative identities or light sources.
 
 Black holes and neutron stars are **DEFERRED** until ordinary star generation and system presentation are established. They may become weighted center-object choices in a later generation model. Their accretion disks, jets, lensing or other presentation require separate design; this document does not specify those renderers.
@@ -192,7 +196,7 @@ A first accepted star renderer should satisfy these visual and engineering check
 - Corona and several prominences visibly extend beyond the limb and retain spatial placement as the camera moves.
 - Different seeds produce distinct but stable appearance layouts; the same seed and star ID reproduce them.
 - Temperature or class changes produce a meaningful palette and profile change.
-- A star’s presentation effects never alter its physical record, orbit, gameplay state or lighting contribution.
+- A star’s surface presentation effects never alter its physical record, orbit, gameplay state or intrinsic emitted light. Geometric occultation may attenuate the flux received by a camera or body according to physical positions and radii.
 - Every star in a multiple system retains its own physical light source and visual identity.
 - Binary and hierarchical-triple components remain independently identifiable as their orbits progress, with each light source following its own star.
 

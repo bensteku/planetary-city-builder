@@ -2,9 +2,10 @@ use super::super::state::PresentationState;
 use super::cloud_wind::GAS_TEMPORAL_FILTER_STRENGTH;
 use super::gas_giant::{MAX_GAS_GIANT_BANDS, MAX_GAS_GIANT_STORMS};
 use super::ring_material::RingLightingUniform;
+use super::stellar_shadow::StellarShadowUniform;
 use super::{surface::SurfaceAppearance, surface_features::SURFACE_FEATURE_COUNT};
 use crate::presentation::DisplayScale;
-use crate::universe::{ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, MAX_STARS, SOLAR_LUMINOSITY_W};
+use crate::universe::{ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
 use bevy::material::OpaqueRendererMethod;
 use bevy::math::DVec3;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
@@ -52,17 +53,7 @@ pub(in crate::presentation::scene) struct SolarMappedUniform {
     pub(in crate::presentation::scene) lod: Vec4,
     pub(in crate::presentation::scene) features: [Vec4; SURFACE_FEATURE_COUNT],
     pub(in crate::presentation::scene) ring_lighting: RingLightingUniform,
-    pub(in crate::presentation::scene) parent_shadow: ParentShadowUniform,
-}
-
-#[derive(ShaderType, Reflect, Debug, Clone, Copy, Default, PartialEq)]
-pub(in crate::presentation::scene) struct ParentShadowUniform {
-    /// Parent center and radius in the current display coordinate frame.
-    pub(in crate::presentation::scene) host_position_radius: Vec4,
-    /// Star offsets from the parent, in parent radii; W stores angular radius.
-    pub(in crate::presentation::scene) star_offsets: [Vec4; MAX_STARS as usize],
-    /// Irradiance weights for up to MAX_STARS sources; W stores the source count.
-    pub(in crate::presentation::scene) star_weights: Vec4,
+    pub(in crate::presentation::scene) stellar_shadows: StellarShadowUniform,
 }
 
 impl SolarMappedUniform {
@@ -168,7 +159,7 @@ impl SolarMappedUniform {
             lod: Vec4::ZERO,
             features: appearance.features,
             ring_lighting: RingLightingUniform::default(),
-            parent_shadow: ParentShadowUniform::default(),
+            stellar_shadows: StellarShadowUniform::default(),
         }
     }
 }

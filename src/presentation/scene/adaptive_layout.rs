@@ -1,4 +1,4 @@
-use super::apparent_extent::{apparent_system_extent, rendered_body_extent};
+use super::apparent_extent::rendered_body_extent;
 use super::state::{PresentationBody, PresentationState};
 use crate::presentation::{
     DisplayScale,
@@ -6,6 +6,11 @@ use crate::presentation::{
 };
 use crate::universe::{BodyKind, BodyRecord, OrbitalPosition};
 use bevy::prelude::Query;
+
+#[path = "adaptive_layout/star_child_spacing.rs"]
+mod star_child_spacing;
+
+use star_child_spacing::star_child_planet_spacing_target;
 
 const ADAPTIVE_CONTEXT_GAP_FRACTION: f32 = 0.12;
 const ADAPTIVE_CONTEXT_MIN_GAP: f32 = 0.08;
@@ -64,13 +69,25 @@ pub(super) fn adaptive_focus_context_spacing_target(
     let has_body_parent = context_link.parent_index.is_some();
     let has_frame_parent = context_link.parent_frame_index.is_some();
     if !has_body_parent && !has_frame_parent {
-        return 1.0;
+        return star_child_planet_spacing_target(
+            context_index,
+            context_body,
+            display_scale,
+            presentation,
+            body_records,
+        );
     }
     let Some(context_orbit) = context_body.orbit else {
-        return 1.0;
+        return star_child_planet_spacing_target(
+            context_index,
+            context_body,
+            display_scale,
+            presentation,
+            body_records,
+        );
     };
 
-    let context_extent = apparent_system_extent(context_index, presentation, body_records);
+    let context_extent = rendered_body_extent(context_body, context_link.presentation_radius);
     let context_band = mapped_orbit_band(
         display_scale,
         context_body,
@@ -80,7 +97,7 @@ pub(super) fn adaptive_focus_context_spacing_target(
     );
 
     let mut target_scale = 1.0_f32;
-    for (candidate_index, candidate_link) in presentation.bodies.iter().enumerate() {
+    for candidate_link in &presentation.bodies {
         let is_same_body_parent_sibling =
             has_body_parent && candidate_link.parent_index == context_link.parent_index;
         let is_same_frame_sibling = has_frame_parent
@@ -101,15 +118,22 @@ pub(super) fn adaptive_focus_context_spacing_target(
         let Ok(candidate_body) = body_records.get(candidate_link.domain_entity) else {
             continue;
         };
-        let candidate_band = candidate_body.orbit.map_or((0.0, 0.0), |orbit| {
-            mapped_orbit_band(
-                display_scale,
-                candidate_body,
-                candidate_link,
-                orbit.semi_major_axis_m,
-                orbit.eccentricity,
-            )
-        });
+        // A body's own orbit is measured from its parent. Treat a direct parent as the origin
+        // of that orbit instead of comparing the parent's unrelated orbit around its own parent.
+        let candidate_band =
+            if is_direct_parent || is_central_star && candidate_body.orbit.is_none() {
+                (0.0, 0.0)
+            } else {
+                candidate_body.orbit.map_or((0.0, 0.0), |orbit| {
+                    mapped_orbit_band(
+                        display_scale,
+                        candidate_body,
+                        candidate_link,
+                        orbit.semi_major_axis_m,
+                        orbit.eccentricity,
+                    )
+                })
+            };
         let Some(radial_gap) = disjoint_band_gap(context_band, candidate_band) else {
             // A shared radial band cannot be separated by uniformly scaling the system frame.
             continue;
@@ -118,21 +142,21 @@ pub(super) fn adaptive_focus_context_spacing_target(
             continue;
         }
 
-        let candidate_extent = if is_same_body_parent_sibling || is_same_frame_sibling {
-            apparent_system_extent(candidate_index, presentation, body_records)
-        } else {
-            let candidate_display_radius = presentation
-                .display_radii
-                .get(candidate_index)
-                .copied()
-                .unwrap_or(candidate_link.presentation_radius);
-            rendered_body_extent(candidate_body, candidate_display_radius)
-        };
+        let candidate_extent =
+            rendered_body_extent(candidate_body, candidate_link.presentation_radius);
         let combined_extent = context_extent + candidate_extent;
         let visual_gap =
             (combined_extent * ADAPTIVE_CONTEXT_GAP_FRACTION).max(ADAPTIVE_CONTEXT_MIN_GAP);
         target_scale = target_scale.max((combined_extent + visual_gap) / radial_gap);
     }
+
+    target_scale = target_scale.max(star_child_planet_spacing_target(
+        context_index,
+        context_body,
+        display_scale,
+        presentation,
+        body_records,
+    ));
 
     target_scale.clamp(1.0, MAX_ADAPTIVE_CONTEXT_SPACING_SCALE)
 }

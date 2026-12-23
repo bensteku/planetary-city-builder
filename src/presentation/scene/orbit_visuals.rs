@@ -5,7 +5,6 @@ use super::{
         MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
     },
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight, UiOverlayState},
-    unresolved_visibility::draw_unresolved_markers,
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -30,7 +29,7 @@ pub(super) fn update_orbit_visuals(
     mut gizmos: Gizmos,
     mut orbit_points: Local<Vec<Vec3>>,
 ) {
-    let (camera, _, projection) = *camera;
+    let (camera, _, _) = *camera;
     let camera_transform = GlobalTransform::from(presentation.render_frame.camera_local_transform);
     let viewport_size = camera
         .physical_viewport_size()
@@ -213,15 +212,6 @@ pub(super) fn update_orbit_visuals(
         );
         gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));
     }
-
-    draw_unresolved_markers(
-        camera,
-        &camera_transform,
-        projection,
-        viewport_size.y as f32,
-        &presentation,
-        &mut gizmos,
-    );
 
     for (star_light, mut transform, mut light) in &mut star_lights {
         let Some(body_index) = presentation

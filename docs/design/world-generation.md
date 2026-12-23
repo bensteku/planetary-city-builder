@@ -28,7 +28,17 @@ Generation pipeline, from coarser to finer:
 
 The first milestone implements only the relevant subset of astronomy and simple visual generation. Subsequent milestones introduce global geographical and environmental models. Not every property needs to be physically simulated; a coherent generated approximation is preferable to an expensive scientific model that does not improve the game.
 
-### 5.3 Orbits and time
+### 5.3 Cinematic generation and highlight systems
+
+**DECIDED — realism-biased defaults with optional highlights.** Ordinary universe generation uses realism-biased profiles and distributions. These remain the basis of bulk generation whether the optional **Cinematic** setting is off or on; the setting must not upweight rare features in the ordinary population.
+
+When enabled, Cinematic ensures that generated content includes selected highlight systems or worlds alongside the ordinary population. It may expose feature subtoggles so players can request particular kinds of highlights independently. Examples include a stable close-pair binary or hierarchical triple with a planet from which both stars are conspicuous, and a scenic gas giant with especially expansive rings. Highlights are intentionally surfaced exceptions, not evidence that the underlying population commonly has those features.
+
+Keep the guarantee at the composition layer, separate from ordinary profile weights. Changing the Cinematic setting must not change the ordinary systems produced from the same seed, base settings and generator version. Highlight generation and selection must be deterministic and use isolated random streams. Highlights should retain coherent physical records and pass the same structural, numerical and applicable orbital-stability checks as ordinary content; the mode guarantees their presence or discovery, not altered stellar luminosities or invalid orbits.
+
+The exact guarantee scope (for example, per generated universe, batch or discovery set), number of highlights, subtoggle set, and whether the system selects constrained candidates or adds separately identified showcase content remain **OPEN**. If separately added content changes population totals, expose its provenance so population statistics can distinguish it from the ordinary generated sample.
+
+### 5.4 Orbits and time
 
 Use generation-time established orbits with cheap runtime position evaluation. Runtime orbital motion is a hierarchy of fixed Keplerian ellipses with analytical/semi-analytical phase evaluation; do not integrate gravitational interactions per frame. For generated scenarios, realistic profiles should favor plausible ordering, sizes, periods and non-intersecting orbital envelopes, but these are profile tendencies rather than universal hard limits. Major moons around hosts with generated rings must remain outside the complete ring annulus, including authored gaps, with conservative satellite-Hill clearance over their full eccentric orbit. Generation may use more involved calculations to derive the runtime parameters.
 
@@ -38,7 +48,7 @@ The physical model must represent multiple stars and moons, including hierarchic
 
 Keep physical values separate from profile preferences and display transforms. Realistic generation profiles should draw correlated stellar and orbital parameters from reference distributions (for example, stellar sequences and Solar-System-informed orbital ranges). A profile is a prior, not a locked system class: profiles may be blended, and explicit settings or ordinary random variation may yield unusual or unrealistic but representable systems. Structural validity and numerical safety are hard requirements; astrophysical plausibility is not. Generation may perform expensive calculations once to produce simple runtime parameters.
 
-### 5.4 Determinism and evolution
+### 5.5 Determinism and evolution
 
 The same seed, normalized settings and generation version must reproduce the same base world in the defined supported environment. Derive per-system, per-body and per-stage random streams from stable IDs and domain tags so unrelated generation order or parallel scheduling does not perturb existing objects. Use an explicitly chosen reproducible PRNG and stable seed derivation, not a process-randomized hash or an unspecified default RNG.
 
@@ -46,7 +56,7 @@ Record generator versions and parameters. Start with repeatability in a pinned b
 
 A seed is not a save format by itself. Future saves must preserve player modifications and any generated baseline data that cannot safely be reconstructed after generator changes. Versioned algorithms, baseline snapshots or migration policies are future choices; do not silently regenerate established worlds with incompatible rules.
 
-### 5.5 Celestial-body naming
+### 5.6 Celestial-body naming
 
 **DECIDED — generated names (not implemented).** Planets, moons and minor moons are intended to receive names by weighted random selection from offline, static name lists rather than from an online service. The lists may cover themes such as mythologies (Greek, Chinese, Mesopotamian, Polynesian and others), historical figures (including scientists, generals, statespeople and businesspeople), and cultural identities at both broad and local scales (for example, Italian, German, Bantu, Arabian, Venetian, Florentine or Singaporean).
 

@@ -10,6 +10,10 @@ use planetary_city_builder::{
     },
 };
 
+const STARTUP_SYSTEM_SEED: u64 = 1225;
+// Seed 453 gives a 4.50 AU S-type binary for close companion viewing.
+const BINARY_EVALUATION_SEED: u64 = 453;
+
 fn main() {
     let options = match parse_args() {
         Ok(options) => options,
@@ -19,7 +23,11 @@ fn main() {
         }
     };
     let generation_config = generation_config(options.evaluation_system);
-    let generated_system = generate_system(SystemId(1), 1225, &generation_config)
+    let seed = match options.evaluation_system {
+        Some(EvaluationSystem::Binary) => BINARY_EVALUATION_SEED,
+        _ => STARTUP_SYSTEM_SEED,
+    };
+    let generated_system = generate_system(SystemId(1), seed, &generation_config)
         .expect("the default system configuration is valid");
     let window_title = match options.evaluation_system {
         Some(EvaluationSystem::Binary) => "Planetary City-Builder | Binary Evaluation",

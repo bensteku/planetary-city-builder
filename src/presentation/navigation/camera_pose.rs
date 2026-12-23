@@ -2,7 +2,10 @@ use bevy::math::DVec3;
 use bevy::prelude::{Transform, Vec2, Vec3};
 
 const ORBIT_PITCH_LIMIT_RAD: f32 = 1.45;
-pub(super) const MAX_CAMERA_DISTANCE: f32 = 2_000.0;
+/// Existing overview range floor and focused-camera cap, in system-scene display units.
+pub(super) const BASE_MAX_CAMERA_DISTANCE: f32 = 2_000.0;
+/// Maximum full-system diameter as a fraction of the limiting viewport dimension.
+const SYSTEM_OVERVIEW_DIAMETER_VIEW_FRACTION: f32 = 0.8;
 const MOUSE_ZOOM_LOG_STEP: f32 = 0.18;
 // A full-height drag moves the target by half the vertical view span.
 const PAN_SPEED_FACTOR: f32 = 0.5;
@@ -77,9 +80,11 @@ impl CameraPose {
         translation
     }
 
-    pub(super) fn zoom(&mut self, scroll_steps: f32, minimum_distance: f32) {
+    pub(super) fn zoom(&mut self, scroll_steps: f32, minimum_distance: f32, maximum_distance: f32) {
+        let minimum_distance = minimum_distance.max(1.0e-12);
+        let maximum_distance = maximum_distance.max(minimum_distance);
         self.distance = (self.distance * (-scroll_steps * MOUSE_ZOOM_LOG_STEP).exp())
-            .clamp(minimum_distance.max(1.0e-12), MAX_CAMERA_DISTANCE);
+            .clamp(minimum_distance, maximum_distance);
     }
 
     pub(crate) fn screen_axes(self) -> (Vec3, Vec3) {
@@ -89,6 +94,43 @@ impl CameraPose {
         let up = Vec3::new(-sin_pitch * sin_yaw, sin_pitch * cos_yaw, cos_pitch);
         (right, up)
     }
+}
+
+/// Maximum overview distance needed to fit the mapped system envelope and its current pan offset.
+/// The returned distance is in system-scene display units; the view fraction and FOV are dimensionless.
+pub(crate) fn overview_max_distance(
+    system_pan_radius: f32,
+    target: DVec3,
+    vertical_fov_rad: f32,
+    viewport_size_px: Vec2,
+) -> f32 {
+    if !system_pan_radius.is_finite()
+        || system_pan_radius < 0.0
+        || !target.is_finite()
+        || !vertical_fov_rad.is_finite()
+        || !viewport_size_px.is_finite()
+        || viewport_size_px.x <= 0.0
+        || viewport_size_px.y <= 0.0
+    {
+        return BASE_MAX_CAMERA_DISTANCE;
+    }
+
+    let vertical_tangent = (vertical_fov_rad * 0.5).tan();
+    let aspect_ratio = viewport_size_px.x / viewport_size_px.y;
+    let horizontal_tangent = vertical_tangent * aspect_ratio;
+    let limiting_tangent = vertical_tangent.min(horizontal_tangent);
+    if !limiting_tangent.is_finite() || limiting_tangent <= 0.0 {
+        return BASE_MAX_CAMERA_DISTANCE;
+    }
+
+    let system_extent = f64::from(system_pan_radius) + target.length();
+    let limiting_half_angle = (SYSTEM_OVERVIEW_DIAMETER_VIEW_FRACTION * limiting_tangent).atan();
+    let required_distance = system_extent / f64::from(limiting_half_angle.sin());
+    if !required_distance.is_finite() || required_distance <= f64::from(BASE_MAX_CAMERA_DISTANCE) {
+        return BASE_MAX_CAMERA_DISTANCE;
+    }
+
+    required_distance.min(f64::from(f32::MAX / 16.0)) as f32
 }
 
 fn lerp_angle(from: f32, to: f32, amount: f32) -> f32 {

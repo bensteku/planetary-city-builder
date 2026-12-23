@@ -14,7 +14,6 @@ mod input;
 mod minor_body_regeneration;
 mod navigation;
 mod orbit_visuals;
-mod parent_shadow;
 mod physical_record_edits;
 mod position_update;
 mod proxy_update;
@@ -27,8 +26,11 @@ mod ring_wake_debug_startup;
 mod ring_wake_diagnostics;
 mod ring_wake_field;
 mod ring_wakes;
+mod screen_space_cues;
 mod setup;
 mod state;
+mod stellar_eclipse;
+mod stellar_shadow;
 mod stellar_visual_scale;
 #[cfg(test)]
 mod tests;
@@ -42,6 +44,7 @@ use appearance::{
 };
 use bevy::prelude::*;
 use state::PendingSystemReplacement;
+use stellar_shadow::StellarShadowIndex;
 
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
@@ -154,6 +157,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<PresentationState>()
         .init_resource::<UiOverlayState>()
         .init_resource::<MinorBodyShapeMeshCache>()
+        .init_resource::<StellarShadowIndex>()
         .init_resource::<PendingSystemReplacement>()
         .init_resource::<RegenerationDiagnostics>()
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
@@ -170,6 +174,7 @@ impl Plugin for SystemScenePlugin {
                 action_execution::process_game_actions,
                 regeneration::apply_pending_regeneration,
                 position_update::update_scene_positions,
+                stellar_shadow::rebuild_stellar_shadow_index,
                 navigation::advance_navigation_state,
                 proxy_update::update_body_proxies,
                 orbit_visuals::update_orbit_visuals,
@@ -177,6 +182,10 @@ impl Plugin for SystemScenePlugin {
                 ring_visuals::update_ring_proxies,
             )
                 .chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            screen_space_cues::update_screen_space_cues.after(TransformSystems::Propagate),
         );
 
         if self.debug_ring_plane_moon_startup {

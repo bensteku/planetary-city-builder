@@ -5,15 +5,13 @@ use crate::presentation::ScaleMode;
 use crate::universe::BodyId;
 
 use super::{
-    camera_pose::CameraPose,
+    camera_pose::{BASE_MAX_CAMERA_DISTANCE, CameraPose},
     collision::{clip_camera_motion, move_camera_with_slide},
     picking::PickCandidate,
 };
 
-#[cfg(test)]
-use super::camera_pose::MAX_CAMERA_DISTANCE;
-
 const OVERVIEW_MIN_DISTANCE: f32 = 10.0;
+const OVERVIEW_LIMIT_CATCHUP_RATE: f32 = 8.0;
 const MAX_FOCUS_PAN_DISTANCE: f32 = 10.0;
 const FOCUS_TRANSITION_SECONDS: f32 = 0.75;
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +55,8 @@ pub(crate) struct NavigationState {
     camera_aim: Option<CameraAim>,
     focus: Option<FocusTarget>,
     overview_pose: Option<CameraPose>,
+    overview_max_distance: f32,
+    overview_zoom_out_locked: bool,
     overview_target_fraction: DVec3,
     transition: Option<CameraTransition>,
     minor_closeup_restore_scale: Option<ScaleMode>,
@@ -81,6 +81,8 @@ impl Default for NavigationState {
             camera_aim: None,
             focus: None,
             overview_pose: None,
+            overview_max_distance: BASE_MAX_CAMERA_DISTANCE,
+            overview_zoom_out_locked: false,
             overview_target_fraction: DVec3::ZERO,
             transition: None,
             minor_closeup_restore_scale: None,
@@ -92,6 +94,39 @@ impl Default for NavigationState {
 }
 
 impl NavigationState {
+    pub(crate) fn overview_max_distance(&self) -> f32 {
+        self.overview_max_distance
+    }
+
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(crate) fn is_at_overview_max_distance(&self) -> bool {
+        self.mode == NavigationMode::Overview && self.overview_zoom_out_locked
+    }
+
+    pub(crate) fn update_overview_max_distance(
+        &mut self,
+        maximum_distance: f32,
+        delta_seconds: f32,
+    ) {
+        if !maximum_distance.is_finite() || maximum_distance <= 0.0 {
+            return;
+        }
+        self.overview_max_distance = maximum_distance.max(BASE_MAX_CAMERA_DISTANCE);
+        if self.mode != NavigationMode::Overview {
+            return;
+        }
+        if self.overview_zoom_out_locked {
+            self.pose.distance = self.overview_max_distance;
+        } else if self.pose.distance > self.overview_max_distance {
+            let amount = 1.0 - (-OVERVIEW_LIMIT_CATCHUP_RATE * delta_seconds.max(0.0)).exp();
+            self.pose.distance += (self.overview_max_distance - self.pose.distance) * amount;
+            if self.pose.distance <= self.overview_max_distance * (1.0 + 1.0e-4) {
+                self.pose.distance = self.overview_max_distance;
+                self.overview_zoom_out_locked = true;
+            }
+        }
+    }
+
     pub(crate) fn camera_aim_body_id(&self) -> Option<BodyId> {
         self.camera_aim.map(|aim| aim.body_id)
     }
@@ -342,6 +377,7 @@ impl NavigationState {
         anchor_position: Option<DVec3>,
         render_origin_display: DVec3,
         overview_minimum_distance: f32,
+        overview_maximum_distance: f32,
         obstacles: impl Iterator<Item = PickCandidate> + Clone,
     ) {
         self.clear_camera_aim();
@@ -353,9 +389,16 @@ impl NavigationState {
                 .map_or(OVERVIEW_MIN_DISTANCE, |target| target.minimum_distance),
             NavigationMode::Focusing | NavigationMode::Returning => overview_minimum_distance,
         };
+        let maximum_distance = match self.mode {
+            NavigationMode::Overview | NavigationMode::Focusing | NavigationMode::Returning => {
+                overview_maximum_distance
+            }
+            NavigationMode::Focused => BASE_MAX_CAMERA_DISTANCE,
+        };
         let old_distance = self.pose.distance;
         let old_camera_position = self.pose.transform(render_origin_display).translation;
-        self.pose.zoom(scroll_steps, minimum_distance);
+        self.pose
+            .zoom(scroll_steps, minimum_distance, maximum_distance);
         let requested_delta =
             self.pose.transform(render_origin_display).translation - old_camera_position;
         let allowed_delta = clip_camera_motion(old_camera_position, requested_delta, obstacles);
@@ -365,6 +408,10 @@ impl NavigationState {
                 (allowed_delta.dot(requested_delta) / requested_length.powi(2)).clamp(0.0, 1.0);
             self.pose.distance =
                 old_distance + (self.pose.distance - old_distance) * allowed_fraction;
+        }
+        if self.mode == NavigationMode::Overview {
+            self.overview_zoom_out_locked =
+                self.pose.distance >= overview_maximum_distance * (1.0 - 1.0e-5);
         }
     }
 

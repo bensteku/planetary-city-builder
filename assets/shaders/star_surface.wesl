@@ -486,7 +486,11 @@ fn fragment(
     );
     let direction = normalize(vec3<f32>(in.uv, in.uv_b.x));
     let photosphere_color = star_surface_color(direction, pbr_input.N, pbr_input.V);
-    pbr_input.material.base_color = vec4<f32>(photosphere_color, alpha_accepted_color.a);
+    let emission_weight = clamp(star_surface.lod.w, 0.0, 1.0);
+    pbr_input.material.base_color = vec4<f32>(
+        photosphere_color * emission_weight,
+        alpha_accepted_color.a,
+    );
 
     var out: FragmentOutput;
 @if(PREPASS_PIPELINE) {

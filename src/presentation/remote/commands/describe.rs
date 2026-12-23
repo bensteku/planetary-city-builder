@@ -167,7 +167,7 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene, overlay visibility, per-body unresolved reflected-light marker estimates, generation provenance, physical values, overrides, spin, orbit, minor-body shape and mesh-cache state, physical close-up frame and context IDs, ring profiles, and ring presentation clock"
+                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, minor-body shape and mesh-cache state; physical close-up frame and context IDs; ring profiles; and ring presentation clock"
             },
             "game.capture": {
                 "params": {
@@ -305,7 +305,8 @@ pub(in crate::presentation::remote) fn describe(
             "body_inspection_fields": "bodies[].minor_moon_properties reports composition, regular/irregular/ring-plane orbit class, and synchronous-spin status; bulk density, orbit elements and spin remain separately inspectable"
         },
         "body_presentation_schema": {
-            "bodies[].parent_shadow_enabled": "whether finite-star occultation by a rocky-planet or gas-giant parent is applied to this moon"
+            "bodies[].stellar_illumination_visibility": "flux-weighted stellar visibility at the body center after selected body and ring blockers",
+            "bodies[].parent_shadow_enabled": "whether the body is a moon with a rocky-planet or gas-giant parent; those parent shadows are included in general stellar occlusion"
         },
         "ring_generation_schema": {
             "body_field": "bodies[].ring_generation",

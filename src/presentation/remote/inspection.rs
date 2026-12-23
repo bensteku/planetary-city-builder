@@ -20,9 +20,11 @@ use super::super::{
         ring_effective_time_rate, ring_presentation_time_multiplier, star_presentation_input,
     },
 };
+mod camera;
 mod coordinates;
 mod ring_presentation;
 mod star_activity;
+use self::camera::{camera_state_json, scale_state_json};
 use self::coordinates::{render_frame_json, system_display_position};
 use self::star_activity::star_activity_inspection_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
@@ -317,10 +319,20 @@ pub(super) fn inspect_scene(
                 "star_visual_effects": star_visual_effects,
                 "appearance": appearance,
                 "presentation_illumination_gain": body.lighting_gain,
+                "stellar_illumination_visibility": body.stellar_illumination_visibility,
+                "stellar_camera_visibility": body.stellar_camera_visibility,
                 "unresolved_body_marker": {
                     "projected_diameter_px": body.projected_diameter_px,
                     "reflected_pixel_flux_estimate": body.reflected_pixel_flux_estimate,
+                    "conservative_upper_bound_pixel_flux_estimate": body.conservative_upper_bound_pixel_flux_estimate,
+                    "evaluation_status": body.unresolved_marker_evaluation_status.as_str(),
+                    "detailed_star_evaluations": body.detailed_star_evaluations,
                     "opacity": body.unresolved_marker_alpha
+                },
+                "stellar_point_cue": {
+                    "weight": body.stellar_point_cue_weight,
+                    "linear_intensity": body.stellar_point_cue_linear_intensity,
+                    "mesh_emission_weight": body.stellar_mesh_emission_weight
                 },
                 "parent_shadow_enabled": parent_shadow_enabled,
                 "spin": record.spin,
@@ -390,27 +402,11 @@ pub(super) fn inspect_scene(
         "navigation": {
             "mode": navigation_mode_name(navigation.mode),
             "selected_body_id": navigation.selected_body,
-            "camera": {
-                "target": [navigation.pose.target.x, navigation.pose.target.y, navigation.pose.target.z],
-                "yaw_rad": navigation.pose.yaw_rad,
-                "pitch_rad": navigation.pose.pitch_rad,
-                "distance": navigation.pose.distance,
-                "aim_body_id": navigation.camera_aim_body_id(),
-                "world_transform": camera_transform.map(|transform| json!({
-                    "position": transform.translation.to_array(),
-                    "rotation_xyzw": transform.rotation.to_array(),
-                    "forward": transform.forward().as_vec3().to_array(),
-                    "up": transform.up().as_vec3().to_array()
-                }))
-            },
+            "camera": camera_state_json(navigation, camera_transform),
             "render_frame": render_frame_json(presentation),
             "viewport_physical_px": viewport
         },
-        "scale": {
-            "mode": display_scale.mode(),
-            "physical_blend": display_scale.blend(),
-            "adaptive_context_spacing_scale": display_scale.adaptive_context_spacing_scale()
-        },
+        "scale": scale_state_json(*display_scale),
         "minor_body_closeup": {
             "active": minor_local_view.is_some(),
             "selected_body_id": minor_local_view.map(|view| view.body_id),

@@ -1,4 +1,8 @@
-use super::{appearance::RingLightingUniform, state::PresentationState};
+use super::{
+    appearance::{RingLightingUniform, StellarShadowUniform},
+    state::PresentationState,
+    stellar_shadow::source_center_visibility,
+};
 use crate::presentation::DisplayScale;
 use crate::universe::{
     ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, MAX_STARS, RingSystemProfile, SOLAR_LUMINOSITY_W,
@@ -21,6 +25,7 @@ pub(super) fn ring_lighting_uniform(
     host_lighting_gain: f32,
     presentation: &PresentationState,
     body_records: &Query<&BodyRecord>,
+    stellar_shadows: &StellarShadowUniform,
 ) -> RingLightingUniform {
     let host_radius_m = host.radius_m.max(1.0);
     let linear_color = Color::srgb(
@@ -103,9 +108,16 @@ pub(super) fn ring_lighting_uniform(
             star_angular_radius as f32,
         );
 
+        // Use the same candidate set as the annulus material so ringshine does
+        // not remain bright when another body or ring blocks a stellar source.
+        let visibility = source_center_visibility(stellar_shadows, source_index);
+        if !visibility.is_finite() || visibility <= 0.0 {
+            continue;
+        }
         let relative_flux_log = luminosity_w.ln()
             - SOLAR_LUMINOSITY_W.ln()
-            - 2.0 * (distance_m.ln() - ASTRONOMICAL_UNIT_M.ln());
+            - 2.0 * (distance_m.ln() - ASTRONOMICAL_UNIT_M.ln())
+            + f64::from(visibility).ln();
         flux_logs[source_index] = relative_flux_log;
         irradiance_ratio += relative_flux_log
             .clamp(-60.0, MAX_RINGSHINE_IRRADIANCE.ln())

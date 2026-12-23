@@ -1,3 +1,4 @@
+use super::stellar_shadow::StellarShadowUniform;
 use crate::universe::{MAX_STARS, RingSystemProfile};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -74,6 +75,8 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) gaps: [Vec4; 4],
     pub(in crate::presentation::scene) phase_offsets: [Vec4; RING_PHASE_PACK_COUNT],
     pub(in crate::presentation::scene) lighting: RingLightingUniform,
+    /// Scale-aware spherical and annular blockers for direct stellar illumination.
+    pub(in crate::presentation::scene) stellar_shadows: StellarShadowUniform,
 }
 
 #[derive(ShaderType, Reflect, Debug, Clone, Copy, Default, PartialEq)]
@@ -124,6 +127,7 @@ impl Default for RingDisplayUniform {
             gaps: [Vec4::ZERO; 4],
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),
+            stellar_shadows: StellarShadowUniform::default(),
         }
     }
 }
@@ -180,6 +184,7 @@ impl RingDisplayUniform {
             gaps,
             phase_offsets: [Vec4::ZERO; RING_PHASE_PACK_COUNT],
             lighting: RingLightingUniform::default(),
+            stellar_shadows: StellarShadowUniform::default(),
         }
     }
 }

@@ -13,6 +13,7 @@ use super::{
         PresentationState, PrimaryWindowSingle, RingPresentationTelemetry, RingProxy,
         SceneCameraSingle,
     },
+    stellar_shadow::StellarShadowIndex,
 };
 use crate::presentation::DisplayScale;
 use crate::universe::{
@@ -44,6 +45,7 @@ pub(super) fn update_ring_proxies(
     body_records: Query<&BodyRecord>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
+    shadow_index: Res<StellarShadowIndex>,
     mut ring_proxies: Query<(&RingProxy, &mut Transform, &mut Visibility)>,
 ) {
     let (camera, _, projection) = *camera;
@@ -182,6 +184,8 @@ pub(super) fn update_ring_proxies(
             .phase_table_quality
             .min(screen_motion_visibility);
 
+        let (stellar_shadows, _) =
+            shadow_index.uniform_for_receiver(body_index, true, &presentation);
         let lighting_uniform = ring_lighting_uniform(
             profile,
             body,
@@ -189,6 +193,7 @@ pub(super) fn update_ring_proxies(
             lighting_gain,
             &presentation,
             &body_records,
+            &stellar_shadows,
         );
         let mut uniform = RingDisplayUniform::from_profile(profile);
         uniform.closeup_particle.w = presentation.ring_wake_debug_mode.shader_value();
@@ -218,6 +223,7 @@ pub(super) fn update_ring_proxies(
         uniform.moon_wakes = moon_wake_uniforms;
         uniform.moon_wake_count = UVec4::new(selected_wake_count as u32, 0, 0, 0);
         uniform.lighting = lighting_uniform;
+        uniform.stellar_shadows = stellar_shadows;
         uniform.detail.x *= RING_GRAIN_SPACING_SCALE;
         uniform.detail.z = intermediate_lod;
         uniform.lod = Vec4::new(

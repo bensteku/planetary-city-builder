@@ -2,10 +2,13 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import package::shaders::ring_profile::{
     ring_hash,
     ring_gap_density,
-    ring_host_shadow_visibility,
     ring_particle_gap_density,
     ring_radial_profile,
     ring_value_noise as value_noise,
+};
+import package::shaders::stellar_shadow::{
+    StellarShadowUniform,
+    evaluate_stellar_shadow_visibility,
 };
 
 @if(PREPASS_PIPELINE)
@@ -116,6 +119,7 @@ struct RingDisplayUniform {
     gaps: array<vec4<f32>, 4>,
     phase_offsets: array<vec4<f32>, 256>,
     lighting: RingLightingUniform,
+    stellar_shadows: StellarShadowUniform,
 }
 
 struct RingParticleSample {
@@ -1894,36 +1898,12 @@ fn fragment(
         max(out.color.rgb, lit_color * RING_MINIMUM_DIFFUSE_FILL),
         out.color.a,
     );
-    let ring_radius_host_radii = mix(
-        ring_display.lighting.profile.x,
-        ring_display.lighting.profile.y,
-        radial_fraction,
-    );
-    let ring_direction_system = normalize(
-        ring_display.basis_u.xyz * ring_position.x
-            + ring_display.basis_v.xyz * ring_position.y,
-    );
-    let ring_point_host_radii = ring_direction_system * ring_radius_host_radii;
-    var host_shadow = 0.0;
-    var total_shadow_weight = 0.0;
-    for (var source_index = 0u; source_index < 3u; source_index += 1u) {
-        let weight = ring_display.lighting.star_weights[source_index];
-        if weight > 0.0 {
-            let source = ring_display.lighting.star_offsets[source_index];
-            host_shadow += weight * ring_host_shadow_visibility(
-                ring_point_host_radii,
-                source,
-            );
-            total_shadow_weight += weight;
-        }
-    }
-    host_shadow = select(
-        1.0,
-        host_shadow / max(total_shadow_weight, 0.0001),
-        total_shadow_weight > 0.0,
+    let stellar_shadow_visibility = evaluate_stellar_shadow_visibility(
+        ring_display.stellar_shadows,
+        pbr_input.world_position.xyz,
     );
     out.color = vec4<f32>(
-        out.color.rgb * mix(RING_HOST_SHADOW_FLOOR, 1.0, host_shadow),
+        out.color.rgb * mix(RING_HOST_SHADOW_FLOOR, 1.0, stellar_shadow_visibility),
         out.color.a,
     );
     if ring_display.closeup_particle.w > 0.5 && wake_detail_weight > 0.001 {

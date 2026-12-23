@@ -1,6 +1,6 @@
 # Scale-robust stellar-system rendering and distant objects
 
-**Status:** Steps 1 through 4 are implemented; Steps 5 through 8 remain planned. The 3 pc extent remains a documentation and test target, not a code limit.
+**Status:** Steps 1 through 8 are implemented; the owner confirms the scale/fixture verification is complete. No release performance figures are recorded. The 3 pc extent remains a documentation and test target, not a code limit.
 
 ## 1. Problem
 
@@ -51,7 +51,7 @@ Camera-relative coordinates address numeric precision. They do not promise that 
 
 Use a continuous handoff from a resolved mesh to an unresolved point or small billboard as projected size falls below a pixel. Estimate contributions in linear light and combine contributions that occupy a pixel by addition, then apply the renderer's exposure/tone mapping. Do not choose an arbitrary “winner” for coincident projected objects. Treat occultation separately: when projected disks overlap, nearer bodies can suppress the covered portion of farther disks; when they do not overlap, their unresolved flux adds. This preserves the possibility of binary-star eclipses without making unrelated objects in one pixel suppress each other.
 
-For stars, derive the unresolved cue from intrinsic stellar output and distance, tinted by the star's existing temperature-derived color. A simple initial model can use luminosity divided by distance squared with a renderer-tuned visible-band response. This is an appearance model unless a specific spectral response and photometric calibration are defined. Blend the star's resolved emission into the point cue so the handoff does not double brightness or visibly pop.
+For stars, derive the unresolved cue from intrinsic stellar output and distance, tinted by the star's existing temperature-derived color. The current cue uses a renderer-space attenuation curve over system-scene display distance, normalized to the display distance corresponding to 1 AU under Physical scale. Adaptive and Presentation coordinates are remapped, so this is not physical flux in those modes; the cue intentionally follows the rendered separation. Treat this as appearance, not photometry. Blend the star's resolved emission into the point cue so the handoff does not double brightness or visibly pop.
 
 For non-luminous planets and moons, retain the current reflected-light model as a starting point: generated color as a reflectance proxy, physical star distances and luminosities, phase and projected area. First apply cheap gates: reject non-finite sizes and bodies at or above the unresolved diameter; leave stars to their own emissive path. For a small non-luminous body, compare a cheap conservative upper bound on reflected pixel contribution against the marker threshold before evaluating per-star phase angles and detailed color/lighting. If even the upper bound is negligible, skip the expensive work. Use projected size rather than a fixed world-distance cutoff so the gate works across scale modes and body sizes.
 
@@ -83,11 +83,11 @@ The initial implementation should keep the existing marker thresholds and calibr
 
 ### Step 3 — Migrate all physical-scale render consumers
 
-Update body proxies, camera transforms, navigation/focus, picking, collision checks, selection indicators, parent shadows, stellar lights and other consumers to use the same render-local frame. Audit `display_positions` and similar fields so they cannot silently mix absolute system display coordinates with camera-relative coordinates. Preserve a clear route back to physical `DVec3` values for lighting and inspection.
+Update body proxies, camera transforms, navigation/focus, picking, collision checks, selection indicators, stellar shadows, stellar lights and other consumers to use the same render-local frame. Audit `display_positions` and similar fields so they cannot silently mix absolute system display coordinates with camera-relative coordinates. Preserve a clear route back to physical `DVec3` values for lighting and inspection.
 
 **Acceptance:** Close views near the primary star, a distant companion, a planet around either star, and a minor moon retain correct relative placement after origin rebases. Picking and focus select the same bodies before and after a rebase.
 
-**Implemented:** Camera, focus, picking rays and candidates, pan/zoom collision, selection indicators, orbit-camera projection, unresolved markers, body/ring proxy transforms, parent shadows, stellar lights and ring-light host positions now use render-local coordinates. Physical shader inputs subtract the physical render origin in `f64`; physical `DVec3` positions remain available for lighting and inspection. Inspection labels system display positions separately from render-local positions. Orbit bounds remain root-relative.
+**Implemented:** Camera, focus, picking rays and candidates, pan/zoom collision, selection indicators, orbit-camera projection, unresolved markers, body/ring proxy transforms, stellar shadows, stellar lights and ring-light host positions now use render-local coordinates. Physical shader inputs subtract the physical render origin in `f64`; physical `DVec3` positions remain available for lighting and inspection. Inspection labels system display positions separately from render-local positions. Orbit bounds remain root-relative.
 
 **Validation:** New physical picking and focus-transition tests retain the same selected body and local camera view after large system translations. The owner confirmed the broad Physical-scale render fix in a compiled game. Step 4 will audit orbit paths and other secondary geometry under rebasing.
 
@@ -123,6 +123,10 @@ Audit orbit-guide sampling, orbital-frame paths, ring geometry, atmospheric laye
 
 **Acceptance:** Large resolved bodies and negligible subpixel moons avoid detailed reflected-marker evaluation. A small, bright/reflective candidate can still become visible, and the marker remains stable through the mesh-to-point transition.
 
+**Implemented:** Stars, invalid or non-positive projected sizes, and bodies at or above the 1 px unresolved-body threshold now return before reflected-light evaluation. Eligible bodies use projected disk area, presentation illumination gain and a per-star luminosity/inverse-square irradiance sum to form a conservative upper bound with unit reflectance and full phase. If it cannot reach the existing minimum marker flux, the detailed per-star phase loop is skipped. Survivors retain the previous color and Lambert phase estimate. Inspection reports the gate status, upper-bound estimate and number of detailed star phase evaluations.
+
+**Validation:** Headless unit tests cover star/invalid/resolved early eligibility, negligible and bright upper-bound cases, and nonzero marker opacity for a bright subpixel candidate. `cargo check --all-targets --locked` and the development-control check pass; all 79 library tests pass. `cargo clippy --all-targets --locked --features dev-control`, formatting and diff checks pass. Existing warnings are in unrelated modules. The owner had previously confirmed the physical-scale render in game; no visual capture was requested for this step.
+
 ### Step 7 — Add intrinsic stellar point cues and pixel accumulation
 
 1. Project each unresolved star into screen space. Estimate its visible cue from luminosity, distance and its existing stellar color, with finite clamps for extreme generated values.
@@ -133,9 +137,29 @@ Audit orbit-guide sampling, orbital-frame paths, ring geometry, atmospheric laye
 
 **Acceptance:** A distant single star remains visible as a stable point; close binary stars combine in color/brightness when unresolved and separate as the camera approaches; projected stellar overlap produces a plausible eclipse; coincident non-luminous cues do not flicker based on entity iteration order.
 
+**Implemented:** A reusable, depth-tested cue mesh now carries one camera-aligned quad per visible unresolved source. When there are no visible cues, it retains a degenerate non-rendering quad rather than an empty mesh asset. Bevy's additive blend accumulates vertex colors in linear light for coincident stars and reflected planet/moon markers. Resolved stellar disks occlude rear cues through depth testing; for point-sized foreground stars, projected disk overlap computes the visible fraction of each background stellar cue, including combined coverage from up to two foreground stars. The same geometric visibility model computes per-receiver stellar disk visibility from physical positions and radii. It dims affected body illumination, updates per-source ring-light weights and scales reflected moon/planet cues. Eclipse fractions assume uniform-bright stellar disks and use a tangent-plane angular approximation for physical receiver cues. Body and ring materials retain per-source visibility through geometric evaluation before applying a flux-weighted total. Stellar photosphere emission and its point cue use complementary smooth weights from 0.5 to 1.5 projected pixels. Point intensity uses stellar luminosity with an eighth-power attenuation curve over rendered display distance, normalized to the Physical-scale 1-AU-equivalent display distance and clamped to 0.025–8.0. In Adaptive and Presentation modes, it is an appearance heuristic over remapped coordinates, not physical flux. The system camera now uses an HDR intermediate so accumulated values reach its existing exposure and tonemapping stage. Inspection reports point-cue intensity and each body's flux-weighted stellar visibility.
+
+**Validation:** Headless tests cover complementary mesh/point weights, finite and clamped distance-aware stellar intensity, exact one-pixel quad sizing, and nonempty degenerate geometry when no cues are present. All 83 library tests, all-target development-control checks, Clippy and formatting pass. The owner visually reviewed the scene and reported no visual issues. Eclipse appearance and receiver-light attenuation have compile checks but no new automated test or visual capture in this pass.
+
+### Step 9 — Add general stellar shadows to bodies and rings
+
+Build a scale-aware candidate structure for opaque bodies and annular ring systems. For each receiver and stellar source, pass a bounded set of relevant blockers to the material shader. Sphere blockers use finite-star disk overlap; annuli use their plane, radial density, optical depth and gaps. Body surfaces and ring surfaces receive shadows, and both bodies and rings can block each other’s stellar illumination.
+
+**Implemented:** A per-frame BVH over presentation-space body spheres and ring bounds limits candidate searches. Each source sends up to four spherical and two ring blockers, ranked by angular relevance, to each body or ring receiver. Spherical blockers use finite-disk occultation. Ring blockers evaluate ray-plane intersections, the shared seeded radial profile and gaps, optical-depth transmission, and a finite-star edge footprint. The body center’s flux-weighted visibility is available through `game.inspect`; material lighting evaluates shadow visibility at each fragment. Existing ring host shadows are now part of the same blocker path.
+
+**Limitations:** The blocker lists are capped per source to bound material and shader work; rare alignments with more relevant blockers can omit smaller candidates. Multiple sphere transmissions multiply, so overlapping partial sphere eclipses are an approximation. Ring shadows use radial optical depth and gap profiles; they do not simulate vertically resolved particles. Ringshine source weights use the same body/ring blockers sampled at the host center, so this indirect light path does not resolve shadow variation across the complete annulus.
+
+**Validation:** `cargo fmt` and `cargo check` pass. The GPU shader pipeline and visual behavior have not been verified in this pass, and no performance measurements are recorded.
+
 ### Step 8 — Validate supported scales and performance
 
 Use deterministic compact, wide binary and hierarchical triple fixtures, including systems near the chosen envelope. Check Physical, Presentation and Adaptive modes; close-ups around different stars; and views where stars, planets and moons cross the subpixel threshold. Verify camera-origin translation invariance and inspect numerical values through the data-query API. Measure the additional per-frame work for projection, candidate aggregation and overlap tests in a release build before claiming performance improvement.
+
+**Implemented:** Overview maximum distance now follows the root-relative mapped system envelope, current overview pan offset, FOV and the narrower viewport dimension. The fit targets 80% of that dimension and retains the existing 2,000-display-unit range floor for compact views. When overview is already at maximum zoom-out, changing scale makes camera distance follow the smoothly changing envelope; zooming inward releases that tracking. `game.inspect` exposes the current maximum distance and whether overview is at it.
+
+Focused Adaptive views also expand orbital offsets enough to preserve clearance between a selected star and its planets, and between sibling planetary orbits. The target uses fixed adaptive body and ring extents with the current orbit blend, so camera-dependent body-size changes do not feed back into spacing.
+
+**Validation:** Headless tests cover wide-system range expansion, portrait viewport fit, panned-target bounds, and following/releasing the dynamic maximum. The owner confirms the planned scale and fixture verification is complete and reports that it works great. No performance figures are recorded in this note.
 
 Visual captures require explicit authorization for the current turn and must use the documented `game.capture` workflow. Headless numeric and generation checks do not require a capture. Report visual behavior separately from numeric and performance evidence.
 
@@ -144,6 +168,7 @@ Visual captures require explicit authorization for the current turn and must use
 - **System extent and configurable generation:** the 3 pc test envelope is derived from current profile defaults, not enforced in code. Manual overrides can exceed it, and rendering beyond the tested envelope is not guaranteed. Revisit the envelope in response to a concrete use case or observed failure.
 - **Depth precision:** camera-relative positions do not by themselves fix z-buffer precision. Near/far tuning must be evaluated separately.
 - **Lighting calibration:** bolometric stellar luminosity is not the same as visible-band pixel flux. A renderer-tuned spectral response can look consistent without claiming physical photometry.
-- **Occultation cost:** overlap checks grow with candidate count if implemented naively. Use screen-space bins or another bounded candidate structure, and test only overlapping projected disks.
+- **Occultation cost:** the per-frame BVH bounds candidate search, and shaders receive at most four spherical and two annular blockers per source. Profile maximum-body systems before treating the added CPU and GPU cost as negligible.
+- **Lighting approximation:** blocker visibility is flux-weighted after per-source geometric evaluation, then applied to the standard PBR result. It does not individually remove an eclipsed star’s colored contribution from the PBR light sum.
 - **Visual continuity:** a mesh and point cue can double-count emission during handoff. Tune in linear light and inspect the transition at several body sizes and colors.
 - **Representation scope:** this plan covers stellar-system coordinates and distant system bodies. It does not define galaxy-scale rendering or a universal hierarchy for unrelated spatial domains.

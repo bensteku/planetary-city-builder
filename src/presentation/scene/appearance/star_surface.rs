@@ -31,7 +31,7 @@ pub(in crate::presentation::scene) struct StarSurfaceUniform {
     pub(in crate::presentation::scene) animation: Vec4,
     /// Convection relief, integrated hull displacement, hull phase, and one reserved value.
     pub(in crate::presentation::scene) surface: Vec4,
-    /// Sphere LOD morph, close and ultra-close detail weights, and one reserved value.
+    /// Sphere LOD morph, close and ultra-close detail weights, and photosphere emission fade.
     pub(in crate::presentation::scene) lod: Vec4,
     /// Stable star seed words.
     pub(in crate::presentation::scene) identity: UVec4,
@@ -47,7 +47,7 @@ impl Default for StarSurfaceUniform {
             color: Vec4::ONE,
             animation: Vec4::ZERO,
             surface: Vec4::new(0.006, 0.026, 0.0, 0.0),
-            lod: Vec4::ZERO,
+            lod: Vec4::W,
             identity: UVec4::ZERO,
             active_centers: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
             active_profiles: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],

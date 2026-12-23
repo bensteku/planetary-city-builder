@@ -11,6 +11,7 @@ use super::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
         STAR_STREAMER_FAN_COUNT, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
+    screen_space_cues::spawn_screen_space_cue_mesh,
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
         RingPresentationTelemetry, RingProxy, SelectionIndicator, SharedSphereMeshes,
@@ -22,13 +23,14 @@ use crate::universe::{
     BodyKind, BodyRecord, GasGiantAppearanceSettings, GeneratedSystemMetadata, OrbitalFrameRecord,
     SOLAR_LUMINOSITY_W,
 };
-use bevy::camera::Exposure;
+use bevy::camera::{Exposure, Hdr};
 use bevy::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::presentation::scene) fn spawn_system_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut standard_materials: ResMut<Assets<StandardMaterial>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
     mut star_atmosphere_materials: ResMut<Assets<StarAtmosphereMaterial>>,
@@ -41,6 +43,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     mut presentation: ResMut<PresentationState>,
     mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
 ) {
+    spawn_screen_space_cue_mesh(&mut commands, &mut meshes, &mut standard_materials);
     let sphere_meshes = create_sphere_lod_meshes(&mut meshes);
     let ring_mesh = create_ring_mesh(&mut meshes);
     commands.insert_resource(sphere_meshes.clone());
@@ -100,6 +103,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
 
     commands.spawn((
         Camera3d::default(),
+        Hdr,
         Exposure::SUNLIGHT,
         CameraPose::overview_default().transform(bevy::math::DVec3::ZERO),
         SystemCamera,
@@ -299,8 +303,16 @@ pub(in crate::presentation::scene) fn populate_presentation(
             appearance,
             interaction_envelope,
             lighting_gain: 1.0,
+            stellar_illumination_visibility: 1.0,
             projected_diameter_px: 0.0,
             reflected_pixel_flux_estimate: 0.0,
+            conservative_upper_bound_pixel_flux_estimate: 0.0,
+            unresolved_marker_evaluation_status: Default::default(),
+            detailed_star_evaluations: 0,
+            stellar_point_cue_weight: 0.0,
+            stellar_point_cue_linear_intensity: 0.0,
+            stellar_camera_visibility: 1.0,
+            stellar_mesh_emission_weight: 1.0,
             unresolved_marker_alpha: 0.0,
             material,
             star_surface_material,
