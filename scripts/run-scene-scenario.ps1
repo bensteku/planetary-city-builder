@@ -13,7 +13,7 @@ $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $resolvedScenarioPath = (Resolve-Path $ScenarioPath).Path
 $scenario = Get-Content -LiteralPath $resolvedScenarioPath -Raw | ConvertFrom-Json
 
-if ($scenario.schema_version -ne 2) {
+if ($scenario.schema_version -ne 3) {
     throw "Unsupported scenario schema_version: $($scenario.schema_version)"
 }
 
@@ -52,7 +52,7 @@ $deadline = [DateTime]::UtcNow.AddMinutes(3)
 $completed = $false
 while ([DateTime]::UtcNow -lt $deadline) {
     $status = Invoke-GameRpc -Method 'game.command_status' -Params @{
-        schema_version = 2
+        schema_version = 3
         request_ids = $requestIds
     }
     $results = @($status.results)
@@ -74,7 +74,7 @@ if (-not $completed) {
 
 $cameraTransitionDeadline = [DateTime]::UtcNow.AddSeconds(5)
 do {
-    $scene = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 2 }
+    $scene = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 3 }
     if ($scene.navigation.mode -notin @('focusing', 'returning')) {
         break
     }
@@ -129,7 +129,7 @@ if ([string]::IsNullOrWhiteSpace($CaptureFileName)) {
     $CaptureFileName = "$($scenario.scenario_id).png"
 }
 $capture = Invoke-GameRpc -Method 'game.capture' -Params @{
-    schema_version = 2
+    schema_version = 3
     file_name = $CaptureFileName
 }
 if ($capture.status -ne 'scheduled') {

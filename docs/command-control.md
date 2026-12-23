@@ -21,7 +21,7 @@ Each request uses this shape:
 }
 ```
 
-The `params` and result payloads use schema version `2`. `game.describe` returns the current method and action names, physical units, generation settings and the ring-generation inspection schema. `game.inspect` is read-only and returns camera/navigation state including the dynamic overview maximum zoom distance and whether the camera is at that limit, the actual ECS camera transform, display scaling, simulation clock and ambient fill, overlay visibility, per-body unresolved reflected-light marker estimates, generation provenance, normalized profile weights and effective generation ranges, orbital frames, physical and display-space body positions, per-body local orbit display scaling, editable values with source flags, analytic spin orientation, ring occurrence outcomes and generated profile/material/gap/Roche/Hill values, per-ring minor-moon wake eligibility and interaction diagnostics, deterministic appearance version/seed/profile/palette and surface strengths, per-star appearance seed, effective temperature derived from luminosity and radius, blackbody color, chromosphere layer representation and corona activity-complex current site center/orientation/footpoint parameters, seed, mean site-cycle duration, current site duration/progress, whether an outburst is scheduled for that site, its timing and amplitude, and current eruption strength/progress; each star also reports magnetic active-region tracks and, per track, local center, angular radius, activity strength, lifecycle progress, duration and seeded sunspot weight/visibility so their analytic migration can be inspected. It also reports minor-body shape, fitted interaction envelope and mesh-cache state, the minor-body close-up context, shared render-frame origin and visible context IDs, gas-giant per-lane signed rates and wrapped bulk/fine phases (plus cap phases), storm seed/current centers and signed drift rate, relative wind in m/s, exterior deflection strength and downstream sign, radius and generated shape, ripple offsets and current edge phase, core/collar phase seeds and current phases, seeded interior-eddy inputs and normalized supports, circulation and white-cloud profiles, the current presentation illumination gain, per-body flux-weighted stellar illumination visibility and camera-facing stellar visibility, and recent regeneration timings/counts.
+The `params` and result payloads use schema version `3`. Version 3 removes the ring-wake debug-view actions. `game.describe` returns the current method and action names, physical units, generation settings and the ring-generation inspection schema. `game.inspect` is read-only and returns camera/navigation state including the dynamic overview maximum zoom distance and whether the camera is at that limit, the actual ECS camera transform, display scaling, simulation clock and ambient fill, overlay visibility, per-body unresolved reflected-light marker estimates, generation provenance, normalized profile weights and effective generation ranges, orbital frames, physical and display-space body positions, per-body local orbit display scaling, editable values with source flags, analytic spin orientation, ring occurrence outcomes and generated profile/material/gap/Roche/Hill values, per-ring minor-moon wake eligibility and interaction diagnostics, deterministic appearance version/seed/profile/palette and surface strengths, per-star appearance seed, effective temperature derived from luminosity and radius, blackbody color, chromosphere layer representation and corona activity-complex current site center/orientation/footpoint parameters, seed, mean site-cycle duration, current site duration/progress, whether an outburst is scheduled for that site, its timing and amplitude, and current eruption strength/progress; each star also reports magnetic active-region tracks and, per track, local center, angular radius, activity strength, lifecycle progress, duration and seeded sunspot weight/visibility so their analytic migration can be inspected. It also reports minor-body shape, fitted interaction envelope and mesh-cache state, the minor-body close-up context, shared render-frame origin and visible context IDs, gas-giant per-lane signed rates and wrapped bulk/fine phases (plus cap phases), storm seed/current centers and signed drift rate, relative wind in m/s, exterior deflection strength and downstream sign, radius and generated shape, ripple offsets and current edge phase, core/collar phase seeds and current phases, seeded interior-eddy inputs and normalized supports, circulation and white-cloud profiles, the current presentation illumination gain, per-body flux-weighted stellar illumination visibility and camera-facing stellar visibility, and recent regeneration timings/counts.
 
 For each star, `site_capacity` reports the maximum of eight seeded magnetic active-region tracks and `active_site_count` reports how many have at least 0.08 lifecycle strength at the current simulation time. These tracks are not a count of visible sunspots: `surface_spot_groups` reports every active-region track and its `sunspot_weight`, `sunspot_strength` and `visible_sunspot` state. `visible_sunspot_site_count` counts only groups above the same 0.08 visibility threshold. Each region has its own seeded 20–36 day mean period and phase; each replacement gets a seeded 40–60% active window with smooth birth and fade. `site_duration_days` is the underlying schedule duration; `effective_site_duration_sim_days` applies `site_time_multiplier`. Star inspection also reports `jet_strand_count`, `loop_site_indices`, `jet_site_indices`, `filament_strand_count` and `filament_site_indices`, plus each seeded jet event with its scheduled state, index, progress, effective strength, duration, length scale and orientation, and each filament with its mapped site, activity, active flag, progress and duration. Up to eight loops can map to sites 0–7; the three larger jets use sites 0, 3 and 6; four cool filaments use sites 0, 2, 4 and 6 and sit near their region boundaries. Granulation and a quiet chromospheric network remain distributed across the full globe.
 
@@ -33,7 +33,7 @@ Submit one action with `game.action`:
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "request_id": "focus-earth-01",
   "action": {"type": "focus_body", "body_id": "system-1/planet-0"}
 }
@@ -86,7 +86,7 @@ For example, regenerate a deterministic hierarchical triple with a blended profi
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "request_id": "triple-42",
   "action": {
     "type": "regenerate_system",
@@ -111,7 +111,7 @@ For example, set a subdued cool fill without changing the solar light:
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "request_id": "set-night-fill-01",
   "action": {
     "type": "set_ambient_light",
@@ -126,13 +126,13 @@ The action is validated, queued, then applied by the same executor used by mouse
 Focusing a moon frames the moon and its parent together, using the current orbital position and camera viewport. The moon remains the camera anchor while it moves.
 
 ```json
-{"schema_version": 2, "request_id": "focus-earth-01"}
+{"schema_version": 3, "request_id": "focus-earth-01"}
 ```
 
 For scenario polling, `request_ids` accepts up to 128 IDs and returns a result for each:
 
 ```json
-{"schema_version": 2, "request_ids": ["nav-smoke/step-0", "nav-smoke/step-1"]}
+{"schema_version": 3, "request_ids": ["nav-smoke/step-0", "nav-smoke/step-1"]}
 ```
 
 The queue and status history are bounded. A full queue or recently reused request ID is rejected. IDs can be reused after their result ages out of the retained history.
@@ -146,7 +146,7 @@ Minor-body shape descriptors drive deterministic irregular mesh and rocky surfac
 Press `J` while a minor moon is fully focused to regenerate its seeded mesh shape and material-aware surface appearance. The same operation is available remotely through `game.action` with these params; the body must be the current focused minor moon:
 
 ```json
-{"schema_version":2,"request_id":"regenerate-minor-moon-0","action":{"type":"regenerate_minor_body_appearance","body_id":"system-1/planet-0/minor-moon-0"}}
+{"schema_version":3,"request_id":"regenerate-minor-moon-0","action":{"type":"regenerate_minor_body_appearance","body_id":"system-1/planet-0/minor-moon-0"}}
 ```
 
 Its shape descriptor and regenerated appearance seed are visible in `game.inspect`.
@@ -173,7 +173,7 @@ An agent may request a screenshot only when the user explicitly authorizes it in
 Request a primary-window capture with `game.capture`:
 
 ```json
-{"schema_version": 2, "file_name": "system-overview.png"}
+{"schema_version": 3, "file_name": "system-overview.png"}
 ```
 
 The file name is restricted to a flat `.png` name and saved under `captures/`. The response means capture was scheduled; the PNG appears after Bevy completes the next render capture.
@@ -188,7 +188,7 @@ $request = @{
     id = 1
     method = 'game.action'
     params = @{
-        schema_version = 2
+        schema_version = 3
         request_id = 'freeze-scene-01'
         action = @{ type = 'pause_time' }
     }

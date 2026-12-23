@@ -40,7 +40,7 @@ Document every addition or change to a development keyboard toggle or shortcut i
 3. For nontrivial work, present a short plan covering scope, approach, trade-offs and verification. Identify significant unknowns, likely bottlenecks and acceptance criteria. Discuss material design changes, persistent formats, dependency choices, unsafe code, engine forks and cross-milestone work with the owner; routine implementation decisions within approved scope need no separate permission.
 4. Make small, coherent changes using version-appropriate APIs. Avoid future-feature scaffolding and unrelated refactors unless explicitly requested. Preserve existing user changes; ask when a proposed change conflicts with them.
 5. Avoid excessive allocations/copies in hot paths and unnecessary synchronization. Surface material performance trade-offs and document important invariants and assumptions.
-6. Run relevant checks (`cargo fmt --check`, `cargo check`, `cargo test`, `cargo clippy` as configured) and release-mode performance checks when meaningful. Use deterministic fixtures and numerical invariant tests. Never claim tests or visual checks were run if they were not. If headless, report that limitation and provide local verification steps.
+6. Run every Cargo command with `-j1` (for example, `cargo -j1 check`). Run relevant checks (`cargo -j1 fmt --check`, `cargo -j1 check`, `cargo -j1 test`, `cargo -j1 clippy` as configured) and release-mode performance checks when meaningful. Use deterministic fixtures and numerical invariant tests. Never claim tests or visual checks were run if they were not. If headless, report that limitation and provide local verification steps.
 7. Summarize changed files, commands and results, performance evidence when available, remaining risks, and the next proposed step. Distinguish verified behavior from estimates and untested GPU/visual behavior. Stop at the agreed review gate.
 8. Record material decisions in lightweight milestone notes or ADRs, including context, alternatives, decision, rationale, consequences and validation evidence where appropriate. Change `DESIGN.md` or the detailed design pages only with owner agreement; do not silently rewrite project intent or treat prototype behavior as a permanent contract.
 9. Launching the game and inspecting its state through the data-query API are authorized development actions; they do not require capture permission. Before launching a GUI, give the owner a concise, nonblocking commentary notice describing the objective, expected state and any desktop accommodation that may help; do not wait for a reply. Use the shared game command implementation for scripted actions wherever it exists.
@@ -52,7 +52,7 @@ Document every addition or change to a development keyboard toggle or shortcut i
 To run the game with the live development HTTP interface enabled, use:
 
 ```powershell
-cargo run --release --features dev-control -- --control-http
+cargo -j1 run --release --features dev-control -- --control-http
 ```
 
 This enables the opt-in `game.*` RPCs described in `docs/command-control.md`.

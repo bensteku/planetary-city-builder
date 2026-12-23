@@ -229,17 +229,6 @@ pub(in crate::presentation::scene) fn apply_game_action(
             let multiplier = cloud_wind_speed_multiplier.cycle(clock.elapsed_seconds())?;
             info!("gas giant cloud wind speed multiplier: {multiplier}x");
         }
-        GameAction::CycleRingWakeDebugMode => {
-            presentation.ring_wake_debug_mode = presentation.ring_wake_debug_mode.cycle();
-            info!(
-                "ring wake debug mode: {}",
-                presentation.ring_wake_debug_mode.as_str()
-            );
-        }
-        GameAction::SetRingWakeDebugMode { mode } => {
-            presentation.ring_wake_debug_mode = mode;
-            info!("ring wake debug mode: {}", mode.as_str());
-        }
         GameAction::SetScaleMode { mode } => {
             display_scale.set_mode(mode);
             retarget_focused_body_for_scale_mode(

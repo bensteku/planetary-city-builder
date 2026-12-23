@@ -127,15 +127,6 @@ pub(in crate::presentation::remote) fn describe(
         "maximum_hill_extension_ring_width_fraction": MAX_HILL_EXTENSION_RING_WIDTH_FRACTION,
         "coplanar_2d_field": coplanar_2d_field,
         "high_motion_suppression": "diagnostic remains unevaluated; owner considers current behavior at high simulation rates acceptable and has deferred dedicated suppression work",
-        "debug_views": {
-            "keyboard_shortcut": "F8 cycles off -> flow -> jacobian -> inverse_residual -> off",
-            "available_modes": ["off", "flow", "jacobian", "inverse_residual"],
-            "mode_action": "game.action with action { type: set_ring_wake_debug_mode, mode: off|flow|jacobian|inverse_residual }",
-            "flow": "direction hue and magnitude brightness visualize the forward site displacement sampled directly at each ring-local coordinate; red points along +X; the view is independent of the inverse search and appears only where displacement is materially nonzero",
-            "jacobian": "central finite differences estimate det(I + grad(displacement)) directly at each ring-local coordinate, independent of the inverse search; cyan means local expansion and lower site density, orange means compression and higher site density, magenta means a folded map; neutral means near-baseline density",
-            "inverse_residual": "shows the normalized residual after the same four damped Newton inverse steps used to center the fixed candidate search; green is low error, yellow is intermediate, and magenta is high error",
-            "finite_difference_step": "1% of the nearby wake flow scale, holding the current close-detail weight fixed"
-        }
     });
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
@@ -183,7 +174,6 @@ pub(in crate::presentation::remote) fn describe(
             "regenerate_minor_body_appearance",
             "return_to_overview", "clear_selection", "toggle_ui_overlays", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
-            "cycle_ring_wake_debug_mode", "set_ring_wake_debug_mode",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
             "set_star_luminosity", "set_body_spin", "set_body_orbit",
@@ -195,8 +185,6 @@ pub(in crate::presentation::remote) fn describe(
             "U": "toggle selection and orbit indicators",
             "I": "aim the camera at the next star or major planet ordered by orbit extent, wrapping to the first; minor moons are skipped",
             "T": "cycle simulation speed: 1, 3, 60, 3600, 21600, 43200, 86400, 604800 simulated seconds per real second; does not resume a paused clock",
-            "W": "cycle gas-giant cloud wind multiplier: 1, 1.25, 1.5, 2, 2.5, 3, 4, 6, 8, 10, 20, 50, 100, 250, 500, 1000; preserve current cloud phase",
-            "F8": "cycle ring-wake debug view: off -> flow -> jacobian -> inverse_residual -> off",
             "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",
             "Space": "pause or resume the simulation without changing the selected speed"
         },

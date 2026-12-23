@@ -65,7 +65,7 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     pub(in crate::presentation::scene) basis_n: Vec4,
     /// Camera position relative to the ring center in ring-local display units; W is host display radius.
     pub(in crate::presentation::scene) closeup_camera: Vec4,
-    /// Close-particle radius scale, gap occupancy/visibility floors, and ring-wake debug mode (0 off, 1 flow, 2 Jacobian, 3 inverse residual).
+    /// Close-particle radius scale and gap occupancy/visibility floors.
     pub(in crate::presentation::scene) closeup_particle: Vec4,
     /// Camera-ranked per-moon descriptors for this frame's close-particle shader pass.
     pub(in crate::presentation::scene) moon_wakes:

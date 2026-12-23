@@ -455,8 +455,7 @@ pub(super) fn inspect_scene(
             }
         },
         "presentation": {
-            "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier(),
-            "ring_wake_debug_mode": presentation.ring_wake_debug_mode.as_str()
+            "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier()
         },
         "ambient_light": {
             "color_srgb": [

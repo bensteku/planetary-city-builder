@@ -1388,96 +1388,6 @@ fn ring_moon_site_source_position(
     return source_position;
 }
 
-fn ring_moon_debug_flow_scale(site_position: vec2<f32>) -> f32 {
-    var weighted_scale = 0.0;
-    var active_weight = 0.0;
-    let selected_wake_count = min(ring_display.moon_wake_count.x, 8u);
-    for (var wake_index = 0u; wake_index < selected_wake_count; wake_index += 1u) {
-        let wake = ring_display.moon_wakes[wake_index];
-        let wake_weight = clamp(wake.center_weight.w, 0.0, 1.0);
-        let relative_position = site_position - wake.center_weight.xy;
-        let support_radius = max(
-            wake.shape_reach.w,
-            RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS,
-        );
-        if wake_weight > 0.001
-            && dot(relative_position, relative_position) <= support_radius * support_radius
-        {
-            weighted_scale += ring_moon_flow_scale(wake) * wake_weight;
-            active_weight += wake_weight;
-        }
-    }
-    return weighted_scale / max(active_weight, 0.001);
-}
-
-fn ring_moon_site_jacobian_determinant(
-    site_position: vec2<f32>,
-    detail_weight: f32,
-    flow_scale: f32,
-) -> f32 {
-    let coordinate_scale = max(abs(site_position.x), abs(site_position.y));
-    let representable_step = max(coordinate_scale * 0.000001, 0.000000000001);
-    let step = max(flow_scale * 0.01, representable_step);
-    let step_x = vec2<f32>(step, 0.0);
-    let step_y = vec2<f32>(0.0, step);
-    let displacement_x = (
-        ring_moon_site_displacement(site_position + step_x, detail_weight)
-            - ring_moon_site_displacement(site_position - step_x, detail_weight)
-    ) / (2.0 * step);
-    let displacement_y = (
-        ring_moon_site_displacement(site_position + step_y, detail_weight)
-            - ring_moon_site_displacement(site_position - step_y, detail_weight)
-    ) / (2.0 * step);
-    return (1.0 + displacement_x.x) * (1.0 + displacement_y.y)
-        - displacement_y.x * displacement_x.y;
-}
-
-fn ring_moon_flow_debug_color(displacement: vec2<f32>, flow_scale: f32) -> vec3<f32> {
-    let direction = atan2(displacement.y, displacement.x);
-    let magnitude = clamp(length(displacement) / max(flow_scale, 0.000001), 0.0, 1.0);
-    let brightness = 0.20 + 0.80 * sqrt(magnitude);
-    let direction_color = vec3<f32>(
-        0.5 + 0.5 * cos(direction),
-        0.5 + 0.5 * cos(direction - 2.09439510239),
-        0.5 + 0.5 * cos(direction + 2.09439510239),
-    );
-    return direction_color * brightness;
-}
-
-fn ring_moon_jacobian_debug_color(determinant: f32) -> vec3<f32> {
-    let neutral = vec3<f32>(0.32, 0.32, 0.32);
-    if determinant <= 0.0 {
-        return vec3<f32>(1.0, 0.04, 0.72);
-    }
-    let log_determinant = log2(max(determinant, 0.000001));
-    if log_determinant < 0.0 {
-        return mix(
-            neutral,
-            vec3<f32>(1.0, 0.38, 0.025),
-            clamp(-log_determinant * 0.5, 0.0, 1.0),
-        );
-    }
-    return mix(
-        neutral,
-        vec3<f32>(0.025, 0.90, 1.0),
-        clamp(log_determinant * 0.5, 0.0, 1.0),
-    );
-}
-
-fn ring_moon_inverse_residual_debug_color(normalized_residual: f32) -> vec3<f32> {
-    let transition_to_yellow = smoothstep(0.005, 0.025, normalized_residual);
-    let transition_to_magenta = smoothstep(0.025, 0.10, normalized_residual);
-    return mix(
-        mix(
-            vec3<f32>(0.05, 0.90, 0.20),
-            vec3<f32>(1.0, 0.78, 0.025),
-            transition_to_yellow,
-        ),
-        vec3<f32>(1.0, 0.025, 0.72),
-        transition_to_magenta,
-    );
-}
-
 fn ring_moon_site_response(
     site_position: vec2<f32>,
     detail_weight: f32,
@@ -1796,7 +1706,7 @@ fn fragment(
     var particle_tint = 1.0;
     var particle_normal = plane_normal;
     var particle_transition_seed = 0.5;
-    if impostor_handoff > 0.001 && ring_display.closeup_particle.w < 0.5 {
+    if impostor_handoff > 0.001 {
         let particles = ring_particle_detail_field(
             particle_point,
             reference_particle_point,
@@ -1906,62 +1816,5 @@ fn fragment(
         out.color.rgb * mix(RING_HOST_SHADOW_FLOOR, 1.0, stellar_shadow_visibility),
         out.color.a,
     );
-    if ring_display.closeup_particle.w > 0.5 && wake_detail_weight > 0.001 {
-        let field_position = particle_position_display.xy;
-        let field_displacement = ring_moon_site_displacement(
-            field_position,
-            wake_detail_weight,
-        );
-        let flow_scale = ring_moon_debug_flow_scale(field_position);
-        let normalized_displacement = length(field_displacement) / max(flow_scale, 0.000001);
-        var diagnostic_color = ring_moon_flow_debug_color(field_displacement, flow_scale);
-        var diagnostic_response = smoothstep(0.002, 0.025, normalized_displacement);
-        if ring_display.closeup_particle.w > 1.5
-            && ring_display.closeup_particle.w < 2.5
-        {
-            let determinant = ring_moon_site_jacobian_determinant(
-                field_position,
-                wake_detail_weight,
-                flow_scale,
-            );
-            diagnostic_color = ring_moon_jacobian_debug_color(determinant);
-            diagnostic_response = max(
-                smoothstep(0.002, 0.025, normalized_displacement),
-                smoothstep(0.08, 0.75, abs(determinant - 1.0)),
-            );
-        } else if ring_display.closeup_particle.w > 2.5 {
-            let source_position = ring_moon_site_source_position(
-                field_position,
-                wake_detail_weight,
-            );
-            let inverse_displacement = ring_moon_site_displacement(
-                source_position,
-                wake_detail_weight,
-            );
-            let residual_scale = max(
-                flow_scale,
-                max(
-                    max(abs(field_position.x), abs(field_position.y)) * 0.000001,
-                    0.000000000001,
-                ),
-            );
-            let normalized_source_displacement = length(inverse_displacement)
-                / residual_scale;
-            let reconstructed_destination = source_position + inverse_displacement;
-            let normalized_residual = length(
-                reconstructed_destination - field_position,
-            ) / residual_scale;
-            diagnostic_color = ring_moon_inverse_residual_debug_color(normalized_residual);
-            diagnostic_response = max(
-                smoothstep(0.002, 0.025, normalized_source_displacement),
-                smoothstep(0.002, 0.025, normalized_residual),
-            );
-        }
-        let overlay_alpha = 0.92 * diagnostic_response;
-        out.color = vec4<f32>(
-            mix(out.color.rgb, diagnostic_color, overlay_alpha),
-            mix(out.color.a, max(out.color.a, 0.92), diagnostic_response),
-        );
-    }
     return out;
 }

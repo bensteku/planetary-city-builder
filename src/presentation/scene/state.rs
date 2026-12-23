@@ -1,4 +1,4 @@
-use super::super::actions::{GameAction, RingWakeDebugMode};
+use super::super::actions::GameAction;
 use super::appearance::{
     RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial,
     SurfaceAppearance,
@@ -264,7 +264,6 @@ pub(in crate::presentation::scene) struct LayoutChild {
 
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct PresentationState {
-    pub(in crate::presentation) ring_wake_debug_mode: RingWakeDebugMode,
     pub(in crate::presentation) bodies: Vec<PresentationBody>,
     pub(in crate::presentation) rings: Vec<PresentationRing>,
     pub(in crate::presentation) frames: Vec<PresentationFrame>,
