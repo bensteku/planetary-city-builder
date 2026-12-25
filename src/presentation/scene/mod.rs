@@ -10,6 +10,8 @@ mod focused_major_moon_positions;
 mod frame_edit;
 mod frame_positions;
 mod geometry;
+mod habitability_invalidation;
+mod habitability_overlay;
 mod input;
 mod minor_body_regeneration;
 mod navigation;
@@ -80,6 +82,7 @@ pub(super) use geometry::{
     minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
     minor_body_shape_morphology,
 };
+pub(super) use habitability_overlay::HabitabilityOverlayState;
 pub(super) use ring_motion::RingMotionClock;
 #[cfg(feature = "dev-control")]
 pub(super) use ring_motion::{
@@ -157,6 +160,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<ActionQueue>()
         .init_resource::<PresentationState>()
         .init_resource::<UiOverlayState>()
+        .init_resource::<habitability_overlay::HabitabilityOverlayState>()
         .init_resource::<MinorBodyShapeMeshCache>()
         .init_resource::<StellarShadowIndex>()
         .init_resource::<PendingSystemReplacement>()
@@ -180,6 +184,7 @@ impl Plugin for SystemScenePlugin {
                 proxy_update::update_body_proxies,
                 orbit_visuals::update_orbit_visuals,
                 navigation::update_navigation_camera,
+                habitability_overlay::update_habitability_overlay,
                 ring_visuals::update_ring_proxies,
             )
                 .chain(),

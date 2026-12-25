@@ -2,9 +2,10 @@ use std::fmt;
 
 use super::model::{
     BodyPath, GENERATION_VERSION, GeneratedSystem, GenerationConfig, GenerationConfigError,
-    SystemId,
+    HABITABILITY_SCREEN_ALGORITHM_VERSION, HabitabilityScreen, SystemId,
 };
 
+mod habitability_screen;
 mod minor_moon_orbits;
 mod minor_moon_population;
 mod minor_moon_properties;
@@ -24,10 +25,13 @@ mod stars;
 mod stellar_orbits;
 mod validation;
 
+pub use habitability_screen::HabitabilityScreenGenerationError;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum GenerationError {
     InvalidConfig(GenerationConfigError),
     InvalidDerivedValue(&'static str),
+    HabitabilityScreen(habitability_screen::HabitabilityScreenGenerationError),
     NoStablePlanetOrbitZone,
     MissingForcedRingHost,
     ForcedRingUnavailable { host: super::model::BodyId },
@@ -39,6 +43,9 @@ impl fmt::Display for GenerationError {
             Self::InvalidConfig(error) => error.fmt(formatter),
             Self::InvalidDerivedValue(name) => {
                 write!(formatter, "generated {name} is not finite and positive")
+            }
+            Self::HabitabilityScreen(error) => {
+                write!(formatter, "habitability screen generation failed: {error}")
             }
             Self::NoStablePlanetOrbitZone => write!(
                 formatter,
@@ -68,6 +75,12 @@ impl From<GenerationConfigError> for GenerationError {
     }
 }
 
+impl From<habitability_screen::HabitabilityScreenGenerationError> for GenerationError {
+    fn from(error: habitability_screen::HabitabilityScreenGenerationError) -> Self {
+        Self::HabitabilityScreen(error)
+    }
+}
+
 /// Generate a canonical analytic star system without creating a window or GPU device.
 pub fn generate_system(
     id: SystemId,
@@ -86,7 +99,9 @@ pub fn generate_system(
         stars::generate_stars(seed, id, star_count, &settings)?;
     let star_mass_kg = stars.iter().map(|star| star.mass_kg).sum::<f64>();
     physical::ensure_positive_finite("total stellar mass", star_mass_kg)?;
-    let mut planets = planets::generate_planets(
+    let family_screens =
+        habitability_screen::evaluate_orbital_family_screens(&stars, &frames, &settings)?;
+    let generated_planets = planets::generate_planets(
         seed,
         id,
         star_count,
@@ -95,6 +110,13 @@ pub fn generate_system(
         planet_parent_frame,
         &settings,
     )?;
+    let planet_assessments = habitability_screen::assess_generated_planets(
+        &generated_planets,
+        &family_screens,
+        &stars,
+        &settings,
+    )?;
+    let mut planets = generated_planets;
     rings::generate_ring_systems(seed, &mut planets, &stars, &frames, &settings)?;
     let moon_plan = moons::plan_moons(seed, &planets, &stars, &frames, &settings)?;
 
@@ -106,6 +128,13 @@ pub fn generate_system(
 
     validation::validate_generated_bodies(&bodies, &frames)?;
 
+    let habitability_screen = HabitabilityScreen {
+        algorithm_version: HABITABILITY_SCREEN_ALGORITHM_VERSION,
+        settings: settings.habitability_screen,
+        families: family_screens,
+        planet_assessments,
+    };
+
     Ok(GeneratedSystem {
         id,
         seed,
@@ -115,9 +144,42 @@ pub fn generate_system(
             overrides: config.overrides,
             gas_giant_appearance: settings.gas_giant_appearance,
             minor_moons: settings.minor_moons,
+            habitability_screen: settings.habitability_screen,
         },
         resolved_config: settings,
         frames,
+        habitability_screen,
         bodies,
     })
+}
+
+pub(crate) fn rebuild_habitability_screen(
+    stars: &[super::model::BodyRecord],
+    planets: &[super::model::BodyRecord],
+    frames: &[super::model::OrbitalFrameRecord],
+    settings: &super::model::ResolvedGenerationConfig,
+) -> Result<HabitabilityScreen, GenerationError> {
+    let families = habitability_screen::evaluate_orbital_family_screens(stars, frames, settings)?;
+    let planet_assessments =
+        habitability_screen::assess_generated_planets(planets, &families, stars, settings)?;
+    Ok(HabitabilityScreen {
+        algorithm_version: HABITABILITY_SCREEN_ALGORITHM_VERSION,
+        settings: settings.habitability_screen,
+        families,
+        planet_assessments,
+    })
+}
+
+pub(crate) fn assess_habitability_planets(
+    stars: &[super::model::BodyRecord],
+    planets: &[super::model::BodyRecord],
+    screen: &HabitabilityScreen,
+    settings: &super::model::ResolvedGenerationConfig,
+) -> Result<Vec<super::model::PlanetHabitabilityAssessment>, GenerationError> {
+    Ok(habitability_screen::assess_generated_planets(
+        planets,
+        &screen.families,
+        stars,
+        settings,
+    )?)
 }

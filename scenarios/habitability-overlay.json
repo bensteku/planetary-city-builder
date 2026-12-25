@@ -1,0 +1,9 @@
+{
+  "schema_version": 4,
+  "scenario_id": "habitability-overlay",
+  "steps": [
+    {
+      "action": {"type": "toggle_habitability_overlay"}
+    }
+  ]
+}

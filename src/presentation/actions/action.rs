@@ -8,7 +8,7 @@ use crate::universe::{
 use super::super::ScaleMode;
 
 #[cfg(feature = "dev-control")]
-pub(crate) const ACTION_SCHEMA_VERSION: u32 = 3;
+pub(crate) const ACTION_SCHEMA_VERSION: u32 = 4;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
 const MAX_ZOOM_STEPS: f32 = 1_000.0;
 const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;
@@ -65,6 +65,7 @@ pub(crate) enum GameAction {
     ReturnToOverview,
     ClearSelection,
     ToggleUiOverlays,
+    ToggleHabitabilityOverlay,
     CycleScaleMode,
     CycleSimulationSpeed,
     CycleCloudWindSpeedMultiplier,
@@ -144,6 +145,7 @@ impl GameAction {
             | Self::ReturnToOverview
             | Self::ClearSelection
             | Self::ToggleUiOverlays
+            | Self::ToggleHabitabilityOverlay
             | Self::CycleScaleMode
             | Self::CycleSimulationSpeed
             | Self::CycleCloudWindSpeedMultiplier
@@ -218,6 +220,23 @@ impl GameAction {
                 .validate()
                 .map_err(|error| format!("invalid generation config: {error}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GameAction;
+
+    #[test]
+    fn habitability_overlay_action_is_fieldless_and_valid() {
+        let payload = serde_json::json!({"type": "toggle_habitability_overlay"});
+        let action: GameAction = serde_json::from_value(payload.clone()).expect("typed action");
+        assert!(matches!(action, GameAction::ToggleHabitabilityOverlay));
+        assert!(action.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(action).expect("serialize action"),
+            payload
+        );
     }
 }
 

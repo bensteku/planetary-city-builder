@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "scenario_id": "m15-appearance-rocky-seed42",
   "steps": [
     {"action": {"type": "pause_time"}},

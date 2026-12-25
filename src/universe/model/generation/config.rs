@@ -3,6 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use super::super::constants::MAX_MINOR_MOONS_PER_PLANET;
+use super::super::habitability::{HabitabilityScreenSettings, HabitabilityScreenSettingsError};
 use super::major_moons::MajorMoonGenerationSettings;
 use super::orbit_settings::{PlanetaryOrbitGenerationSettings, StellarOrbitGenerationSettings};
 
@@ -186,6 +187,7 @@ pub struct GenerationConfig {
     pub overrides: GenerationOverrides,
     pub gas_giant_appearance: GasGiantAppearanceSettings,
     pub minor_moons: MinorMoonGenerationSettings,
+    pub habitability_screen: HabitabilityScreenSettings,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -197,6 +199,9 @@ pub struct ResolvedGenerationConfig {
     /// Defaults the minor-body population block when reading older snapshots.
     #[serde(default)]
     pub minor_moons: MinorMoonGenerationSettings,
+    /// Defaults the habitability screen settings when reading older snapshots.
+    #[serde(default)]
+    pub habitability_screen: HabitabilityScreenSettings,
     pub major_moons: MajorMoonGenerationSettings,
     pub star_count: CountRange,
     pub planet_count: CountRange,
@@ -274,6 +279,7 @@ pub enum GenerationConfigError {
     InvalidPlanetaryOrbitSetting {
         name: &'static str,
     },
+    InvalidHabitabilityScreenSettings(HabitabilityScreenSettingsError),
     MinorMoonHotEccentricityOverlapsColdRange,
     PlanetsRequiredForMoons,
     StarsRequired,
@@ -333,6 +339,7 @@ impl fmt::Display for GenerationConfigError {
                 formatter,
                 "planetary-orbit generation setting {name} is outside its supported range"
             ),
+            Self::InvalidHabitabilityScreenSettings(error) => error.fmt(formatter),
             Self::MinorMoonHotEccentricityOverlapsColdRange => write!(
                 formatter,
                 "minor-moon high-eccentricity range must start above the cold range"

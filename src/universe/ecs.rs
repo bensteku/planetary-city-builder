@@ -1,6 +1,7 @@
 use bevy::prelude::{Entity, Resource, World};
 use std::fmt;
 
+use super::habitability_runtime::HabitabilityScreenRuntime;
 use super::model::{
     BodyId, GeneratedSystem, GenerationConfig, OrbitalFrameId, ResolvedGenerationConfig, SystemId,
 };
@@ -61,6 +62,7 @@ pub fn install_generated_system(
         resolved_config: system.resolved_config,
         frame_ids: system.frames.iter().map(|frame| frame.id).collect(),
     };
+    world.insert_resource(HabitabilityScreenRuntime::new(system.habitability_screen));
     for frame in system.frames {
         world.spawn(frame);
     }

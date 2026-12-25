@@ -6,7 +6,7 @@ This guide describes a first-pass, deterministic screen for locations where a st
 
 The first version does not simulate atmosphere, heat capacity, oceans, seasons, runaway greenhouse or ice-albedo feedback, stellar spectra, or biological limits. It does not decide whether life exists. A later climate stage can evaluate only planets that pass this cheap screen.
 
-The display hotkey is **H**. H switches between the normal system view and the potential-habitability overlay. The overlay paints candidate cells translucent green; cells outside the screen remain uncolored. It is intended for the system overview. The stored mode may remain enabled while focused, with rendering suppressed until overview returns.
+The display hotkey is **H**. H switches between the normal system view and the potential-habitability overlay. Cells passing both orbital-stability and mean-flux checks are green, with saturation and opacity strongest near the flux-band midpoint. Stable cells outside the flux interval are yellow and fade with logarithmic flux distance from the nearest bound. Flux-qualified cells outside the stable annulus are red and fade with physical distance from the nearest stable radius. Cells failing both checks are transparent. Only green cells count as potentially habitable. It is intended for the system overview. The stored mode may remain enabled while focused, with rendering suppressed until overview returns.
 
 ## Grid and orbit-family model
 
@@ -26,16 +26,18 @@ The reference orbit for a cell is a circular orbit with semimajor axis `a = r`. 
 Grid cell meaning (viewed from above; not to scale)
 
 +-------------------+
-| . . H H H . . .   |   . = outside stability band, or flux out of range
-| . H H H H H . .   |   H = stable circular reference radius and flux in range
-| H H . . . H H .   |   * = family center (star or barycenter)
-| H . . * . . H .   |
-| H H . . . H H .   |   The selected pixels approximate a green annulus.
+| . . H H H . . .   |   . = fails both stability and flux checks
+| . H H H H H . .   |   H = passes both checks (green)
+| H H . . . H H .   |   Y = stable only (yellow); R = flux only (red)
+| H . . * . . H .   |   * = family center (star or barycenter)
+| H H . . . H H .   |   Color opacity fades with distance from the failed threshold.
 | . H H H H H . .   |
 +-------------------+
 ```
 
-The first implementation should use a bounded, configurable `cells_per_side` per family. Derive cell width from the family extent instead of assigning one global physical cell width: each local map then gets comparable visual detail without requiring one huge raster for a wide hierarchical system. Set the extent to cover the permitted family radius plus the largest supported eccentric-orbit excursion if planet scores sample actual orbital positions. Keep the resolution and the stellar phase sample budget as separate settings.
+Use a bounded, configurable `cells_per_side` per family. The current default is 128 and the maximum is 256, giving each map at most 65,536 cells; the minimum is 8. Derive cell width from the family extent instead of assigning one global physical cell width: each local map then gets comparable visual detail without requiring one huge raster for a wide hierarchical system. Set the extent to cover the permitted family radius plus the largest supported eccentric-orbit excursion if planet scores sample actual orbital positions. Keep the resolution and the stellar phase sample budget as separate settings.
+
+For presentation, interpolate finite mean flux at grid vertices. Both-pass cells use green whose saturation and opacity rise toward the logarithmic flux-band midpoint. Stable-only cells use yellow whose opacity decays with `log1p(flux_earth)` distance from the nearest configured bound. Flux-only cells use red whose opacity decays with physical radial distance to the nearest stable-annulus edge; the fade distance is at least one cell width. Cells failing both checks have no geometry. Only both-pass cells count as potentially habitable. The family mesh follows the selected orbital scale mapping. Adaptive context spacing is applied through its transform so that spacing changes do not rebuild the vertex buffer.
 
 The screen needs to enumerate every stable family independently of generated planet count or the randomly selected architecture. Reuse the stability calculations in `src/universe/generation/planet_zones.rs`, but extract their shared bound calculations from `choose_planet_orbit_parent`. The existing chooser selects a family for planet generation; it is not the family inventory. Return no family when a candidate’s configured and stable ranges do not intersect. A system with zero planets can still have a useful screen.
 
@@ -91,9 +93,11 @@ Add the settings as an explicit generation setting with validation and resolved 
 
 Build the screen in `generate_system` after stars and orbital frames are complete. Enumerate families and compute cell fluxes before or alongside planet generation; compute per-planet assessments after generated planet orbits are available. This must not depend on `planet_count > 0`. Keep the output deterministic for the same normalized config and generator/model versions.
 
-If the generated screen is serialized with `GeneratedSystem`, update generated snapshot handling in `src/universe/snapshot.rs`. The current snapshot schema is version 3. Bump it when the serialized contract changes, update fixtures, and either explicitly reject old development snapshots or implement a migration that recomputes the derived screen. Do not silently make old snapshots appear to contain valid current-version results. Bump the generator version when generated output changes and keep a separate screen algorithm version so tuning and interpretation can be inspected.
+If the generated screen is serialized with `GeneratedSystem`, update generated snapshot handling in `src/universe/snapshot.rs`. The current snapshot schema is version 4. Version 3 and earlier snapshots are explicitly rejected because they do not contain the derived screen; no migration is provided. Bump the generator version when generated output changes and keep a separate screen algorithm version so tuning and interpretation can be inspected.
 
 At installation, move the screen into a read-only domain resource or another existing owned runtime container that can be read by presentation and inspection code. Do not copy the full grid per frame. System regeneration replaces it together with the generated system.
+
+The installed `HabitabilityScreenRuntime` owns the current screen and exposes it through an immutable accessor. Star and frame edits queue a full rebuild on one coalescing worker; planet-orbit edits queue only fresh planet assessments. The previous screen remains available while work runs, and `game.inspect.system.habitability_screen_freshness` reports `current`, `recomputing` or `failed`, with an error string when rebuilding fails. A newer edit supersedes any queued request, and results from older in-flight work are discarded.
 
 ## Invalidation after development edits
 
@@ -109,13 +113,13 @@ For body edits, only mark the screen dirty when the edited body is a star or whe
 
 ## Presentation and controls
 
-Add a dedicated scene module for the overlay rather than expanding `orbit_visuals.rs` into a catch-all. Build render geometry from green cells only, preferably batched per family, with a translucent green material and no per-cell ECS entities. Rebuild geometry when a system is generated or the screen is invalidated; changing H should only change visibility. Do not regenerate the authoritative grid when the overlay is hidden.
+Add a dedicated scene module for the overlay rather than expanding `orbit_visuals.rs` into a catch-all. Build one heatmap mesh per family with interpolated vertex colors and no per-cell ECS entities. Rebuild geometry when a system is generated or the screen is invalidated; changing H should only change visibility. Do not regenerate the authoritative grid when the overlay is hidden.
 
-Place each family mesh at its current displayed center and orient it to the family plane. Map physical cell offsets through the same orbit/display-scale path used for orbit visuals, in overview scale, so the overlay remains aligned when the presentation scale changes. Keep the physical grid data unwarped; display mapping is presentation-only. Hide the overlay outside the overview and when ordinary UI overlays are hidden, unless a later UI design intentionally changes those conditions.
+Place each family mesh at its current displayed center and orient it to the family plane. Map physical cell offsets through the same orbit/display-scale path used for orbit visuals, in overview scale, so the overlay remains aligned when the presentation scale changes. Apply context-spacing changes through the family transform to avoid remapping vertices for that uniform scale. Keep the physical grid data unwarped; display mapping is presentation-only. Hide the overlay outside the overview and when ordinary UI overlays are hidden, unless a later UI design intentionally changes those conditions.
 
-Add a typed `ToggleHabitabilityOverlay` action to `GameAction`. Bind H in `src/presentation/scene/input.rs` by queueing that action. Apply it in the normal action executor so keyboard, offline scenarios and the live interface share the same state transition. Store only an enabled/disabled mode; no temperature mode or cycle is needed.
+Add a typed `ToggleHabitabilityOverlay` action to `GameAction`. Bind H in `src/presentation/scene/input.rs` by queueing that action. Apply it in the normal action executor so keyboard, offline scenarios and the live interface share the same state transition. Store only an enabled/disabled mode; no temperature mode or cycle is needed. The action payload schema moved from version 3 to version 4 for this action, and scenario/request fixtures use version 4.
 
-Update `docs/dev-key-toggles.md` in the same code change with H, its conditions and effect. Extend `game.inspect` with enabled state, algorithm/model version, generation freshness, family summaries and planet assessment summaries. Add a read-only, allowlisted query such as `game.habitability` for bounded family-grid slices rather than putting every cell into an unbounded inspection response. Include schema version validation and a maximum requested cell count. Update `game.describe`, command documentation and scenarios. Since the current action payload schema is version 3, bump it when adding the action and update all scenario/request fixtures in the same change.
+Update `docs/dev-key-toggles.md` in the same code change with H, its conditions and effect. Extend `game.inspect` with enabled state, algorithm/model version, generation freshness, family summaries and planet assessment summaries. Add a read-only, allowlisted query such as `game.habitability` for bounded family-grid slices rather than putting every cell into an unbounded inspection response. Include schema version validation and a maximum requested cell count. Update `game.describe`, command documentation and scenario examples.
 
 The query should expose physical grid extent and resolution, family identity, stable interval, flux units/range, phase sample count, and cell values/classifications. It must not expose generic ECS mutation or arbitrary resource access. H remains presentation state; the query must inspect it through the same state owned by the shared action executor.
 

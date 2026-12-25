@@ -65,6 +65,10 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         actions.push_local(GameAction::ToggleUiOverlays);
     }
 
+    if keyboard.just_pressed(KeyCode::KeyH) {
+        actions.push_local(GameAction::ToggleHabitabilityOverlay);
+    }
+
     if keyboard.just_pressed(KeyCode::KeyI) {
         actions.push_local(GameAction::CycleMajorBodyLookTarget);
     }

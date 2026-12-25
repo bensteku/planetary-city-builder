@@ -10,7 +10,7 @@ use super::{
     },
 };
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
-use crate::universe::GeneratedSystemMetadata;
+use crate::universe::{GeneratedSystemMetadata, HabitabilityScreenRuntime};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::time::Instant;
@@ -20,7 +20,7 @@ pub(super) fn apply_pending_regeneration(
     mut commands: Commands,
     mut pending: ResMut<PendingSystemReplacement>,
     mut presentation: ResMut<PresentationState>,
-    mut metadata: ResMut<GeneratedSystemMetadata>,
+    system_metadata: SystemMetadataParams,
     mut navigation: ResMut<NavigationState>,
     display_scale: Res<DisplayScale>,
     mut diagnostics: ResMut<RegenerationDiagnostics>,
@@ -39,6 +39,10 @@ pub(super) fn apply_pending_regeneration(
         surface: mut star_materials,
         atmosphere: mut star_atmosphere_materials,
     } = star_materials;
+    let SystemMetadataParams {
+        mut metadata,
+        mut habitability_screen,
+    } = system_metadata;
     let Some(replacement) = pending.0.take() else {
         return;
     };
@@ -94,6 +98,7 @@ pub(super) fn apply_pending_regeneration(
         resolved_config: system.resolved_config,
         frame_ids: system.frames.iter().map(|frame| frame.id).collect(),
     };
+    habitability_screen.replace(system.habitability_screen);
     let frames = system
         .frames
         .into_iter()
@@ -143,6 +148,12 @@ pub(super) fn apply_pending_regeneration(
 
     #[cfg(not(feature = "dev-control"))]
     let _ = replacement.action;
+}
+
+#[derive(SystemParam)]
+pub(super) struct SystemMetadataParams<'w> {
+    metadata: ResMut<'w, GeneratedSystemMetadata>,
+    habitability_screen: ResMut<'w, HabitabilityScreenRuntime>,
 }
 
 #[derive(SystemParam)]

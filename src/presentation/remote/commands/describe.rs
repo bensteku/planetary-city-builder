@@ -158,7 +158,17 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
+                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility and potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
+            },
+            "game.habitability": {
+                "params": {
+                    "schema_version": ACTION_SCHEMA_VERSION,
+                    "family_id": "serialized OrbitalFamilyId for one circumstellar or circumbarycentric family",
+                    "cell_start": "optional row-major cell offset, defaults to 0",
+                    "cell_count": "required number of cells to return, from 1 through max_cell_count"
+                },
+                "max_cell_count": super::super::MAX_HABITABILITY_QUERY_CELLS,
+                "result": "one bounded family-grid slice with physical plane offsets, mean bolometric flux in Earth-equivalent units, independent stability and flux classifications, grid geometry and generation freshness"
             },
             "game.capture": {
                 "params": {
@@ -172,7 +182,7 @@ pub(in crate::presentation::remote) fn describe(
             "orbit_camera", "pan_camera", "zoom_camera", "focus_body", "look_at_body",
             "cycle_major_body_look_target",
             "regenerate_minor_body_appearance",
-            "return_to_overview", "clear_selection", "toggle_ui_overlays", "cycle_scale_mode",
+            "return_to_overview", "clear_selection", "toggle_ui_overlays", "toggle_habitability_overlay", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
@@ -183,6 +193,7 @@ pub(in crate::presentation::remote) fn describe(
             "Escape": "in overview, clear the selection; outside overview, return to overview",
             "S": "cycle active visual scale mode: adaptive -> presentation -> physical -> adaptive; while focused on a minor moon, apply the mode immediately and smoothly retarget the camera",
             "U": "toggle selection and orbit indicators",
+            "H": "toggle the potential-habitability overlay; it is drawn in overview while UI overlays are shown",
             "I": "aim the camera at the next star or major planet ordered by orbit extent, wrapping to the first; minor moons are skipped",
             "T": "cycle simulation speed: 1, 3, 60, 3600, 21600, 43200, 86400, 604800 simulated seconds per real second; does not resume a paused clock",
             "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",
@@ -222,6 +233,17 @@ pub(in crate::presentation::remote) fn describe(
             "ring.material_density_kg_m3": "kilograms per cubic meter",
             "ring.normal_optical_depth": "dimensionless normal optical depth",
             "ring.reference_mean_motion_rad_s": "radians per second, derived from host mass and ring radius"
+        },
+        "habitability_screen": {
+            "algorithm_version": crate::universe::HABITABILITY_SCREEN_ALGORITHM_VERSION,
+            "classification": "potential habitability requires both the stable circular reference radius and inclusive mean bolometric flux interval; it is not a climate or life guarantee",
+            "mean_flux_units": "Earth-equivalent bolometric flux",
+            "grid_offsets": "two-dimensional physical meters in the family plane, row-major from the negative edge",
+            "cells_per_side_default": crate::universe::HabitabilityScreenSettings::default().cells_per_side,
+            "cells_per_side_max": crate::universe::MAX_HABITABILITY_CELLS_PER_SIDE,
+            "heatmap": "Green cells pass both orbital stability and flux checks, with saturation and opacity strongest near the flux-band midpoint; yellow cells pass stability only and fade with log1p flux distance to the band; red cells pass flux only and fade with physical distance to the stable annulus; cells failing both checks are transparent",
+            "query_method": "game.habitability",
+            "maximum_cells_per_query": super::super::MAX_HABITABILITY_QUERY_CELLS
         },
         "minor_moon_schema": {
             "body_kind": "minor-moon",

@@ -236,3 +236,31 @@ impl ActionQueue {
         self.history.push_back(result);
     }
 }
+
+#[cfg(all(test, feature = "dev-control"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_habitability_scenario_queues_the_shared_toggle_action() {
+        let scenario: ScenarioRequest =
+            serde_json::from_str(include_str!("../../../scenarios/habitability-overlay.json"))
+                .expect("habitability scenario should match the shared action schema");
+        let mut queue = ActionQueue::default();
+
+        let results = queue.submit_scenario(scenario).unwrap();
+        let queued = queue
+            .pop_next_for_frame()
+            .expect("scenario step should enter the action queue");
+
+        assert_eq!(results.len(), 1);
+        assert!(matches!(
+            queued.action,
+            GameAction::ToggleHabitabilityOverlay
+        ));
+        assert!(matches!(
+            results[0].action,
+            GameAction::ToggleHabitabilityOverlay
+        ));
+    }
+}

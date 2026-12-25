@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use self::{
     capture::capture_scene,
     commands::{command_status, describe, run_scenario, submit_action},
+    habitability::query_habitability,
     inspection::inspect_scene,
     mesh_diagnostics::minor_body_render_mesh_diagnostic,
 };
@@ -17,15 +18,19 @@ use super::{actions::ACTION_SCHEMA_VERSION, navigation::NavigationMode};
 
 mod capture;
 mod commands;
+mod habitability;
 mod inspection;
 mod mesh_diagnostics;
 
-const GAME_METHODS: [&str; 6] = [
+pub(super) const MAX_HABITABILITY_QUERY_CELLS: usize = habitability::MAX_HABITABILITY_QUERY_CELLS;
+
+const GAME_METHODS: [&str; 7] = [
     "game.describe",
     "game.action",
     "game.run_scenario",
     "game.command_status",
     "game.inspect",
+    "game.habitability",
     "game.capture",
 ];
 
@@ -38,6 +43,7 @@ pub fn install_http_control(app: &mut App) {
             .with_method_main("game.run_scenario", run_scenario)
             .with_method_main("game.command_status", command_status)
             .with_method_main("game.inspect", inspect_scene)
+            .with_method_main("game.habitability", query_habitability)
             .with_method_main("game.capture", capture_scene),
     );
 

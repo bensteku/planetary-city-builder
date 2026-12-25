@@ -40,7 +40,7 @@ The local HTTP control interface is opt-in and uses the same typed action execut
 cargo -j1 run --release --features dev-control -- --control-http
 ```
 
-It binds to `127.0.0.1:15702` and exposes only the game-specific command, status, inspection, scenario and screenshot methods. Schema version 3 includes typed edits for body mass, radius, stellar luminosity, spin and body/frame orbits, plus seeded regeneration with profile weights and overrides. See the [command API index](docs/command-control.md) for JSON shapes and action names; it links to focused action details. The [navigation smoke scenario](scenarios/navigation-smoke.json) is a runnable example.
+It binds to `127.0.0.1:15702` and exposes only the game-specific command, status, inspection, scenario, habitability query and screenshot methods. Schema version 4 includes typed edits for body mass, radius, stellar luminosity, spin and body/frame orbits, seeded regeneration with profile weights and overrides, and the potential-habitability overlay action. See the [command API index](docs/command-control.md) for JSON shapes and action names; it links to focused action details. The [navigation smoke scenario](scenarios/navigation-smoke.json) and [habitability overlay scenario](scenarios/habitability-overlay.json) are runnable examples.
 
 ## Checks
 

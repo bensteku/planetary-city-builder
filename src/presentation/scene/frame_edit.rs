@@ -1,4 +1,5 @@
 use super::{
+    habitability_invalidation::schedule_frame_edit_rebuild,
     physical_record_edits::{
         child_mass, frame_pair_children, set_child_orbit, split_barycentric_pair,
         validate_physical_records, write_back_physical_records,
@@ -6,7 +7,9 @@ use super::{
     state::PresentationState,
 };
 use crate::presentation::actions::GameAction;
-use crate::universe::{BodyRecord, OrbitalFrameRecord};
+use crate::universe::{
+    BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime, OrbitalFrameRecord,
+};
 use bevy::prelude::*;
 
 pub(in crate::presentation::scene) fn apply_frame_edit(
@@ -14,12 +17,14 @@ pub(in crate::presentation::scene) fn apply_frame_edit(
     body_records: &mut Query<&mut BodyRecord>,
     frame_records: &mut Query<&mut OrbitalFrameRecord>,
     presentation: &PresentationState,
+    metadata: &GeneratedSystemMetadata,
+    habitability_screen: &mut HabitabilityScreenRuntime,
 ) -> Result<(), String> {
     action.validate()?;
     if let GameAction::SetFramePairOrbit { frame_id, orbit } = action {
-        let mut body_values: Vec<_> = body_records.iter().map(|body| body.clone()).collect();
+        let mut body_values: Vec<_> = body_records.iter().cloned().collect();
         body_values.sort_by_key(|body| body.id);
-        let mut frame_values: Vec<_> = frame_records.iter().map(|frame| *frame).collect();
+        let mut frame_values: Vec<_> = frame_records.iter().copied().collect();
         frame_values.sort_by_key(|frame| frame.id);
         let frame_index = frame_values
             .iter()
@@ -56,6 +61,7 @@ pub(in crate::presentation::scene) fn apply_frame_edit(
         frame_values[frame_index].relative_orbit = Some(orbit);
         frame_values[frame_index].relative_orbit_is_override = true;
         validate_physical_records(&body_values, &frame_values)?;
+        schedule_frame_edit_rebuild(&body_values, &frame_values, metadata, habitability_screen);
         write_back_physical_records(
             body_values,
             frame_values,
@@ -66,7 +72,9 @@ pub(in crate::presentation::scene) fn apply_frame_edit(
         return Ok(());
     }
     if let GameAction::SetFrameOrbit { frame_id, orbit } = action {
-        let mut frame_values: Vec<_> = frame_records.iter().map(|frame| *frame).collect();
+        let mut body_values: Vec<_> = body_records.iter().cloned().collect();
+        body_values.sort_by_key(|body| body.id);
+        let mut frame_values: Vec<_> = frame_records.iter().copied().collect();
         frame_values.sort_by_key(|frame| frame.id);
         let frame_index = frame_values
             .iter()
@@ -81,20 +89,8 @@ pub(in crate::presentation::scene) fn apply_frame_edit(
         }
         frame_values[frame_index].orbit = Some(orbit);
         frame_values[frame_index].orbit_is_override = true;
-        for frame in &frame_values {
-            if !frame.mass_kg.is_finite()
-                || frame.mass_kg <= 0.0
-                || frame
-                    .relative_orbit
-                    .is_some_and(|candidate| !candidate.is_valid())
-                || frame.orbit.is_some_and(|candidate| !candidate.is_valid())
-            {
-                return Err(format!(
-                    "edit would leave invalid orbital frame {}",
-                    frame.id
-                ));
-            }
-        }
+        validate_physical_records(&body_values, &frame_values)?;
+        schedule_frame_edit_rebuild(&body_values, &frame_values, metadata, habitability_screen);
         for updated in frame_values {
             if let Some(link) = presentation
                 .frames

@@ -11,25 +11,29 @@ use super::super::{
     actions::{ACTION_SCHEMA_VERSION, ActionQueue},
     navigation::NavigationState,
     scene::{
-        CloudWindSpeedMultiplier, MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_GENERATOR_VERSION,
-        MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache, PresentationState,
-        RING_TIME_RATE_BLEND_END_MULTIPLIER, RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
-        RegenerationDiagnostics, RingMotionClock, SystemCamera, UiOverlayState,
-        evaluate_jet_phases, evaluate_storm_motion, minor_body_shape_axis_scales,
-        minor_body_shape_feature_axis_body_local, minor_body_shape_morphology,
-        ring_effective_time_rate, ring_presentation_time_multiplier, star_presentation_input,
+        CloudWindSpeedMultiplier, HabitabilityOverlayState, MINOR_BODY_LOD_LEVEL_COUNT,
+        MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache,
+        PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
+        RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
+        SystemCamera, UiOverlayState, evaluate_jet_phases, evaluate_storm_motion,
+        minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
+        minor_body_shape_morphology, ring_effective_time_rate, ring_presentation_time_multiplier,
+        star_presentation_input,
     },
 };
 mod camera;
 mod coordinates;
+mod habitability;
 mod ring_presentation;
 mod star_activity;
 use self::camera::{camera_state_json, scale_state_json};
 use self::coordinates::{render_frame_json, system_display_position};
+use self::habitability::habitability_inspection_json;
 use self::star_activity::star_activity_inspection_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
-    BodyKind, BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock,
+    BodyKind, BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime, OrbitalFrameRecord,
+    SandboxClock,
 };
 
 #[derive(Deserialize)]
@@ -81,8 +85,10 @@ pub(super) fn inspect_scene(
     let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
     let presentation = world.resource::<PresentationState>();
     let ui_overlays = world.resource::<UiOverlayState>();
+    let habitability_overlay = world.resource::<HabitabilityOverlayState>();
     let minor_shape_cache = world.resource::<MinorBodyShapeMeshCache>();
     let metadata = world.resource::<GeneratedSystemMetadata>();
+    let habitability_screen = world.resource::<HabitabilityScreenRuntime>();
     let regeneration = world.resource::<RegenerationDiagnostics>();
     let bodies: Vec<_> = presentation
         .bodies
@@ -467,12 +473,15 @@ pub(super) fn inspect_scene(
         },
         "commands": {"pending": queue.pending_count()},
         "ui_overlays_visible": ui_overlays.visible,
+        "habitability": habitability_inspection_json(habitability_screen, habitability_overlay),
         "system": {
             "id": metadata.id,
             "seed": metadata.seed,
             "generator_version": metadata.generator_version,
             "generation_config": metadata.config,
             "effective_generation_config": metadata.resolved_config,
+            "habitability_screen_freshness": habitability_screen.freshness().as_str(),
+            "habitability_screen_error": habitability_screen.failure(),
         },
         "regeneration_diagnostics": {
             "generation_ms": regeneration.generation_ms,

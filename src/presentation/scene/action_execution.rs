@@ -2,6 +2,7 @@ use super::{
     action_application::{apply_game_action, apply_physical_edit, is_physical_edit_action},
     appearance::{CloudWindSpeedMultiplier, SolarMappedMaterial},
     geometry::MinorBodyShapeMeshCache,
+    habitability_overlay::HabitabilityOverlayState,
     minor_body_regeneration::regenerate_focused_minor_body_appearance,
     navigation::focused_minor_body_id,
     ring_motion::RingMotionClock,
@@ -16,7 +17,8 @@ use crate::presentation::{
     navigation::NavigationState,
 };
 use crate::universe::{
-    BodyRecord, GeneratedSystemMetadata, OrbitalFrameRecord, SandboxClock, generate_system,
+    BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime, OrbitalFrameRecord,
+    SandboxClock, generate_system,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -36,7 +38,9 @@ pub(super) struct GameActionExecution<'w, 's> {
     actions: ResMut<'w, ActionQueue>,
     presentation: ResMut<'w, PresentationState>,
     ui_overlays: ResMut<'w, UiOverlayState>,
+    habitability_overlay: ResMut<'w, HabitabilityOverlayState>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
+    habitability_screen: ResMut<'w, HabitabilityScreenRuntime>,
     minor_body_mesh_cache: ResMut<'w, MinorBodyShapeMeshCache>,
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<SolarMappedMaterial>>,
@@ -74,7 +78,9 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut actions,
         mut presentation,
         mut ui_overlays,
+        mut habitability_overlay,
         system_metadata,
+        mut habitability_screen,
         mut minor_body_mesh_cache,
         mut meshes,
         mut materials,
@@ -137,6 +143,8 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 &mut body_records,
                 &mut frame_records,
                 &presentation,
+                &system_metadata,
+                &mut habitability_screen,
             )
         } else {
             let body_records = body_records.p0();
@@ -154,6 +162,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 physical_viewport.as_vec2(),
                 &mut presentation,
                 &mut ui_overlays,
+                &mut habitability_overlay,
                 &body_records,
             )
         };
@@ -177,4 +186,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         navigation.pose.distance,
         focused_minor_body_id(&navigation, &presentation).is_some(),
     );
+    if habitability_screen.bypass_change_detection().poll_rebuild() {
+        habitability_screen.set_changed();
+    }
 }

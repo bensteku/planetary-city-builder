@@ -3,6 +3,7 @@ use super::{
     navigation::update_navigation_camera,
     state::{PresentationState, SelectionIndicator, SystemCamera, UiOverlayState},
 };
+use crate::presentation::actions::GameAction;
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
 use crate::universe::SandboxClock;
 use bevy::prelude::*;
@@ -38,5 +39,17 @@ fn navigation_systems_run_in_a_headless_world() {
     ));
 
     app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyH);
+    app.world_mut().run_schedule(Update);
+
+    assert!(matches!(
+        app.world_mut()
+            .resource_mut::<ActionQueue>()
+            .pop_next_for_frame()
+            .map(|queued| queued.action),
+        Some(GameAction::ToggleHabitabilityOverlay)
+    ));
 }
 use bevy::window::PrimaryWindow;

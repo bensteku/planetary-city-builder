@@ -1,5 +1,6 @@
 use super::{
     appearance::solar_luminous_power_lm,
+    habitability_invalidation::schedule_body_edit_rebuild,
     physical_record_edits::{
         FrameChild, child_mass, child_orbit_is_override, frame_pair_children, set_child_orbit,
         split_barycentric_pair, validate_physical_records, write_back_physical_records,
@@ -7,7 +8,9 @@ use super::{
     state::PresentationState,
 };
 use crate::presentation::actions::GameAction;
-use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord};
+use crate::universe::{
+    BodyKind, BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime, OrbitalFrameRecord,
+};
 use bevy::prelude::*;
 
 pub(in crate::presentation::scene) fn apply_body_edit(
@@ -15,6 +18,8 @@ pub(in crate::presentation::scene) fn apply_body_edit(
     body_records: &mut Query<&mut BodyRecord>,
     frame_records: &mut Query<&mut OrbitalFrameRecord>,
     presentation: &PresentationState,
+    metadata: &GeneratedSystemMetadata,
+    habitability_screen: &mut HabitabilityScreenRuntime,
 ) -> Result<(), String> {
     action.validate()?;
     let body_id = match action {
@@ -34,13 +39,13 @@ pub(in crate::presentation::scene) fn apply_body_edit(
             "body {body_id} does not exist in the current scene"
         ));
     }
-    let mut body_values: Vec<_> = body_records.iter().map(|body| body.clone()).collect();
+    let mut body_values: Vec<_> = body_records.iter().cloned().collect();
     body_values.sort_by_key(|body| body.id);
     let body_index = body_values
         .iter()
         .position(|body| body.id == body_id)
         .ok_or_else(|| format!("body {body_id} does not exist in the current system"))?;
-    let mut frame_values: Vec<_> = frame_records.iter().map(|frame| *frame).collect();
+    let mut frame_values: Vec<_> = frame_records.iter().copied().collect();
     frame_values.sort_by_key(|frame| frame.id);
 
     match action {
@@ -157,6 +162,14 @@ pub(in crate::presentation::scene) fn apply_body_edit(
     }
 
     validate_physical_records(&body_values, &frame_values)?;
+    schedule_body_edit_rebuild(
+        action,
+        body_values[body_index].kind,
+        &body_values,
+        &frame_values,
+        metadata,
+        habitability_screen,
+    );
     write_back_physical_records(
         body_values,
         frame_values,

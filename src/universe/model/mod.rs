@@ -2,6 +2,7 @@ mod celestial;
 mod constants;
 mod generated;
 mod generation;
+mod habitability;
 mod identity;
 mod major_moon;
 mod minor_moon;
@@ -17,6 +18,12 @@ pub use generation::{
     GenerationOverrides, GenerationProfileWeights, MajorMoonGenerationSettings,
     MinorMoonGenerationSettings, PlanetaryOrbitGenerationSettings, ResolvedGenerationConfig,
     StellarOrbitGenerationSettings, ValueRange,
+};
+pub use habitability::{
+    HABITABILITY_SCREEN_ALGORITHM_VERSION, HabitabilityCell, HabitabilityScreen,
+    HabitabilityScreenSettings, HabitabilityScreenSettingsError, MAX_HABITABILITY_CELLS_PER_SIDE,
+    MAX_STELLAR_PHASE_SAMPLES, MIN_HABITABILITY_CELLS_PER_SIDE, MIN_STELLAR_PHASE_SAMPLES,
+    OrbitalFamilyId, OrbitalFamilyKind, OrbitalFamilyScreen, PlanetHabitabilityAssessment,
 };
 pub use identity::{BodyId, BodyPath, OrbitalFrameId, SystemId};
 pub use major_moon::MajorMoonPopulationOutcome;

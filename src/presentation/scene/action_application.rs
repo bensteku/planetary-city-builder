@@ -2,6 +2,7 @@ use super::{
     appearance::CloudWindSpeedMultiplier,
     camera_aim::{camera_transform, look_at_body, next_major_body_look_target},
     frame_edit::apply_frame_edit,
+    habitability_overlay::HabitabilityOverlayState,
     navigation::{
         FocusFrame, body_candidates, focus_target_for_body, navigation_anchor_position,
         retarget_focused_body_for_scale_mode, vertical_fov,
@@ -14,7 +15,10 @@ use crate::presentation::{
     actions::GameAction,
     navigation::{NavigationState, PickRay, pick_body},
 };
-use crate::universe::{BodyRecord, DEFAULT_SANDBOX_TIME_SCALE, OrbitalFrameRecord, SandboxClock};
+use crate::universe::{
+    BodyRecord, DEFAULT_SANDBOX_TIME_SCALE, GeneratedSystemMetadata, HabitabilityScreenRuntime,
+    OrbitalFrameRecord, SandboxClock,
+};
 use bevy::prelude::*;
 
 const SIMULATION_TIME_PRESETS: [(f64, &str); 8] = [
@@ -61,11 +65,27 @@ pub(in crate::presentation::scene) fn apply_physical_edit(
     body_records: &mut Query<&mut BodyRecord>,
     frame_records: &mut Query<&mut OrbitalFrameRecord>,
     presentation: &PresentationState,
+    metadata: &GeneratedSystemMetadata,
+    habitability_screen: &mut HabitabilityScreenRuntime,
 ) -> Result<(), String> {
     if is_frame_edit_action(action) {
-        apply_frame_edit(action, body_records, frame_records, presentation)
+        apply_frame_edit(
+            action,
+            body_records,
+            frame_records,
+            presentation,
+            metadata,
+            habitability_screen,
+        )
     } else {
-        super::body_edit::apply_body_edit(action, body_records, frame_records, presentation)
+        super::body_edit::apply_body_edit(
+            action,
+            body_records,
+            frame_records,
+            presentation,
+            metadata,
+            habitability_screen,
+        )
     }
 }
 
@@ -84,6 +104,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
     physical_viewport: Vec2,
     presentation: &mut PresentationState,
     ui_overlays: &mut UiOverlayState,
+    habitability_overlay: &mut HabitabilityOverlayState,
     body_records: &Query<&BodyRecord>,
 ) -> Result<(), String> {
     action.validate()?;
@@ -202,6 +223,13 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 } else {
                     "hidden"
                 }
+            );
+        }
+        GameAction::ToggleHabitabilityOverlay => {
+            let enabled = habitability_overlay.toggle();
+            info!(
+                "habitability overlay: {}",
+                if enabled { "enabled" } else { "disabled" }
             );
         }
         GameAction::CycleScaleMode => {

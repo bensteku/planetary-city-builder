@@ -39,6 +39,9 @@ impl GenerationConfig {
             multiple_star: weights[3],
         };
         validate_gas_giant_appearance(self.gas_giant_appearance)?;
+        self.habitability_screen
+            .validate()
+            .map_err(GenerationConfigError::InvalidHabitabilityScreenSettings)?;
         let profiles = [
             profile_tendencies(GenerationProfile::SolarLike),
             profile_tendencies(GenerationProfile::CompactRocky),
@@ -117,6 +120,7 @@ impl GenerationConfig {
             profile_weights: normalized_profile_weights,
             gas_giant_appearance: self.gas_giant_appearance,
             minor_moons: self.minor_moons,
+            habitability_screen: self.habitability_screen,
             major_moons,
             star_count: overrides
                 .star_count

@@ -1,5 +1,6 @@
 use std::fmt;
 
+use self::habitability::validate_habitability_screen;
 use super::{
     model::{
         BodyId, BodyKind, BodyPath, BodyRecord, GeneratedSystem, OrbitElements, OrbitalFrameRecord,
@@ -8,7 +9,9 @@ use super::{
     orbit::evaluate_system_positions_with_frames,
 };
 
-pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 3;
+mod habitability;
+
+pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 4;
 
 /// A durable, presentation-independent snapshot of one generated system.
 ///
@@ -69,6 +72,15 @@ impl GeneratedSystemSnapshot {
     }
 
     pub fn from_json(json: &str) -> Result<Self, GeneratedSystemSnapshotError> {
+        // Check the envelope version first. Version 3 had no derived screen and is rejected
+        // explicitly rather than being interpreted as a current snapshot with an empty screen.
+        let header: SnapshotSchemaHeader =
+            serde_json::from_str(json).map_err(GeneratedSystemSnapshotError::Json)?;
+        if header.schema_version != GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION {
+            return Err(GeneratedSystemSnapshotError::UnsupportedSchemaVersion(
+                header.schema_version,
+            ));
+        }
         let snapshot: Self =
             serde_json::from_str(json).map_err(GeneratedSystemSnapshotError::Json)?;
         snapshot.validate()?;
@@ -145,6 +157,9 @@ impl GeneratedSystemSnapshot {
             }
         }
 
+        validate_habitability_screen(&self.system)
+            .map_err(GeneratedSystemSnapshotError::InvalidSystem)?;
+
         for host in self
             .system
             .bodies
@@ -188,6 +203,11 @@ impl GeneratedSystemSnapshot {
         .map_err(|error| GeneratedSystemSnapshotError::InvalidSystem(error.to_string()))?;
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+struct SnapshotSchemaHeader {
+    schema_version: u32,
 }
 
 fn valid_frame(frame: &OrbitalFrameRecord) -> bool {
