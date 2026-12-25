@@ -1,6 +1,6 @@
 # Development keyboard controls
 
-This is the current keyboard map for the stellar-system sandbox. Each binding is triggered once when its key is pressed; holding a key does not repeat the action. These scene controls are handled by the normal input path. The optional `dev-control` feature separately enables the loopback HTTP interface described in [command-control](command-control.md).
+This is the current keyboard map for the stellar-system sandbox. Each binding is triggered once when its key is pressed; holding a key does not repeat the action. These scene controls are handled by the normal input path. The optional `dev-control` feature separately enables the loopback HTTP interface indexed in [command-control](command-control.md); action behavior is documented in its focused references.
 
 | Key | Effect | Conditions and details |
 |---|---|---|

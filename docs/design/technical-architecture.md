@@ -49,6 +49,8 @@ Begin with serializable typed commands and a small versioned scenario format. Do
 
 **M1 transport decision:** use Bevy Remote Protocol's JSON-RPC HTTP transport for development control, behind the opt-in `dev-control` Cargo feature and `--control-http` run argument. Bind to loopback. Replace Bevy's generic ECS methods on both main and render worlds with a small `game.*` allowlist; never expose arbitrary component/resource mutation through the game control surface. Version the game payload independently of BRP. Normal controls, single live commands and scenario steps enter the same bounded main-world action queue and executor. Scenarios are ordered JSON action lists with optional frame waits; explicit sandbox-time setting and pause/resume actions plus read-only inspection support repeatable visual captures. The first scenario runner is rendered and window-backed; a headless scenario runner remains a separate future capability for commands that do not require presentation.
 
+Request shapes and the current action inventory are in the compact [command API index](../command-control.md). Action validation and side effects are documented by command family; read only the relevant detail page for the operation being changed.
+
 ### 8.5 Initial code organization (PROVISIONAL)
 
 Favor a small project, with modules rather than speculative micro-crates. Separate headless logic from rendering and UI in dependency direction. The following is a conceptual starting point, not a mandatory scaffolding checklist:

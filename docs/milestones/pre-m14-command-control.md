@@ -25,5 +25,5 @@
 
 - `src/presentation/actions.rs` — versioned actions, bounded queue and scenario step scheduling.
 - `src/presentation/remote.rs` — restricted BRP methods, inspection and screenshot capture.
-- `docs/command-control.md` — API reference.
+- `docs/command-control.md` — compact API index; current action details live under `docs/command-control/actions/`.
 - `scenarios/navigation-smoke.json` and `scripts/run-scene-scenario.ps1` — runnable visual scenario.

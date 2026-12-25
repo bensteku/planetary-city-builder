@@ -34,7 +34,7 @@ Minor-moon zoom is part of ordinary system navigation. In Presentation mode, min
 
 Presentation mode computes display-only clearance multipliers for ordered major-body and major-moon orbit lanes. Each body's extent includes its rendered surface, ring and the apoapsis envelopes of its children. The pass expands only outer lanes, and paired stellar components share one multiplier based on their barycentric separation. The same multipliers drive body positions, orbit guides and system bounds. Minor-moon orbits remain host-relative and are not spread into separate display lanes; the compressed display radii leave room for their dense populations.
 
-Generation settings and body properties are exposed through the shared validated generation actions and `game.inspect`. Inspection includes major-moon host budget outcomes and minor-moon material, physical, orbital, spin and shape data. `game.describe` documents the supported controls and queries.
+Generation settings and body properties are exposed through shared validated actions and `game.inspect`. Inspection includes major-moon host budget outcomes and minor-moon material, physical, orbital, spin and shape data. Use the [command API index](../command-control.md) for request shapes and the [generation action reference](../command-control/actions/generation.md) for regeneration settings; `game.describe` provides the current runtime metadata.
 
 Generated body names remain a separate [world-generation design item](../design/world-generation.md) and are not currently stored on moon body records.
 
@@ -48,4 +48,5 @@ Minor moons are inspected as bodies in a system view; they do not have landable 
 - [Minor-moon generation](../../src/universe/generation/minor_moons.rs), [population](../../src/universe/generation/minor_moon_population.rs), [orbits](../../src/universe/generation/minor_moon_orbits.rs) and [physical traits](../../src/universe/generation/minor_moon_properties.rs)
 - [Minor-body shape cache](../../src/presentation/scene/geometry/minor_body_shape.rs) and [minor-moon appearance](../../src/presentation/scene/appearance/minor_moon_palette.rs)
 - [Ring profiles and wakes](ring-systems.md)
-- [Shared controls and inspection](../command-control.md)
+- [Command API index](../command-control.md)
+- [Generation action details](../command-control/actions/generation.md)

@@ -28,4 +28,4 @@ Shader slots are ranked by combined wake relevance. Focusing a moon does not res
 - [Wake selection](../../src/presentation/scene/ring_wakes/evaluate.rs) and [candidate evaluation](../../src/presentation/scene/ring_wakes/candidate.rs)
 - [Wake scale and plane-distance math](../../src/presentation/scene/ring_wakes/math.rs)
 - [Ring-plane contact geometry](../../src/presentation/scene/ring_wakes/encounters/contact.rs) and [node geometry](../../src/presentation/scene/ring_wakes/encounters/geometry.rs)
-- [Shared actions and inspection API](../command-control.md)
+- [Command API index](../command-control.md)

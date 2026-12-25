@@ -21,7 +21,7 @@ M1 began with M1.0 (engine smoke test). Treat the owner's current task as the au
 
 For every feature, expose every supported feature-level action and state manipulation, and every feature-level data/state query, through the shared typed action/query contract and the optional debug HTTP interface. This applies to new features as well as primary flows; do not leave supported operations or state accessible only through the in-game UI. Ordinary controls, offline scenarios and live commands must use the same validation and behavior. Do not provide script-only mutation paths.
 
-The HTTP interface is opt-in, development-only and loopback-bound. Expose only the allowlisted `game.*` API; do not expose arbitrary code execution or generic ECS/resource mutation. Follow [the command-control guide](docs/command-control.md) and the shared action design in [technical architecture](docs/design/technical-architecture.md).
+The HTTP interface is opt-in, development-only and loopback-bound. Expose only the allowlisted `game.*` API; do not expose arbitrary code execution or generic ECS/resource mutation. Use the compact [command API index](docs/command-control.md) for request shapes and action names; read only the matching detail page under `docs/command-control/actions/` when changing an action, or the relevant feature guide when changing an inspection query. Follow the shared action design in [technical architecture](docs/design/technical-architecture.md).
 
 Document every addition or change to a development keyboard toggle or shortcut in [the development key toggles reference](docs/dev-key-toggles.md) in the same change. Keep the listed key, conditions and effect aligned with the implementation.
 
@@ -55,7 +55,7 @@ To run the game with the live development HTTP interface enabled, use:
 cargo -j1 run --release --features dev-control -- --control-http
 ```
 
-This enables the opt-in `game.*` RPCs described in `docs/command-control.md`.
+This enables the opt-in `game.*` RPCs listed in `docs/command-control.md`; action semantics are documented in the matching files under `docs/command-control/actions/`.
 
 ## Visible game launch from a Windows agent session
 

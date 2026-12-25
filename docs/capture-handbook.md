@@ -9,7 +9,7 @@ Captures are evidence for a specific visual question; frame the scene for that q
 From the repository root, start the game with the live command API enabled:
 
 ```powershell
-cargo run --release --features dev-control -- --control-http
+cargo -j1 run --release --features dev-control -- --control-http
 ```
 
 Use `http://127.0.0.1:15702/`. Confirm the listener belongs to the process just started; a stale game process can return state from an earlier run. Use the game RPCs for navigation, time, lighting and authorized capture, not a desktop or browser screenshot.
@@ -40,7 +40,7 @@ Example JSON-RPC envelope for an action:
 }
 ```
 
-The full request and result schemas are in [`command-control.md`](command-control.md).
+The shared JSON-RPC envelope and method/action names are in the [command API index](command-control.md). `game.describe` provides current runtime metadata; this handbook owns the capture workflow.
 
 ## Verify the camera and lighting
 
