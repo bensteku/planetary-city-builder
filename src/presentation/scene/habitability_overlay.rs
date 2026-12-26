@@ -13,15 +13,12 @@ use material::{HabitabilityOverlayUniform, material_for_family};
 use mesh::{create_carrier_mesh, flux_grid_image};
 use presentation_mapping::{MAX_LAYOUT_KNOTS, family_layout_knots};
 
-use crate::presentation::{
-    DisplayScale, ScaleMode,
-    navigation::{NavigationMode, NavigationState},
-};
+use crate::presentation::{DisplayScale, ScaleMode};
 use crate::universe::{
     HabitabilityScreenFreshness, HabitabilityScreenRuntime, OrbitalFamilyId, OrbitalFamilyScreen,
 };
 
-use super::{PresentationState, UiOverlayState};
+use super::PresentationState;
 
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct HabitabilityOverlayState {
@@ -72,8 +69,6 @@ pub(super) fn update_habitability_overlay(
     screen_runtime: Res<HabitabilityScreenRuntime>,
     mut overlay: ResMut<HabitabilityOverlayState>,
     display_scale: Res<DisplayScale>,
-    navigation: Res<NavigationState>,
-    ui_overlays: Res<UiOverlayState>,
     presentation: Res<PresentationState>,
     body_records: Query<&crate::universe::BodyRecord>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -88,10 +83,8 @@ pub(super) fn update_habitability_overlay(
 ) {
     let screen = screen_runtime.screen();
     let mapping_key = MappingKey::new(&display_scale);
-    let is_visible = overlay.enabled
-        && ui_overlays.visible
-        && navigation.mode == NavigationMode::Overview
-        && screen_runtime.freshness() == HabitabilityScreenFreshness::Current;
+    let is_visible =
+        overlay.enabled && screen_runtime.freshness() == HabitabilityScreenFreshness::Current;
 
     if overlay.built_grid_revision != Some(screen_runtime.grid_revision()) {
         for (entity, family_mesh, _, _) in &mut family_meshes {
@@ -292,6 +285,7 @@ mod tests {
                 mean_flux_earth: Some(1.0),
                 stable_circular_reference_radius: true,
                 within_flux_range: true,
+                suppressed_by_circumstellar_sweep: false,
             }],
         };
         let mut presentation = crate::presentation::scene::PresentationState::default();

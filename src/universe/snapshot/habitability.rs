@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::super::model::{
     BodyKind, GeneratedSystem, HABITABILITY_SCREEN_ALGORITHM_VERSION, HabitabilityCell,
-    OrbitalFamilyId,
+    OrbitalFamilyId, OrbitalFamilyKind,
 };
 
 pub(super) fn validate_habitability_screen(system: &GeneratedSystem) -> Result<(), String> {
@@ -147,6 +147,10 @@ fn validate_cells(
         let stable_radius = range.min <= radius_m && radius_m <= range.max;
         if cell.within_flux_range != flux_in_range
             || cell.stable_circular_reference_radius != stable_radius
+            || (cell.suppressed_by_circumstellar_sweep
+                && (family_id.kind() != OrbitalFamilyKind::Circumbarycentric
+                    || cell.mean_flux_earth.is_some()
+                    || cell.within_flux_range))
         {
             return Err(format!(
                 "habitability family {family_id:?} has inconsistent cell classifications"

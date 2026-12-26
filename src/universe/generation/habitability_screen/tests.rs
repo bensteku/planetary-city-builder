@@ -107,22 +107,25 @@ fn raster_keeps_stability_and_flux_classifications_independent() {
     assert_eq!(screens.len(), 1);
     let screen = &screens[0];
     assert_eq!(screen.cells.len(), 64);
-    assert_eq!(screen.grid_half_extent_m, 1.2 * ASTRONOMICAL_UNIT_M);
+    assert!(screen.grid_half_extent_m >= 2.0 * ASTRONOMICAL_UNIT_M);
 
     let near_star = screen.cells[4 * 8 + 4];
     assert!(!near_star.stable_circular_reference_radius);
-    assert!((near_star.mean_flux_earth.unwrap() - 1.0 / 0.045).abs() < 1.0e-9);
+    assert!(near_star.mean_flux_earth.unwrap() > settings.habitability_screen.max_mean_flux_earth);
     assert!(!near_star.within_flux_range);
 
-    let stable_cell = screen.cells[5 * 8 + 6];
+    let stable_cell = screen.cells[5 * 8 + 5];
     assert!(stable_cell.stable_circular_reference_radius);
     assert!(stable_cell.within_flux_range);
     assert!(stable_cell.is_potentially_habitable());
 
+    let flux_only_cell = screen.cells[3 * 8];
+    assert!(!flux_only_cell.stable_circular_reference_radius);
+    assert!(flux_only_cell.within_flux_range);
+    assert!(!flux_only_cell.is_potentially_habitable());
+
     let distant_corner = screen.cells[0];
-    assert!(!distant_corner.stable_circular_reference_radius);
-    assert!(distant_corner.within_flux_range);
-    assert!(!distant_corner.is_potentially_habitable());
+    assert!(!distant_corner.within_flux_range);
 }
 
 #[test]
@@ -296,6 +299,7 @@ fn eccentric_orbit_flux_coverage_counts_only_the_sampled_in_range_positions() {
                 mean_flux_earth: Some(0.5),
                 stable_circular_reference_radius: true,
                 within_flux_range: false,
+                suppressed_by_circumstellar_sweep: false,
             };
             usize::from(side) * usize::from(side)
         ],

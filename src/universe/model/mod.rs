@@ -20,6 +20,7 @@ pub use generation::{
     StellarOrbitGenerationSettings, ValueRange,
 };
 pub use habitability::{
+    CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,
     HABITABILITY_SCREEN_ALGORITHM_VERSION, HabitabilityCell, HabitabilityScreen,
     HabitabilityScreenSettings, HabitabilityScreenSettingsError, MAX_HABITABILITY_CELLS_PER_SIDE,
     MAX_STELLAR_PHASE_SAMPLES, MIN_HABITABILITY_CELLS_PER_SIDE, MIN_STELLAR_PHASE_SAMPLES,

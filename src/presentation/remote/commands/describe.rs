@@ -241,7 +241,12 @@ pub(in crate::presentation::remote) fn describe(
             "grid_offsets": "two-dimensional physical meters in the family plane, row-major from the negative edge",
             "cells_per_side_default": crate::universe::HabitabilityScreenSettings::default().cells_per_side,
             "cells_per_side_max": crate::universe::MAX_HABITABILITY_CELLS_PER_SIDE,
-            "heatmap": "Green cells pass both orbital stability and flux checks, with saturation and opacity strongest near the flux-band midpoint; yellow cells pass stability only and fade with log1p flux distance to the band; red cells pass flux only and fade with physical distance to the stable annulus; cells failing both checks are transparent",
+            "heatmap": "Green cells pass both orbital stability and flux checks, with saturation and opacity strongest near the flux-band midpoint; yellow cells pass stability only and fade with log1p flux distance to the band; red cells pass flux only and fade with physical distance to the stable annulus; cells failing both or suppressed by a circumstellar sweep are transparent",
+            "circumstellar_sweep": {
+                "rule": "barycentric cells within any viable circumstellar family's swept maximum apoapsis envelope are suppressed; cells outside those envelopes retain their barycentric flux classification",
+                "margin_fraction": crate::universe::CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION,
+                "phase_samples_per_independent_orbit": crate::universe::CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT
+            },
             "query_method": "game.habitability",
             "maximum_cells_per_query": super::super::MAX_HABITABILITY_QUERY_CELLS
         },

@@ -11,7 +11,9 @@ use crate::presentation::{
     navigation::{NavigationMode, NavigationState},
 };
 use crate::universe::GeneratedSystemMetadata;
-use crate::universe::{BodyKind, BodyRecord, OrbitalPosition, RingGenerationOutcome};
+use crate::universe::{
+    BodyKind, BodyRecord, OrbitalFrameRecord, OrbitalPosition, RingGenerationOutcome,
+};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 
@@ -25,6 +27,7 @@ pub(super) fn update_orbit_visuals(
     ui_overlays: Res<UiOverlayState>,
     metadata: Res<GeneratedSystemMetadata>,
     body_records: Query<&BodyRecord>,
+    frame_records: Query<&OrbitalFrameRecord>,
     mut star_lights: Query<(&StarLight, &mut Transform, &mut PointLight)>,
     mut gizmos: Gizmos,
     mut orbit_points: Local<Vec<Vec3>>,
@@ -207,6 +210,52 @@ pub(super) fn update_orbit_visuals(
             &mut orbit_points,
         );
         gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));
+    }
+
+    let visible_frame_count = if ui_overlays.visible {
+        presentation.frames.len()
+    } else {
+        0
+    };
+    for index in 0..visible_frame_count {
+        let frame_link = &presentation.frames[index];
+        let Ok(frame) = frame_records.get(frame_link.domain_entity) else {
+            continue;
+        };
+        if frame.relative_orbit.is_none() {
+            continue;
+        }
+        let (Some(parent_index), Some(orbit)) = (frame_link.parent_frame_index, frame.orbit) else {
+            continue;
+        };
+        let parent_system_display_position =
+            presentation.frame_system_display_positions[parent_index];
+        let orbit_clearance_scale = frame_link.orbit_clearance_scale;
+        let context_spacing_scale = display_scale.adaptive_context_spacing_scale();
+        adaptive_orbit_path_points(
+            orbit,
+            |physical_offset| {
+                display_scale.map_orbital_offset_blended(
+                    physical_offset,
+                    BodyKind::RockyPlanet,
+                    0.0,
+                    0.0,
+                    display_scale.blend(),
+                ) * orbit_clearance_scale
+            },
+            clip_from_world,
+            viewport_size,
+            |point| {
+                localize_orbit_path_point(
+                    parent_system_display_position,
+                    point,
+                    context_spacing_scale,
+                    presentation.render_frame.origin_display,
+                )
+            },
+            &mut orbit_points,
+        );
+        gizmos.linestrip(orbit_points.iter().copied(), orbit_color(BodyKind::Star));
     }
 
     for (star_light, mut transform, mut light) in &mut star_lights {

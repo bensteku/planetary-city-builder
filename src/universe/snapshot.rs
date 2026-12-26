@@ -11,7 +11,7 @@ use super::{
 
 mod habitability;
 
-pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 4;
+pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 5;
 
 /// A durable, presentation-independent snapshot of one generated system.
 ///
@@ -72,8 +72,8 @@ impl GeneratedSystemSnapshot {
     }
 
     pub fn from_json(json: &str) -> Result<Self, GeneratedSystemSnapshotError> {
-        // Check the envelope version first. Version 3 had no derived screen and is rejected
-        // explicitly rather than being interpreted as a current snapshot with an empty screen.
+        // Check the envelope version first. Earlier versions do not contain the current derived
+        // habitability sweep state and are rejected rather than being treated as current data.
         let header: SnapshotSchemaHeader =
             serde_json::from_str(json).map_err(GeneratedSystemSnapshotError::Json)?;
         if header.schema_version != GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION {

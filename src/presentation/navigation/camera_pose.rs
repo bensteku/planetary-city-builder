@@ -4,6 +4,8 @@ use bevy::prelude::{Transform, Vec2, Vec3};
 const ORBIT_PITCH_LIMIT_RAD: f32 = 1.45;
 /// Existing overview range floor and focused-camera cap, in system-scene display units.
 pub(super) const BASE_MAX_CAMERA_DISTANCE: f32 = 2_000.0;
+/// Initial overview distance for compact systems, in system-scene display units.
+const DEFAULT_OVERVIEW_DISTANCE: f32 = 180.0;
 /// Maximum full-system diameter as a fraction of the limiting viewport dimension.
 const SYSTEM_OVERVIEW_DIAMETER_VIEW_FRACTION: f32 = 0.8;
 const MOUSE_ZOOM_LOG_STEP: f32 = 0.18;
@@ -28,7 +30,7 @@ impl CameraPose {
             target: DVec3::ZERO,
             yaw_rad: 0.0,
             pitch_rad: DEFAULT_SYSTEM_ELEVATION_RAD,
-            distance: 180.0,
+            distance: DEFAULT_OVERVIEW_DISTANCE,
         }
     }
 
@@ -104,6 +106,39 @@ pub(crate) fn overview_max_distance(
     vertical_fov_rad: f32,
     viewport_size_px: Vec2,
 ) -> f32 {
+    system_fit_distance(
+        system_pan_radius,
+        target,
+        vertical_fov_rad,
+        viewport_size_px,
+    )
+    .map(|distance| distance.max(BASE_MAX_CAMERA_DISTANCE))
+    .unwrap_or(BASE_MAX_CAMERA_DISTANCE)
+}
+
+/// Returns the natural overview distance in system-scene display units without the zoom-range floor.
+pub(crate) fn overview_initial_distance(
+    system_pan_radius: f32,
+    target: DVec3,
+    vertical_fov_rad: f32,
+    viewport_size_px: Vec2,
+) -> f32 {
+    system_fit_distance(
+        system_pan_radius,
+        target,
+        vertical_fov_rad,
+        viewport_size_px,
+    )
+    .map(|distance| distance.max(DEFAULT_OVERVIEW_DISTANCE))
+    .unwrap_or(DEFAULT_OVERVIEW_DISTANCE)
+}
+
+fn system_fit_distance(
+    system_pan_radius: f32,
+    target: DVec3,
+    vertical_fov_rad: f32,
+    viewport_size_px: Vec2,
+) -> Option<f32> {
     if !system_pan_radius.is_finite()
         || system_pan_radius < 0.0
         || !target.is_finite()
@@ -112,7 +147,7 @@ pub(crate) fn overview_max_distance(
         || viewport_size_px.x <= 0.0
         || viewport_size_px.y <= 0.0
     {
-        return BASE_MAX_CAMERA_DISTANCE;
+        return None;
     }
 
     let vertical_tangent = (vertical_fov_rad * 0.5).tan();
@@ -120,17 +155,17 @@ pub(crate) fn overview_max_distance(
     let horizontal_tangent = vertical_tangent * aspect_ratio;
     let limiting_tangent = vertical_tangent.min(horizontal_tangent);
     if !limiting_tangent.is_finite() || limiting_tangent <= 0.0 {
-        return BASE_MAX_CAMERA_DISTANCE;
+        return None;
     }
 
     let system_extent = f64::from(system_pan_radius) + target.length();
     let limiting_half_angle = (SYSTEM_OVERVIEW_DIAMETER_VIEW_FRACTION * limiting_tangent).atan();
     let required_distance = system_extent / f64::from(limiting_half_angle.sin());
-    if !required_distance.is_finite() || required_distance <= f64::from(BASE_MAX_CAMERA_DISTANCE) {
-        return BASE_MAX_CAMERA_DISTANCE;
+    if !required_distance.is_finite() || required_distance <= 0.0 {
+        return None;
     }
 
-    required_distance.min(f64::from(f32::MAX / 16.0)) as f32
+    Some(required_distance.min(f64::from(f32::MAX / 16.0)) as f32)
 }
 
 fn lerp_angle(from: f32, to: f32, amount: f32) -> f32 {

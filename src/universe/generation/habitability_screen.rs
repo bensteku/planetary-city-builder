@@ -1,7 +1,8 @@
 use std::fmt;
 
 use super::super::model::{
-    BodyId, BodyKind, BodyRecord, HabitabilityScreenSettingsError, MAX_STARS, OrbitalFamilyId,
+    BodyId, BodyKind, BodyRecord, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,
+    HabitabilityScreenSettingsError, MAX_STARS, OrbitalFamilyId, OrbitalFamilyKind,
     OrbitalFamilyScreen, OrbitalFrameRecord, PlanetHabitabilityAssessment,
     ResolvedGenerationConfig,
 };
@@ -13,6 +14,7 @@ mod flux;
 mod grid;
 mod phase;
 mod planet_assessment;
+mod sweep_mask;
 #[cfg(test)]
 mod tests;
 
@@ -123,19 +125,33 @@ pub(super) fn evaluate_orbital_family_screens(
     let stellar_sources = flux::stellar_sources(stars)?;
     let phase_samples =
         phase::evaluate_phase_ensemble(stars, frames, screen_settings.stellar_phase_samples)?;
+    let circumstellar_families = candidates
+        .iter()
+        .copied()
+        .filter(|candidate| candidate.family_id.kind() == OrbitalFamilyKind::Circumstellar)
+        .collect::<Vec<_>>();
+    let has_circumbarycentric_family = candidates
+        .iter()
+        .any(|candidate| candidate.family_id.kind() == OrbitalFamilyKind::Circumbarycentric);
+    let sweep_phase_samples = if !circumstellar_families.is_empty() && has_circumbarycentric_family
+    {
+        phase::evaluate_phase_lattice(stars, frames, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT)?
+    } else {
+        Vec::new()
+    };
 
+    let family_grid_context = family_grid::FamilyGridContext {
+        stars,
+        frames,
+        stellar_sources: &stellar_sources,
+        phase_samples: &phase_samples,
+        circumstellar_families: &circumstellar_families,
+        sweep_phase_samples: &sweep_phase_samples,
+        settings: screen_settings,
+        maximum_planet_eccentricity: settings.planet_eccentricity.max,
+    };
     candidates
         .iter()
-        .map(|candidate| {
-            family_grid::build_family_grid(
-                candidate,
-                stars,
-                frames,
-                &stellar_sources,
-                &phase_samples,
-                screen_settings,
-                settings.planet_eccentricity.max,
-            )
-        })
+        .map(|candidate| family_grid::build_family_grid(candidate, &family_grid_context))
         .collect()
 }

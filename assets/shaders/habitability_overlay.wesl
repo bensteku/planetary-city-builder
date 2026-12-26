@@ -138,6 +138,10 @@ fn weighted_flux(value: f32, weight: f32, accumulated: vec2<f32>) -> vec2<f32> {
     return accumulated;
 }
 
+fn suppressed_flux(value: f32, weight: f32) -> bool {
+    return value <= -1.5 && weight > 0.0;
+}
+
 fn mean_flux_at(plane_offset_m: vec2<f32>) -> f32 {
     let extent_m = habitability.grid.x;
     if abs(plane_offset_m.x) > extent_m || abs(plane_offset_m.y) > extent_m {
@@ -152,6 +156,13 @@ fn mean_flux_at(plane_offset_m: vec2<f32>) -> f32 {
     let lower_right = flux_cell(cell_low + vec2<i32>(1, 0));
     let upper_right = flux_cell(cell_low + vec2<i32>(1, 1));
     let upper_left = flux_cell(cell_low + vec2<i32>(0, 1));
+    if suppressed_flux(lower_left, (1.0 - fraction.x) * (1.0 - fraction.y))
+        || suppressed_flux(lower_right, fraction.x * (1.0 - fraction.y))
+        || suppressed_flux(upper_right, fraction.x * fraction.y)
+        || suppressed_flux(upper_left, (1.0 - fraction.x) * fraction.y)
+    {
+        return -1.0;
+    }
     var accumulated = vec2<f32>(0.0);
     accumulated = weighted_flux(
         lower_left,
@@ -254,7 +265,9 @@ fn fragment_color(plane_offset_m: vec2<f32>) -> vec4<f32> {
 
     let green_opacity = green_weight * green_alpha;
     let yellow_opacity = yellow_weight * yellow_alpha;
-    let red_opacity = red_weight * red_alpha;
+    let radial_edge_position = length(plane_offset_m) / habitability.grid.x;
+    let radial_edge_fade = 1.0 - smoothstep(0.95, 1.0, radial_edge_position);
+    let red_opacity = red_weight * red_alpha * radial_edge_fade;
     let alpha = green_opacity + yellow_opacity + red_opacity;
     if alpha <= 0.0 {
         return vec4<f32>(0.0);

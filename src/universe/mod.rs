@@ -11,7 +11,8 @@ pub use ecs::{GeneratedSystemMetadata, InstallError, install_generated_system};
 pub use generation::{GenerationError, HabitabilityScreenGenerationError, generate_system};
 pub use habitability_runtime::{HabitabilityScreenFreshness, HabitabilityScreenRuntime};
 pub use model::{
-    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord, CountRange,
+    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord,
+    CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT, CountRange,
     DEFAULT_RING_SYSTEM_PROBABILITY, EARTH_MASS_KG, EARTH_RADIUS_M, GENERATION_VERSION,
     GRAVITATIONAL_CONSTANT, GasGiantAppearanceSettings, GeneratedSystem, GenerationConfig,
     GenerationConfigError, GenerationOverrides, GenerationProfileWeights,

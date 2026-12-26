@@ -17,6 +17,11 @@ pub(super) fn habitability_inspection_json(
                 .iter()
                 .filter(|cell| cell.is_potentially_habitable())
                 .count();
+            let suppressed_circumstellar_cells = family
+                .cells
+                .iter()
+                .filter(|cell| cell.suppressed_by_circumstellar_sweep)
+                .count();
             json!({
                 "id": family.id,
                 "stable_semi_major_axis_range_m": family.stable_semi_major_axis_range_m,
@@ -24,7 +29,8 @@ pub(super) fn habitability_inspection_json(
                 "grid_extent_m": [2.0 * family.grid_half_extent_m, 2.0 * family.grid_half_extent_m],
                 "cells_per_side": screen.settings.cells_per_side,
                 "cell_total": family.cells.len(),
-                "potentially_habitable_cell_count": potentially_habitable_cells
+                "potentially_habitable_cell_count": potentially_habitable_cells,
+                "suppressed_by_circumstellar_sweep_cell_count": suppressed_circumstellar_cells
             })
         })
         .collect();
@@ -49,7 +55,10 @@ pub(super) fn habitability_inspection_json(
         "settings": {
             "cells_per_side": screen.settings.cells_per_side,
             "stellar_phase_samples": screen.settings.stellar_phase_samples,
+            "circumstellar_sweep_margin_fraction": crate::universe::CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION,
+            "circumstellar_sweep_phase_samples_per_orbit": crate::universe::CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,
             "mean_flux_units": "Earth-equivalent bolometric flux",
+            "mean_flux_sampling": "stellar-phase average of the analytic mean over the full circular reference orbit at each cell radius",
             "mean_flux_range_earth": [
                 screen.settings.min_mean_flux_earth,
                 screen.settings.max_mean_flux_earth

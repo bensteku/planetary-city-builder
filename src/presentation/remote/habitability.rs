@@ -81,9 +81,11 @@ pub(super) fn query_habitability(
                 "grid_x": x_index,
                 "grid_y": y_index,
                 "center_plane_offset_m": [x_m, y_m],
+                "reference_orbit_radius_m": x_m.hypot(y_m),
                 "mean_flux_earth": cell.mean_flux_earth,
                 "stable_circular_reference_radius": cell.stable_circular_reference_radius,
                 "within_flux_range": cell.within_flux_range,
+                "suppressed_by_circumstellar_sweep": cell.suppressed_by_circumstellar_sweep,
                 "potentially_habitable": cell.is_potentially_habitable()
             })
         })
@@ -107,8 +109,11 @@ pub(super) fn query_habitability(
                 screen.settings.min_mean_flux_earth,
                 screen.settings.max_mean_flux_earth
             ],
-            "heatmap_color_scale": "green passes stability and flux with stronger saturation/opacity near the flux-band midpoint; yellow passes stability only and fades by log1p flux distance; red passes flux only and fades by physical distance to the stable annulus; cells failing both are transparent",
+            "mean_flux_sampling": "stellar-phase average of the analytic mean over the full circular reference orbit at each cell radius",
+            "heatmap_color_scale": "green passes stability and flux with stronger saturation/opacity near the flux-band midpoint; yellow passes stability only and fades by log1p flux distance; red passes flux only and fades by physical distance to the stable annulus; cells failing both or suppressed by a circumstellar sweep are transparent",
             "stellar_phase_samples": screen.settings.stellar_phase_samples,
+            "circumstellar_sweep_margin_fraction": crate::universe::CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION,
+            "circumstellar_sweep_phase_samples_per_orbit": crate::universe::CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,
             "cell_total": family.cells.len()
         },
         "cell_slice": {
@@ -135,7 +140,7 @@ mod tests {
         };
         let mut world = World::new();
         world.insert_resource(HabitabilityScreenRuntime::new(HabitabilityScreen {
-            algorithm_version: 1,
+            algorithm_version: crate::universe::HABITABILITY_SCREEN_ALGORITHM_VERSION,
             settings: HabitabilityScreenSettings {
                 cells_per_side: 8,
                 ..HabitabilityScreenSettings::default()
@@ -150,6 +155,7 @@ mod tests {
                         mean_flux_earth: Some(1.0),
                         stable_circular_reference_radius: true,
                         within_flux_range: true,
+                        suppressed_by_circumstellar_sweep: false,
                     };
                     64
                 ],
@@ -189,7 +195,7 @@ mod tests {
         assert_eq!(result["overlay_enabled"], false);
         assert_eq!(
             result["family"]["heatmap_color_scale"],
-            "green passes stability and flux with stronger saturation/opacity near the flux-band midpoint; yellow passes stability only and fades by log1p flux distance; red passes flux only and fades by physical distance to the stable annulus; cells failing both are transparent"
+            "green passes stability and flux with stronger saturation/opacity near the flux-band midpoint; yellow passes stability only and fades by log1p flux distance; red passes flux only and fades by physical distance to the stable annulus; cells failing both or suppressed by a circumstellar sweep are transparent"
         );
     }
 

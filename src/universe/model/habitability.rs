@@ -4,7 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{BodyId, OrbitElements, OrbitalFrameId, ValueRange};
 
-pub const HABITABILITY_SCREEN_ALGORITHM_VERSION: u32 = 1;
+pub const HABITABILITY_SCREEN_ALGORITHM_VERSION: u32 = 5;
+
+/// Fractional physical padding around the maximum circumstellar orbital envelope.
+pub const CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION: f64 = 0.025;
+/// Uniform mean-anomaly samples per independent stellar frame orbit used by the sweep mask.
+pub const CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT: u16 = 64;
 
 pub const MIN_HABITABILITY_CELLS_PER_SIDE: u16 = 8;
 pub const MAX_HABITABILITY_CELLS_PER_SIDE: u16 = 256;
@@ -28,7 +33,7 @@ impl Default for HabitabilityScreenSettings {
     fn default() -> Self {
         Self {
             cells_per_side: 128,
-            stellar_phase_samples: 32,
+            stellar_phase_samples: 64,
             min_mean_flux_earth: 0.25,
             max_mean_flux_earth: 1.5,
         }
@@ -140,18 +145,25 @@ pub struct OrbitalFamilyScreen {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct HabitabilityCell {
-    /// Mean bolometric flux in Earth-equivalent units; `None` when the sample is invalid.
+    /// Stellar-phase mean bolometric flux averaged around the circular reference orbit at this
+    /// radius, in Earth-equivalent units; `None` when any sampled orbit intersects a star or
+    /// when a circumstellar sweep suppresses this barycentric cell.
     pub mean_flux_earth: Option<f64>,
     /// Whether this cell's circular reference radius lies in the family's stable interval.
     pub stable_circular_reference_radius: bool,
     /// Whether the finite mean flux lies within the screen's configured inclusive bounds.
     pub within_flux_range: bool,
+    /// Whether this barycentric cell lies in the conservatively sampled sweep of a viable
+    /// circumstellar family and is therefore omitted from barycentric flux classification.
+    #[serde(default)]
+    pub suppressed_by_circumstellar_sweep: bool,
 }
 
 impl HabitabilityCell {
     pub fn is_potentially_habitable(self) -> bool {
         self.stable_circular_reference_radius
             && self.within_flux_range
+            && !self.suppressed_by_circumstellar_sweep
             && self.mean_flux_earth.is_some_and(f64::is_finite)
     }
 }
@@ -163,8 +175,9 @@ pub struct PlanetHabitabilityAssessment {
     pub family_id: OrbitalFamilyId,
     /// Whether the full planetary orbit satisfies the selected family's stability rule.
     pub stable_family_orbit: bool,
-    /// Fraction in `[0, 1]` of sampled orbital positions within the configured mean-flux interval.
-    /// `None` means the orbit is unstable and was not sampled.
+    /// Fraction in `[0, 1]` of sampled orbital positions whose local circular-reference orbit
+    /// mean flux is within the configured interval. This is a screening proxy for eccentric
+    /// planets. `None` means the orbit is unstable and was not sampled.
     pub orbit_flux_coverage: Option<f64>,
 }
 
@@ -179,7 +192,7 @@ mod tests {
         let settings = HabitabilityScreenSettings::default();
         assert!(settings.validate().is_ok());
         assert_eq!(settings.cells_per_side, 128);
-        assert_eq!(settings.stellar_phase_samples, 32);
+        assert_eq!(settings.stellar_phase_samples, 64);
         assert_eq!(settings.mean_flux_range_earth(), ValueRange::new(0.25, 1.5));
     }
 
@@ -260,6 +273,7 @@ mod tests {
             mean_flux_earth: None,
             stable_circular_reference_radius: true,
             within_flux_range: true,
+            suppressed_by_circumstellar_sweep: false,
         };
         assert!(!invalid_cell.is_potentially_habitable());
 

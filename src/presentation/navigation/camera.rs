@@ -56,6 +56,7 @@ pub(crate) struct NavigationState {
     overview_pose: Option<CameraPose>,
     overview_max_distance: f32,
     overview_zoom_out_locked: bool,
+    overview_distance_initialized: bool,
     overview_target_fraction: DVec3,
     transition: Option<CameraTransition>,
     pub(crate) left_dragged: bool,
@@ -81,6 +82,7 @@ impl Default for NavigationState {
             overview_pose: None,
             overview_max_distance: BASE_MAX_CAMERA_DISTANCE,
             overview_zoom_out_locked: false,
+            overview_distance_initialized: false,
             overview_target_fraction: DVec3::ZERO,
             transition: None,
             left_dragged: false,
@@ -91,6 +93,35 @@ impl Default for NavigationState {
 }
 
 impl NavigationState {
+    pub(crate) fn needs_initial_overview_fit(&self) -> bool {
+        !self.overview_distance_initialized
+    }
+
+    pub(crate) fn initialize_overview_distance(
+        &mut self,
+        initial_distance: f32,
+        maximum_distance: f32,
+    ) {
+        if self.overview_distance_initialized
+            || !initial_distance.is_finite()
+            || !maximum_distance.is_finite()
+            || maximum_distance <= 0.0
+        {
+            return;
+        }
+
+        self.overview_distance_initialized = true;
+        let maximum_distance = maximum_distance.max(OVERVIEW_MIN_DISTANCE);
+        let initial_distance = initial_distance.clamp(OVERVIEW_MIN_DISTANCE, maximum_distance);
+        if self.mode == NavigationMode::Overview {
+            self.pose.distance = initial_distance;
+            self.overview_zoom_out_locked = initial_distance >= maximum_distance * (1.0 - 1.0e-5);
+        } else if let Some(mut overview_pose) = self.overview_pose {
+            overview_pose.distance = initial_distance;
+            self.overview_pose = Some(overview_pose);
+        }
+    }
+
     pub(crate) fn overview_max_distance(&self) -> f32 {
         self.overview_max_distance
     }

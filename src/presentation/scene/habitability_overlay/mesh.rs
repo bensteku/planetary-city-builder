@@ -31,7 +31,8 @@ pub(super) fn create_carrier_mesh() -> Mesh {
 }
 
 /// Packs the authoritative mean-flux field into one unfilterable R32Float texture.
-/// The fragment shader performs its own bilinear lookup so invalid samples can be skipped.
+/// `-1` marks invalid flux; `-2` marks cells suppressed by a circumstellar sweep. The fragment
+/// shader skips invalid samples and keeps suppressed cells transparent through interpolation.
 pub(super) fn flux_grid_image(family: &OrbitalFamilyScreen, side: u16) -> Option<Image> {
     let side = usize::from(side);
     if side == 0 || family.cells.len() != side * side {
@@ -40,10 +41,13 @@ pub(super) fn flux_grid_image(family: &OrbitalFamilyScreen, side: u16) -> Option
 
     let mut data = Vec::with_capacity(family.cells.len() * size_of::<f32>());
     for cell in &family.cells {
-        let flux = cell
-            .mean_flux_earth
-            .filter(|value| value.is_finite() && *value >= 0.0)
-            .map_or(-1.0, |value| value.min(f64::from(f32::MAX)) as f32);
+        let flux = if cell.suppressed_by_circumstellar_sweep {
+            -2.0
+        } else {
+            cell.mean_flux_earth
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map_or(-1.0, |value| value.min(f64::from(f32::MAX)) as f32)
+        };
         data.extend_from_slice(&flux.to_ne_bytes());
     }
 
@@ -84,6 +88,7 @@ mod tests {
                     mean_flux_earth,
                     stable_circular_reference_radius: false,
                     within_flux_range: false,
+                    suppressed_by_circumstellar_sweep: false,
                 })
                 .collect(),
         }
