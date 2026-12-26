@@ -125,7 +125,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             }
         } else if let GameAction::RegenerateMinorBodyAppearance { body_id } = command.action {
             let mut body_records = body_records.p1();
-            regenerate_focused_minor_body_appearance(
+            let result = regenerate_focused_minor_body_appearance(
                 body_id,
                 &navigation,
                 &mut presentation,
@@ -134,18 +134,26 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 &mut minor_body_mesh_cache,
                 &mut meshes,
                 &mut materials,
-            )
+            );
+            if result.is_ok() {
+                presentation.invalidate_orbit_clearance_layout();
+            }
+            result
         } else if is_physical_edit_action(command.action) {
             let mut body_records = body_records.p1();
             let mut frame_records = frame_records.p1();
-            apply_physical_edit(
+            let result = apply_physical_edit(
                 command.action,
                 &mut body_records,
                 &mut frame_records,
                 &presentation,
                 &system_metadata,
                 &mut habitability_screen,
-            )
+            );
+            if result.is_ok() {
+                presentation.invalidate_orbit_clearance_layout();
+            }
+            result
         } else {
             let body_records = body_records.p0();
             apply_game_action(

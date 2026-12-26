@@ -287,9 +287,18 @@ pub(in crate::presentation) struct PresentationState {
     pub(in crate::presentation::scene) layout_children: Vec<LayoutChild>,
     pub(in crate::presentation::scene) body_layout_extents: Vec<f32>,
     pub(in crate::presentation::scene) frame_layout_extents: Vec<f32>,
+    /// Scale-dependent key for the derived orbit-clearance layout.
+    pub(in crate::presentation::scene) orbit_clearance_layout_key:
+        Option<(crate::presentation::ScaleMode, u32)>,
     pub(in crate::presentation::scene) system_pan_radius: f32,
     pub(in crate::presentation) render_frame: RenderFrameState,
     pub(in crate::presentation) minor_body_closeup: Option<MinorBodyCloseup>,
+}
+
+impl PresentationState {
+    pub(in crate::presentation::scene) fn invalidate_orbit_clearance_layout(&mut self) {
+        self.orbit_clearance_layout_key = None;
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

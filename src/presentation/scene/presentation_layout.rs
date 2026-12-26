@@ -19,7 +19,12 @@ pub(super) fn update_orbit_clearance_scales(
     body_records: &Query<&BodyRecord>,
     frame_records: &Query<&OrbitalFrameRecord>,
 ) {
-    let mut layout_children = std::mem::take(&mut presentation.layout_children);
+    let cache_key = orbit_clearance_layout_key(display_scale);
+    if presentation.orbit_clearance_layout_key == Some(cache_key) {
+        return;
+    }
+
+    let mut layout_children = take_layout_children_scratch(presentation);
     presentation
         .body_layout_extents
         .resize(presentation.bodies.len(), 0.0);
@@ -36,6 +41,7 @@ pub(super) fn update_orbit_clearance_scales(
     }
     if display_scale.mode() != ScaleMode::Presentation {
         presentation.layout_children = layout_children;
+        presentation.orbit_clearance_layout_key = Some(cache_key);
         return;
     }
 
@@ -183,6 +189,23 @@ pub(super) fn update_orbit_clearance_scales(
         presentation.frame_layout_extents[parent_index] = subtree_extent;
     }
     presentation.layout_children = layout_children;
+    presentation.orbit_clearance_layout_key = Some(cache_key);
+}
+
+fn take_layout_children_scratch(presentation: &mut PresentationState) -> Vec<LayoutChild> {
+    let mut children = std::mem::take(&mut presentation.layout_children);
+    // Reuse the scratch allocation without retaining edges from the previous rebuild.
+    children.clear();
+    children
+}
+
+fn orbit_clearance_layout_key(display_scale: &DisplayScale) -> (ScaleMode, u32) {
+    let blend_bits = if display_scale.mode() == ScaleMode::Presentation {
+        display_scale.blend().to_bits()
+    } else {
+        0
+    };
+    (display_scale.mode(), blend_bits)
 }
 
 fn assign_lane_clearances(
@@ -364,7 +387,7 @@ fn mapped_orbit_offset(
                     display_scale,
                     body,
                     parent,
-                    parent_link.presentation_radius,
+                    parent_display_radius,
                     parent_display_radius,
                     body_display_radius,
                     blend,
@@ -433,86 +456,4 @@ fn set_clearance_scale(presentation: &mut PresentationState, child: LayoutNode, 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        PRESENTATION_CLEARANCE_GAP_FRACTION, PRESENTATION_CLEARANCE_MIN_GAP, required_lane_scale,
-    };
-    use crate::presentation::{DisplayScale, ScaleMode};
-    use crate::universe::{BodyKind, GenerationConfig, SystemId, generate_system};
-    use bevy::math::DVec3;
-
-    #[test]
-    fn expanded_lane_clears_the_previous_rendered_envelope() {
-        let previous_edge = 3.0;
-        let previous_extent = 0.8;
-        let child_extent = 0.4;
-        let periapsis = 2.0;
-        let scale = required_lane_scale(previous_edge, previous_extent, child_extent, periapsis);
-        let gap = ((previous_extent + child_extent) * PRESENTATION_CLEARANCE_GAP_FRACTION)
-            .max(PRESENTATION_CLEARANCE_MIN_GAP);
-
-        assert!(scale * periapsis - child_extent >= previous_edge + gap - 1.0e-5);
-        assert!(scale >= 1.0);
-    }
-
-    #[test]
-    fn already_clear_lane_is_not_expanded() {
-        assert_eq!(required_lane_scale(1.0, 0.4, 0.3, 10.0), 1.0);
-    }
-
-    #[test]
-    fn compressed_minor_moons_do_not_overlap_in_the_default_system_sample() {
-        let system = generate_system(SystemId(0), 42, &GenerationConfig::default())
-            .expect("default sample system should generate");
-        let mut display_scale = DisplayScale::default();
-        display_scale.set_mode(ScaleMode::Presentation);
-        let sample_times_s = [0.0, 86_400.0, 31_557_600.0, 3.155_76e9];
-
-        for host in &system.bodies {
-            let minor_moons: Vec<_> = system
-                .bodies
-                .iter()
-                .filter(|moon| moon.kind == BodyKind::MinorMoon && moon.parent == Some(host.id))
-                .collect();
-            if minor_moons.len() < 2 {
-                continue;
-            }
-            let host_display_radius = display_scale.map_body_radius(host.radius_m, host.kind);
-            let host_display_per_meter = f64::from(host_display_radius) / host.radius_m;
-
-            for time_s in sample_times_s {
-                let mapped_moons: Vec<_> = minor_moons
-                    .iter()
-                    .map(|moon| {
-                        let orbit = moon.orbit.expect("minor moon should have an orbit");
-                        let offset = orbit
-                            .position_at_seconds(host.mass_kg, moon.mass_kg, time_s)
-                            .expect("generated minor-moon orbit should evaluate");
-                        let position =
-                            DVec3::new(offset.x_m, offset.y_m, offset.z_m) * host_display_per_meter;
-                        // Cover irregular minor-body shapes beyond the nominal spherical radius.
-                        let radius = f64::from(
-                            display_scale.map_body_radius(moon.radius_m, BodyKind::MinorMoon),
-                        ) * 2.5;
-                        (moon.id, position, radius)
-                    })
-                    .collect();
-
-                for (index, (first_id, first_position, first_radius)) in
-                    mapped_moons.iter().enumerate()
-                {
-                    for (second_id, second_position, second_radius) in
-                        mapped_moons.iter().skip(index + 1)
-                    {
-                        assert!(
-                            first_position.distance(*second_position)
-                                >= first_radius + second_radius,
-                            "minor moons {first_id} and {second_id} overlap around {} at {time_s}s",
-                            host.id,
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
+mod tests;
