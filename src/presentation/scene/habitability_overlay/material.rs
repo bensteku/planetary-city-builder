@@ -2,6 +2,7 @@ use super::heatmap::{
     FLUX_MARGIN_FADE_SPAN, MARGIN_ALPHA_MIN, MIN_LOG_FLUX_SPAN, STABILITY_MARGIN_FADE_SPAN,
     green_color, red_color, yellow_color,
 };
+use super::presentation_mapping::{MAX_LAYOUT_KNOTS, mapped_family_radius};
 use crate::presentation::{DisplayScale, ScaleMode};
 use crate::universe::{BodyKind, HabitabilityScreenSettings, OrbitalFamilyScreen, OrbitalPosition};
 use bevy::image::Image;
@@ -31,8 +32,10 @@ pub(super) struct HabitabilityOverlayUniform {
     pub(super) stable: Vec4,
     /// Scale blend, adaptive-map flag, and physical-distance conversion in metres per display unit.
     pub(super) mapping: Vec4,
-    /// Reference physical distance, reference display distance, power exponent, and reserved value.
+    /// Reference physical distance, reference display distance, power exponent, and mapped grid corner radius.
     pub(super) mapping_curve: Vec4,
+    /// Presentation-layout anchors mapping physical orbital radii to display radii.
+    pub(super) layout_knots: [Vec4; MAX_LAYOUT_KNOTS],
     /// Minimum log span, flux fade fraction, stability fade multiplier, and minimum margin alpha.
     pub(super) fade: Vec4,
     pub(super) green_weak: Vec4,
@@ -46,6 +49,7 @@ impl HabitabilityOverlayUniform {
         family: &OrbitalFamilyScreen,
         settings: HabitabilityScreenSettings,
         display_scale: &DisplayScale,
+        layout_knots: [Vec4; MAX_LAYOUT_KNOTS],
     ) -> Self {
         let family_range = family.stable_semi_major_axis_range_m;
         let green_weak = green_color(settings.min_mean_flux_earth, settings)
@@ -57,20 +61,8 @@ impl HabitabilityOverlayUniform {
         let red = red_color(family_range.min, family_range, 1.0)
             .expect("generated habitability families have valid radial bounds");
 
-        let corner_m = family.grid_half_extent_m;
-        let mapped_corner = display_scale.map_orbital_offset_blended(
-            OrbitalPosition {
-                x_m: corner_m,
-                y_m: corner_m,
-                z_m: 0.0,
-            },
-            BodyKind::RockyPlanet,
-            0.0,
-            0.0,
-            display_scale.blend(),
-        );
-        let mapped_half_extent = mapped_corner.x.abs();
-        let (mapping, mapping_curve) = Self::mapping_parameters(display_scale);
+        let (mapping, mapping_curve, mapped_half_extent) =
+            Self::mapping_for_family(family, display_scale, &layout_knots);
         let margin_alpha_min = MARGIN_ALPHA_MIN;
 
         Self {
@@ -88,6 +80,7 @@ impl HabitabilityOverlayUniform {
             ),
             mapping,
             mapping_curve,
+            layout_knots,
             fade: Vec4::new(
                 MIN_LOG_FLUX_SPAN as f32,
                 FLUX_MARGIN_FADE_SPAN as f32,
@@ -104,20 +97,21 @@ impl HabitabilityOverlayUniform {
     pub(super) fn mapping_for_family(
         family: &OrbitalFamilyScreen,
         display_scale: &DisplayScale,
+        layout_knots: &[Vec4; MAX_LAYOUT_KNOTS],
     ) -> (Vec4, Vec4, f32) {
-        let mapped_corner = display_scale.map_orbital_offset_blended(
-            OrbitalPosition {
-                x_m: family.grid_half_extent_m,
-                y_m: family.grid_half_extent_m,
-                z_m: 0.0,
-            },
-            BodyKind::RockyPlanet,
-            0.0,
-            0.0,
-            display_scale.blend(),
+        let extent_m = family.grid_half_extent_m;
+        let (mut mapping, mut mapping_curve) = Self::mapping_parameters(display_scale);
+        mapping.w = layout_knots.iter().take_while(|knot| knot.x > 0.0).count() as f32;
+        let mapped_half_extent = mapped_family_radius(
+            extent_m,
+            base_display_radius(extent_m, display_scale),
+            layout_knots,
         );
-        let mapped_half_extent = mapped_corner.x.abs();
-        let (mapping, mapping_curve) = Self::mapping_parameters(display_scale);
+        mapping_curve.w = mapped_family_radius(
+            std::f64::consts::SQRT_2 * extent_m,
+            base_display_radius(std::f64::consts::SQRT_2 * extent_m, display_scale),
+            layout_knots,
+        );
         (mapping, mapping_curve, mapped_half_extent)
     }
 
@@ -158,11 +152,29 @@ impl HabitabilityOverlayUniform {
         mapping: Vec4,
         mapping_curve: Vec4,
         mapped_half_extent: f32,
+        layout_knots: [Vec4; MAX_LAYOUT_KNOTS],
     ) {
         self.mapping = mapping;
         self.mapping_curve = mapping_curve;
         self.stable.w = mapped_half_extent;
+        self.layout_knots = layout_knots;
     }
+}
+
+fn base_display_radius(radius_m: f64, display_scale: &DisplayScale) -> f32 {
+    display_scale
+        .map_orbital_offset_blended(
+            OrbitalPosition {
+                x_m: radius_m,
+                y_m: 0.0,
+                z_m: 0.0,
+            },
+            BodyKind::RockyPlanet,
+            0.0,
+            0.0,
+            display_scale.blend(),
+        )
+        .length()
 }
 
 fn green_midpoint(settings: HabitabilityScreenSettings) -> f64 {
@@ -174,6 +186,7 @@ pub(super) fn material_for_family(
     settings: HabitabilityScreenSettings,
     display_scale: &DisplayScale,
     flux_grid: Handle<Image>,
+    layout_knots: [Vec4; MAX_LAYOUT_KNOTS],
 ) -> HabitabilityOverlayMaterial {
     HabitabilityOverlayMaterial {
         base: StandardMaterial {
@@ -183,7 +196,12 @@ pub(super) fn material_for_family(
             ..default()
         },
         extension: HabitabilityOverlayExtension {
-            params: HabitabilityOverlayUniform::for_family(family, settings, display_scale),
+            params: HabitabilityOverlayUniform::for_family(
+                family,
+                settings,
+                display_scale,
+                layout_knots,
+            ),
             flux_grid,
         },
     }

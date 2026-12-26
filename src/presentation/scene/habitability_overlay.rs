@@ -6,10 +6,12 @@ use bevy::prelude::*;
 mod heatmap;
 mod material;
 mod mesh;
+mod presentation_mapping;
 
 pub(super) use material::HabitabilityOverlayMaterial;
 use material::{HabitabilityOverlayUniform, material_for_family};
 use mesh::{create_carrier_mesh, flux_grid_image};
+use presentation_mapping::{MAX_LAYOUT_KNOTS, family_layout_knots};
 
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -46,6 +48,7 @@ pub(super) struct HabitabilityFamilyMesh {
     family_id: OrbitalFamilyId,
     material: Handle<HabitabilityOverlayMaterial>,
     flux_grid: Handle<Image>,
+    layout_knots: [bevy::math::Vec4; MAX_LAYOUT_KNOTS],
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,12 +75,13 @@ pub(super) fn update_habitability_overlay(
     navigation: Res<NavigationState>,
     ui_overlays: Res<UiOverlayState>,
     presentation: Res<PresentationState>,
+    body_records: Query<&crate::universe::BodyRecord>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<HabitabilityOverlayMaterial>>,
     mut family_meshes: Query<(
         Entity,
-        &HabitabilityFamilyMesh,
+        &mut HabitabilityFamilyMesh,
         &mut Transform,
         &mut Visibility,
     )>,
@@ -104,17 +108,21 @@ pub(super) fn update_habitability_overlay(
                 continue;
             };
             let flux_grid = images.add(image);
+            let layout_knots =
+                family_layout_knots(family, &presentation, &display_scale, &body_records);
             let material = materials.add(material_for_family(
                 family,
                 screen.settings,
                 &display_scale,
                 flux_grid.clone(),
+                layout_knots,
             ));
             let transform = family_transform(
                 family,
                 &display_scale,
                 &presentation,
                 display_scale.adaptive_context_spacing_scale(),
+                &layout_knots,
             );
             let visibility = if is_visible && transform.is_some() {
                 Visibility::Visible
@@ -127,6 +135,7 @@ pub(super) fn update_habitability_overlay(
                     family_id: family.id,
                     material: material.clone(),
                     flux_grid,
+                    layout_knots,
                 },
                 Mesh3d(carrier_mesh.clone()),
                 MeshMaterial3d(material),
@@ -138,7 +147,7 @@ pub(super) fn update_habitability_overlay(
         overlay.built_grid_revision = Some(screen_runtime.grid_revision());
         overlay.mapping_key = Some(mapping_key);
     } else if is_visible && overlay.mapping_key != Some(mapping_key) {
-        for (_, family_mesh, _, _) in &mut family_meshes {
+        for (_, mut family_mesh, _, _) in &mut family_meshes {
             let Some(family) = screen
                 .families
                 .iter()
@@ -146,13 +155,21 @@ pub(super) fn update_habitability_overlay(
             else {
                 continue;
             };
+            let layout_knots =
+                family_layout_knots(family, &presentation, &display_scale, &body_records);
+            family_mesh.layout_knots = layout_knots;
             if let Some(mut material) = materials.get_mut(&family_mesh.material) {
                 let (mapping, mapping_curve, mapped_half_extent) =
-                    HabitabilityOverlayUniform::mapping_for_family(family, &display_scale);
+                    HabitabilityOverlayUniform::mapping_for_family(
+                        family,
+                        &display_scale,
+                        &layout_knots,
+                    );
                 material.extension.params.update_mapping(
                     mapping,
                     mapping_curve,
                     mapped_half_extent,
+                    layout_knots,
                 );
             }
         }
@@ -170,6 +187,7 @@ pub(super) fn update_habitability_overlay(
                     &display_scale,
                     &presentation,
                     display_scale.adaptive_context_spacing_scale(),
+                    &family_mesh.layout_knots,
                 )
             });
         let should_be_visible = is_visible && updated_transform.is_some();
@@ -189,10 +207,11 @@ fn family_transform(
     display_scale: &DisplayScale,
     presentation: &PresentationState,
     context_spacing_scale: f32,
+    layout_knots: &[bevy::math::Vec4; MAX_LAYOUT_KNOTS],
 ) -> Option<Transform> {
     let center = family_center_display(family.id, presentation)?;
     let (_, _, mapped_half_extent) =
-        HabitabilityOverlayUniform::mapping_for_family(family, display_scale);
+        HabitabilityOverlayUniform::mapping_for_family(family, display_scale, layout_knots);
     let rotation = family
         .plane_reference
         .map(|plane| {
@@ -238,10 +257,11 @@ mod tests {
     use bevy::math::DVec3;
     use bevy::prelude::{Entity, Vec3};
 
+    use super::presentation_mapping::MAX_LAYOUT_KNOTS;
     use super::{
         HabitabilityOverlayState, HabitabilityOverlayUniform, MappingKey, family_transform,
     };
-    use crate::presentation::{DisplayScale, scene::state::PresentationFrame};
+    use crate::presentation::{DisplayScale, ScaleMode, scene::state::PresentationFrame};
     use crate::universe::{
         HabitabilityCell, OrbitalFamilyId, OrbitalFamilyScreen, OrbitalFrameId, SystemId,
         ValueRange,
@@ -287,15 +307,75 @@ mod tests {
         presentation.render_frame.origin_display = DVec3::new(1.0, 2.0, 3.0);
 
         let display_scale = DisplayScale::default();
+        let layout_knots = [bevy::math::Vec4::ZERO; MAX_LAYOUT_KNOTS];
         let (_, _, half_extent) =
-            HabitabilityOverlayUniform::mapping_for_family(&family, &display_scale);
-        let transform = family_transform(&family, &display_scale, &presentation, 2.5).unwrap();
+            HabitabilityOverlayUniform::mapping_for_family(&family, &display_scale, &layout_knots);
+        let transform =
+            family_transform(&family, &display_scale, &presentation, 2.5, &layout_knots).unwrap();
 
         assert_eq!(transform.translation, Vec3::new(9.0, 18.0, 27.0));
         assert_eq!(
             transform.scale,
             Vec3::new(half_extent * 2.5, half_extent * 2.5, 1.0)
         );
+    }
+
+    #[test]
+    fn mapped_quad_half_width_matches_the_mapped_grid_axis_in_each_scale_mode() {
+        let family = OrbitalFamilyScreen {
+            id: OrbitalFamilyId::Circumbarycentric {
+                frame: OrbitalFrameId {
+                    system: SystemId(12),
+                    index: 0,
+                },
+            },
+            plane_reference: None,
+            stable_semi_major_axis_range_m: ValueRange::new(1.0, 2.0),
+            grid_half_extent_m: 2.0,
+            cells: Vec::new(),
+        };
+        let layout_knots = [bevy::math::Vec4::ZERO; MAX_LAYOUT_KNOTS];
+        for mode in [
+            ScaleMode::Adaptive,
+            ScaleMode::Presentation,
+            ScaleMode::Physical,
+        ] {
+            let mut display_scale = DisplayScale::default();
+            display_scale.set_mode(mode);
+            display_scale.advance(10.0, 200.0, false);
+
+            let (_, mapping_curve, mapped_half_extent) =
+                HabitabilityOverlayUniform::mapping_for_family(
+                    &family,
+                    &display_scale,
+                    &layout_knots,
+                );
+            let mapped_axis = display_scale.map_orbital_offset_blended(
+                crate::universe::OrbitalPosition {
+                    x_m: family.grid_half_extent_m,
+                    y_m: 0.0,
+                    z_m: 0.0,
+                },
+                crate::universe::BodyKind::RockyPlanet,
+                0.0,
+                0.0,
+                display_scale.blend(),
+            );
+            let mapped_corner = display_scale.map_orbital_offset_blended(
+                crate::universe::OrbitalPosition {
+                    x_m: family.grid_half_extent_m,
+                    y_m: family.grid_half_extent_m,
+                    z_m: 0.0,
+                },
+                crate::universe::BodyKind::RockyPlanet,
+                0.0,
+                0.0,
+                display_scale.blend(),
+            );
+
+            assert!((mapped_half_extent - mapped_axis.x.abs()).abs() < 1.0e-5);
+            assert!((mapping_curve.w - mapped_corner.length()).abs() < 1.0e-5);
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ struct HabitabilityOverlayUniform {
     stable: vec4<f32>,
     mapping: vec4<f32>,
     mapping_curve: vec4<f32>,
+    layout_knots: array<vec4<f32>, 12>,
     fade: vec4<f32>,
     green_weak: vec4<f32>,
     green_strong: vec4<f32>,
@@ -20,7 +21,7 @@ var<uniform> habitability: HabitabilityOverlayUniform;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101)
 var flux_grid: texture_2d<f32>;
 
-fn mapped_radius(physical_radius_m: f32) -> f32 {
+fn base_mapped_radius(physical_radius_m: f32) -> f32 {
     let reference_distance_m = habitability.mapping_curve.x;
     let reference_display_distance = habitability.mapping_curve.y;
     let exponent = habitability.mapping_curve.z;
@@ -40,7 +41,33 @@ fn mapped_radius(physical_radius_m: f32) -> f32 {
     );
 }
 
-fn physical_radius_from_display(display_radius: f32) -> f32 {
+fn mapped_radius(physical_radius_m: f32) -> f32 {
+    let base_display_radius = base_mapped_radius(physical_radius_m);
+    let knot_count = u32(habitability.mapping.w);
+    if knot_count == 0u {
+        return base_display_radius;
+    }
+
+    let first = habitability.layout_knots[0u];
+    if physical_radius_m <= first.x {
+        return base_display_radius * first.z;
+    }
+    var previous = first;
+    for (var index = 1u; index < knot_count; index = index + 1u) {
+        let current = habitability.layout_knots[index];
+        if physical_radius_m <= current.x {
+            if abs(current.z - previous.z) <= 0.000001 {
+                return base_display_radius * previous.z;
+            }
+            let amount = (physical_radius_m - previous.x) / (current.x - previous.x);
+            return mix(previous.y, current.y, amount);
+        }
+        previous = current;
+    }
+    return base_display_radius * previous.z;
+}
+
+fn physical_radius_from_base_display(display_radius: f32) -> f32 {
     if display_radius <= 0.0 {
         return 0.0;
     }
@@ -62,13 +89,38 @@ fn physical_radius_from_display(display_radius: f32) -> f32 {
     var high = habitability.stable.z;
     for (var iteration = 0u; iteration < 12u; iteration = iteration + 1u) {
         let middle = (low + high) * 0.5;
-        if mapped_radius(middle) < display_radius {
+        if base_mapped_radius(middle) < display_radius {
             low = middle;
         } else {
             high = middle;
         }
     }
     return (low + high) * 0.5;
+}
+
+fn physical_radius_from_display(display_radius: f32) -> f32 {
+    let knot_count = u32(habitability.mapping.w);
+    if knot_count == 0u {
+        return physical_radius_from_base_display(display_radius);
+    }
+
+    let first = habitability.layout_knots[0u];
+    if display_radius <= first.y {
+        return physical_radius_from_base_display(display_radius / first.z);
+    }
+    var previous = first;
+    for (var index = 1u; index < knot_count; index = index + 1u) {
+        let current = habitability.layout_knots[index];
+        if display_radius <= current.y {
+            if abs(current.z - previous.z) <= 0.000001 {
+                return physical_radius_from_base_display(display_radius / previous.z);
+            }
+            let amount = (display_radius - previous.y) / (current.y - previous.y);
+            return mix(previous.x, current.x, amount);
+        }
+        previous = current;
+    }
+    return physical_radius_from_base_display(display_radius / previous.z);
 }
 
 fn flux_cell(cell: vec2<i32>) -> f32 {
@@ -221,6 +273,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let normalized_plane_position = in.uv * 2.0 - vec2<f32>(1.0);
     let display_plane_position = normalized_plane_position * habitability.stable.w;
     let display_radius = length(display_plane_position);
+    if display_radius > habitability.mapping_curve.w {
+        discard;
+    }
     let physical_radius_m = physical_radius_from_display(display_radius);
     var plane_offset_m = vec2<f32>(0.0);
     if display_radius > 0.0 {
