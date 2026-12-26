@@ -82,6 +82,7 @@ pub(super) use geometry::{
     minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
     minor_body_shape_morphology,
 };
+#[cfg(feature = "dev-control")]
 pub(super) use habitability_overlay::HabitabilityOverlayState;
 pub(super) use ring_motion::RingMotionClock;
 #[cfg(feature = "dev-control")]
@@ -168,6 +169,9 @@ impl Plugin for SystemScenePlugin {
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
         .add_plugins(MaterialPlugin::<StarSurfaceMaterial>::default())
         .add_plugins(MaterialPlugin::<StarAtmosphereMaterial>::default())
+        .add_plugins(MaterialPlugin::<
+            habitability_overlay::HabitabilityOverlayMaterial,
+        >::default())
         .add_plugins(MaterialPlugin::<appearance::RingDisplayMaterial>::default())
         .add_systems(Startup, setup::spawn_system_scene)
         .add_systems(

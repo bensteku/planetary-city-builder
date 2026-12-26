@@ -9,11 +9,11 @@ const MARGIN_YELLOW_SRGB: [f32; 3] = [1.0, 0.76, 0.12];
 const MARGIN_RED_SRGB: [f32; 3] = [0.92, 0.08, 0.045];
 const GREEN_ALPHA_MIN: f32 = 0.54;
 const GREEN_ALPHA_MAX: f32 = 0.94;
-const MARGIN_ALPHA_MIN: f32 = 0.045;
+pub(super) const MARGIN_ALPHA_MIN: f32 = 0.045;
 const MARGIN_ALPHA_MAX: f32 = 0.68;
-const MIN_LOG_FLUX_SPAN: f64 = 0.25;
-const FLUX_MARGIN_FADE_SPAN: f64 = 0.15;
-const STABILITY_MARGIN_FADE_SPAN: f64 = 1.0;
+pub(super) const MIN_LOG_FLUX_SPAN: f64 = 0.25;
+pub(super) const FLUX_MARGIN_FADE_SPAN: f64 = 0.15;
+pub(super) const STABILITY_MARGIN_FADE_SPAN: f64 = 1.0;
 
 /// Colors in-band flux green, with stronger saturation and opacity near the band midpoint.
 /// Flux is in Earth-equivalent units; the returned color channels are linear RGBA values.

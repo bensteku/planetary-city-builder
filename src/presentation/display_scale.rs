@@ -7,13 +7,13 @@ use crate::universe::{
     ASTRONOMICAL_UNIT_M, BodyKind, EARTH_RADIUS_M, OrbitElements, OrbitalPosition, SOLAR_RADIUS_M,
 };
 
-const PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = 0.3 * ASTRONOMICAL_UNIT_M;
+pub(super) const PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = 0.3 * ASTRONOMICAL_UNIT_M;
 /// Presentation-mode logarithmic orbit coefficient, in system-scene display units.
-const PLANET_ORBIT_LOG_SCALE: f64 = 14.0;
-const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = ASTRONOMICAL_UNIT_M;
+pub(super) const PLANET_ORBIT_LOG_SCALE: f64 = 14.0;
+pub(super) const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M: f64 = ASTRONOMICAL_UNIT_M;
 /// Adaptive mapped distance in system-scene display units at the reference AU.
-const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE: f64 = 20.5;
-const ADAPTIVE_PLANET_ORBIT_EXPONENT: f64 = 0.43;
+pub(super) const ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE: f64 = 20.5;
+pub(super) const ADAPTIVE_PLANET_ORBIT_EXPONENT: f64 = 0.43;
 const MOON_ORBIT_REFERENCE_DISTANCE_M: f64 = 100_000_000.0;
 /// Moon-orbit logarithmic coefficient, in system-scene display units.
 const MOON_ORBIT_LOG_SCALE: f64 = 0.35;

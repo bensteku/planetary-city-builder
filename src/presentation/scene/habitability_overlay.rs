@@ -1,9 +1,15 @@
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::image::Image;
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
 
 mod heatmap;
+mod material;
 mod mesh;
+
+pub(super) use material::HabitabilityOverlayMaterial;
+use material::{HabitabilityOverlayUniform, material_for_family};
+use mesh::{create_carrier_mesh, flux_grid_image};
 
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -14,17 +20,17 @@ use crate::universe::{
 };
 
 use super::{PresentationState, UiOverlayState};
-use mesh::{FamilyMeshAsset, create_family_mesh, mapped_grid_vertices};
 
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct HabitabilityOverlayState {
     pub(in crate::presentation::scene) enabled: bool,
     built_grid_revision: Option<u64>,
     mapping_key: Option<MappingKey>,
-    material: Option<Handle<StandardMaterial>>,
+    carrier_mesh: Option<Handle<Mesh>>,
 }
 
 impl HabitabilityOverlayState {
+    #[cfg(any(feature = "dev-control", test))]
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }
@@ -38,7 +44,8 @@ impl HabitabilityOverlayState {
 #[derive(Component)]
 pub(super) struct HabitabilityFamilyMesh {
     family_id: OrbitalFamilyId,
-    mesh: Handle<Mesh>,
+    material: Handle<HabitabilityOverlayMaterial>,
+    flux_grid: Handle<Image>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,7 +73,8 @@ pub(super) fn update_habitability_overlay(
     ui_overlays: Res<UiOverlayState>,
     presentation: Res<PresentationState>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<HabitabilityOverlayMaterial>>,
     mut family_meshes: Query<(
         Entity,
         &HabitabilityFamilyMesh,
@@ -84,45 +92,46 @@ pub(super) fn update_habitability_overlay(
     if overlay.built_grid_revision != Some(screen_runtime.grid_revision()) {
         for (entity, family_mesh, _, _) in &mut family_meshes {
             commands.entity(entity).despawn();
-            meshes.remove(family_mesh.mesh.id());
+            materials.remove(family_mesh.material.id());
+            images.remove(family_mesh.flux_grid.id());
         }
-        let material = overlay
-            .material
-            .get_or_insert_with(|| {
-                materials.add(StandardMaterial {
-                    base_color: Color::WHITE,
-                    alpha_mode: AlphaMode::Blend,
-                    cull_mode: None,
-                    unlit: true,
-                    ..default()
-                })
-            })
+        let carrier_mesh = overlay
+            .carrier_mesh
+            .get_or_insert_with(|| meshes.add(create_carrier_mesh()))
             .clone();
         for family in &screen.families {
-            let Some(FamilyMeshAsset { handle: mesh }) =
-                create_family_mesh(family, screen.settings, &display_scale, &mut meshes)
-            else {
+            let Some(image) = flux_grid_image(family, screen.settings.cells_per_side) else {
                 continue;
             };
+            let flux_grid = images.add(image);
+            let material = materials.add(material_for_family(
+                family,
+                screen.settings,
+                &display_scale,
+                flux_grid.clone(),
+            ));
             let transform = family_transform(
                 family,
+                &display_scale,
                 &presentation,
                 display_scale.adaptive_context_spacing_scale(),
             );
+            let visibility = if is_visible && transform.is_some() {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
             commands.spawn((
                 Name::new(format!("habitability overlay {:?}", family.id)),
                 HabitabilityFamilyMesh {
                     family_id: family.id,
-                    mesh: mesh.clone(),
+                    material: material.clone(),
+                    flux_grid,
                 },
-                Mesh3d(mesh),
-                MeshMaterial3d(material.clone()),
+                Mesh3d(carrier_mesh.clone()),
+                MeshMaterial3d(material),
                 transform.unwrap_or(Transform::IDENTITY),
-                if is_visible && transform.is_some() {
-                    Visibility::Visible
-                } else {
-                    Visibility::Hidden
-                },
+                visibility,
                 NoFrustumCulling,
             ));
         }
@@ -137,25 +146,37 @@ pub(super) fn update_habitability_overlay(
             else {
                 continue;
             };
-            if let Some(mut mesh) = meshes.get_mut(&family_mesh.mesh) {
-                let positions = mapped_grid_vertices(family, &display_scale);
-                mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+            if let Some(mut material) = materials.get_mut(&family_mesh.material) {
+                let (mapping, mapping_curve, mapped_half_extent) =
+                    HabitabilityOverlayUniform::mapping_for_family(family, &display_scale);
+                material.extension.params.update_mapping(
+                    mapping,
+                    mapping_curve,
+                    mapped_half_extent,
+                );
             }
         }
         overlay.mapping_key = Some(mapping_key);
     }
 
     for (_, family_mesh, mut transform, mut visibility) in &mut family_meshes {
-        let updated = family_transform_by_id(
-            family_mesh.family_id,
-            screen,
-            &presentation,
-            display_scale.adaptive_context_spacing_scale(),
-        );
-        if let Some(updated) = updated {
-            *transform = updated;
+        let updated_transform = screen
+            .families
+            .iter()
+            .find(|family| family.id == family_mesh.family_id)
+            .and_then(|family| {
+                family_transform(
+                    family,
+                    &display_scale,
+                    &presentation,
+                    display_scale.adaptive_context_spacing_scale(),
+                )
+            });
+        let should_be_visible = is_visible && updated_transform.is_some();
+        if let Some(updated_transform) = updated_transform {
+            *transform = updated_transform;
         }
-        *visibility = if is_visible && updated.is_some() {
+        *visibility = if should_be_visible {
             Visibility::Visible
         } else {
             Visibility::Hidden
@@ -165,10 +186,13 @@ pub(super) fn update_habitability_overlay(
 
 fn family_transform(
     family: &OrbitalFamilyScreen,
+    display_scale: &DisplayScale,
     presentation: &PresentationState,
     context_spacing_scale: f32,
 ) -> Option<Transform> {
     let center = family_center_display(family.id, presentation)?;
+    let (_, _, mapped_half_extent) =
+        HabitabilityOverlayUniform::mapping_for_family(family, display_scale);
     let rotation = family
         .plane_reference
         .map(|plane| {
@@ -179,18 +203,12 @@ fn family_transform(
     Some(Transform {
         translation: (center - presentation.render_frame.origin_display).as_vec3(),
         rotation: rotation.as_quat(),
-        scale: Vec3::splat(context_spacing_scale),
+        scale: Vec3::new(
+            mapped_half_extent * context_spacing_scale,
+            mapped_half_extent * context_spacing_scale,
+            1.0,
+        ),
     })
-}
-
-fn family_transform_by_id(
-    id: OrbitalFamilyId,
-    screen: &crate::universe::HabitabilityScreen,
-    presentation: &PresentationState,
-    context_spacing_scale: f32,
-) -> Option<Transform> {
-    let family = screen.families.iter().find(|family| family.id == id)?;
-    family_transform(family, presentation, context_spacing_scale)
 }
 
 fn family_center_display(id: OrbitalFamilyId, presentation: &PresentationState) -> Option<DVec3> {
@@ -220,7 +238,9 @@ mod tests {
     use bevy::math::DVec3;
     use bevy::prelude::{Entity, Vec3};
 
-    use super::{HabitabilityOverlayState, MappingKey, family_transform};
+    use super::{
+        HabitabilityOverlayState, HabitabilityOverlayUniform, MappingKey, family_transform,
+    };
     use crate::presentation::{DisplayScale, scene::state::PresentationFrame};
     use crate::universe::{
         HabitabilityCell, OrbitalFamilyId, OrbitalFamilyScreen, OrbitalFrameId, SystemId,
@@ -238,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_context_spacing_scales_the_family_transform_without_rebuilding_its_mesh() {
+    fn mapped_quad_transform_scales_with_the_current_display_mapping() {
         let frame_id = OrbitalFrameId {
             system: SystemId(12),
             index: 0,
@@ -266,14 +286,20 @@ mod tests {
             .push(DVec3::new(10.0, 20.0, 30.0));
         presentation.render_frame.origin_display = DVec3::new(1.0, 2.0, 3.0);
 
-        let transform = family_transform(&family, &presentation, 2.5).unwrap();
+        let display_scale = DisplayScale::default();
+        let (_, _, half_extent) =
+            HabitabilityOverlayUniform::mapping_for_family(&family, &display_scale);
+        let transform = family_transform(&family, &display_scale, &presentation, 2.5).unwrap();
 
         assert_eq!(transform.translation, Vec3::new(9.0, 18.0, 27.0));
-        assert_eq!(transform.scale, Vec3::splat(2.5));
+        assert_eq!(
+            transform.scale,
+            Vec3::new(half_extent * 2.5, half_extent * 2.5, 1.0)
+        );
     }
 
     #[test]
-    fn display_scale_changes_trigger_mapping_refresh_but_spacing_changes_do_not() {
+    fn display_scale_changes_trigger_material_mapping_refresh() {
         let mut scale = DisplayScale::default();
         let initial_key = MappingKey::new(&scale);
         scale.advance_adaptive_context_spacing_scale(1.0, 4.0);

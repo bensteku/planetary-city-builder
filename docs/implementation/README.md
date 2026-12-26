@@ -9,4 +9,4 @@ This folder contains feature-specific implementation guides and accepted subsyst
 | [Ring systems and minor-moon wakes](ring-systems.md) | Accepted ring profile, rendering and 2D moon-wake behavior. |
 | [Visual star design](visual-star-design.md) | Star-specific appearance direction and prototype implementation path. |
 | [Scale-robust rendering and distant-object presentation](scale-robust-rendering-and-distant-object-presentation.md) | Planned system-local camera-relative coordinates and screen-space treatment of unresolved stars, planets and moons. |
-| [Potential habitability screen](habitability-screen.md) | Planned generation-time stable-orbit and mean-flux raster, candidate scoring, H overlay, shared inspection and implementation sequence. |
+| [Potential habitability screen](habitability-screen.md) | Implemented generation-time stable-orbit and mean-flux raster, planet orbit assessments, zoom-smooth H overlay, shared inspection, and bounded grid queries. |
