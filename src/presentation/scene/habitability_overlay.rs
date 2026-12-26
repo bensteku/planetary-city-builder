@@ -14,7 +14,7 @@ use crate::universe::{
 };
 
 use super::{PresentationState, UiOverlayState};
-use mesh::{FamilyMeshAsset, create_family_mesh, mapped_cell_vertices};
+use mesh::{FamilyMeshAsset, create_family_mesh, mapped_grid_vertices};
 
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct HabitabilityOverlayState {
@@ -39,7 +39,6 @@ impl HabitabilityOverlayState {
 pub(super) struct HabitabilityFamilyMesh {
     family_id: OrbitalFamilyId,
     mesh: Handle<Mesh>,
-    cell_indices: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,10 +99,8 @@ pub(super) fn update_habitability_overlay(
             })
             .clone();
         for family in &screen.families {
-            let Some(FamilyMeshAsset {
-                handle: mesh,
-                cell_indices,
-            }) = create_family_mesh(family, screen.settings, &display_scale, &mut meshes)
+            let Some(FamilyMeshAsset { handle: mesh }) =
+                create_family_mesh(family, screen.settings, &display_scale, &mut meshes)
             else {
                 continue;
             };
@@ -117,7 +114,6 @@ pub(super) fn update_habitability_overlay(
                 HabitabilityFamilyMesh {
                     family_id: family.id,
                     mesh: mesh.clone(),
-                    cell_indices,
                 },
                 Mesh3d(mesh),
                 MeshMaterial3d(material.clone()),
@@ -142,12 +138,7 @@ pub(super) fn update_habitability_overlay(
                 continue;
             };
             if let Some(mut mesh) = meshes.get_mut(&family_mesh.mesh) {
-                let positions = mapped_cell_vertices(
-                    family,
-                    screen.settings,
-                    &display_scale,
-                    &family_mesh.cell_indices,
-                );
+                let positions = mapped_grid_vertices(family, &display_scale);
                 mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
             }
         }
