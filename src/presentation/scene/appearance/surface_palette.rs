@@ -1,4 +1,6 @@
 use super::{
+    brown_dwarf::generate_brown_dwarf_palette,
+    central_object::central_object_presentation_input,
     gas_giant::{
         AppearancePalette, GasGiantTraits, generate_gas_giant_cloud_wind,
         generate_gas_giant_jet_speed_multipliers, generate_gas_giant_palette,
@@ -6,6 +8,7 @@ use super::{
     },
     minor_moon_palette::generate_minor_moon_palette,
     seed::{AppearanceRandom, mix_seed, surface_seed},
+    star::blackbody_color_srgb,
 };
 use crate::universe::{BodyKind, BodyPath, BodyRecord, GasGiantAppearanceSettings};
 
@@ -23,6 +26,9 @@ pub(super) struct SurfacePalette {
     pub(super) palette: AppearancePalette,
     pub(super) gas_traits: Option<GasGiantTraits>,
     pub(super) marbled_style: bool,
+    pub(super) brown_dwarf_cloud_sedimentation_efficiency: Option<f32>,
+    pub(super) brown_dwarf_log_surface_gravity_cgs: Option<f32>,
+    pub(super) brown_dwarf_emission_strength: Option<f32>,
     pub(super) random: AppearanceRandom,
 }
 
@@ -36,6 +42,9 @@ pub(super) fn generate_surface_palette(
     let mut random = AppearanceRandom(generation_seed);
     let mut gas_traits = None;
     let mut marbled_style = false;
+    let mut brown_dwarf_cloud_sedimentation_efficiency = None;
+    let mut brown_dwarf_log_surface_gravity_cgs = None;
+    let mut brown_dwarf_emission_strength = None;
     let (profile, shader_kind, palette) = match body.kind {
         BodyKind::Star => (
             "stellar-emissive",
@@ -44,6 +53,57 @@ pub(super) fn generate_surface_palette(
                 profile: "stellar-emissive",
                 base: [1.0, 0.65, 0.24],
                 accent: [1.0, 0.65, 0.24],
+                bands: 0.0,
+                craters: 0.0,
+                noise: 0.0,
+            },
+        ),
+        BodyKind::BrownDwarf => {
+            let brown_dwarf = generate_brown_dwarf_palette(body, &mut random);
+            brown_dwarf_cloud_sedimentation_efficiency =
+                Some(brown_dwarf.cloud_sedimentation_efficiency);
+            brown_dwarf_log_surface_gravity_cgs = brown_dwarf.log_surface_gravity_cgs;
+            brown_dwarf_emission_strength = Some(brown_dwarf.emission_strength);
+            gas_traits = Some(brown_dwarf.gas_traits);
+            (brown_dwarf.palette.profile, 2.0, brown_dwarf.palette)
+        }
+        BodyKind::WhiteDwarf => {
+            let base = central_object_presentation_input(system_seed, body)
+                .and_then(|input| input.effective_temperature_k)
+                .map(blackbody_color_srgb)
+                .unwrap_or([1.0; 3]);
+            (
+                "white-dwarf-photosphere",
+                0.0,
+                AppearancePalette {
+                    profile: "white-dwarf-photosphere",
+                    base,
+                    accent: base.map(|channel| channel + (1.0 - channel) * 0.12),
+                    bands: 0.0,
+                    craters: 0.0,
+                    noise: 0.0,
+                },
+            )
+        }
+        BodyKind::NeutronStar => (
+            "neutron-star-fixture",
+            0.0,
+            AppearancePalette {
+                profile: "neutron-star-fixture",
+                base: [0.30, 0.56, 0.90],
+                accent: [0.72, 0.88, 1.0],
+                bands: 0.0,
+                craters: 0.0,
+                noise: 0.0,
+            },
+        ),
+        BodyKind::BlackHole => (
+            "black-hole-fixture",
+            0.0,
+            AppearancePalette {
+                profile: "black-hole-fixture",
+                base: [0.001, 0.001, 0.002],
+                accent: [0.01, 0.01, 0.02],
                 bands: 0.0,
                 craters: 0.0,
                 noise: 0.0,
@@ -209,6 +269,9 @@ pub(super) fn generate_surface_palette(
         palette,
         gas_traits,
         marbled_style,
+        brown_dwarf_cloud_sedimentation_efficiency,
+        brown_dwarf_log_surface_gravity_cgs,
+        brown_dwarf_emission_strength,
         random,
     }
 }

@@ -203,7 +203,7 @@ pub fn evaluate_system_positions_with_frames(
                         return Err(SystemPositionError::MissingFrame(body.id));
                     };
                     let parent_mass_kg = frames[frame_index].mass_kg
-                        + if body.kind == BodyKind::Star {
+                        + if body.kind.is_system_center() {
                             0.0
                         } else {
                             body.mass_kg
@@ -252,6 +252,7 @@ mod tests {
                 mass_is_override: false,
                 spin: crate::universe::model::SpinState::default(),
                 spin_is_override: false,
+                black_hole_accretion_disk: None,
                 orbit: None,
                 orbit_is_override: false,
                 minor_body_shape: None,
@@ -272,6 +273,7 @@ mod tests {
                 mass_is_override: false,
                 spin: crate::universe::model::SpinState::default(),
                 spin_is_override: false,
+                black_hole_accretion_disk: None,
                 orbit: Some(OrbitElements {
                     semi_major_axis_m: 10.0,
                     eccentricity: 0.2,
@@ -300,6 +302,7 @@ mod tests {
                 mass_is_override: false,
                 spin: crate::universe::model::SpinState::default(),
                 spin_is_override: false,
+                black_hole_accretion_disk: None,
                 orbit: Some(OrbitElements {
                     semi_major_axis_m: 1.0,
                     eccentricity: 0.1,

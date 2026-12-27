@@ -11,7 +11,7 @@ pub(in crate::presentation::scene) fn schedule_body_edit_rebuild(
     metadata: &GeneratedSystemMetadata,
     runtime: &mut HabitabilityScreenRuntime,
 ) {
-    let full_rebuild = edited_body_kind == BodyKind::Star
+    let full_rebuild = edited_body_kind.is_system_center()
         && matches!(
             action,
             GameAction::SetBodyMass { .. }
@@ -54,7 +54,11 @@ fn screen_body_records(bodies: &[BodyRecord]) -> (Vec<BodyRecord>, Vec<BodyRecor
     let mut planets = Vec::new();
     for body in bodies {
         match body.kind {
-            BodyKind::Star => stars.push(body.clone()),
+            BodyKind::Star
+            | BodyKind::BrownDwarf
+            | BodyKind::WhiteDwarf
+            | BodyKind::NeutronStar
+            | BodyKind::BlackHole => stars.push(body.clone()),
             BodyKind::RockyPlanet | BodyKind::GasGiant => planets.push(body.clone()),
             BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon => {}
         }
@@ -101,7 +105,7 @@ mod tests {
 
         let star_index = bodies
             .iter()
-            .position(|body| body.kind == BodyKind::Star)
+            .position(|body| body.kind.is_system_center())
             .expect("generated star");
         let star_id = bodies[star_index].id;
         let luminosity_w = bodies[star_index].luminosity_w.unwrap() * 2.0;

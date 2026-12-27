@@ -1,5 +1,8 @@
 use super::{
-    appearance::{STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, solar_luminous_power_lm},
+    appearance::{
+        STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, central_object_presentation_input,
+        solar_luminous_power_lm,
+    },
     geometry::{adaptive_orbit_path_points, localize_orbit_path_point, orbit_color},
     ring_aware_orbits::{
         MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
@@ -130,7 +133,7 @@ pub(super) fn update_orbit_visuals(
                         orbit_display_scale: 1.0,
                     },
                     parent_system_display_position,
-                    if body.kind == BodyKind::Star {
+                    if body.kind.is_system_center() {
                         BodyKind::RockyPlanet
                     } else {
                         body_link.kind
@@ -278,10 +281,21 @@ pub(super) fn update_orbit_visuals(
             .bodies
             .get(body_index)
             .and_then(|body| body_records.get(body.domain_entity).ok())
-            && let Some(star) = super::appearance::star_presentation_input(metadata.seed, record)
         {
-            light.intensity = solar_luminous_power_lm(star.luminosity_w);
-            light.color = star.scene_light_color();
+            let light_inputs = if record.kind == BodyKind::Star {
+                super::appearance::star_presentation_input(metadata.seed, record)
+                    .map(|star| (star.luminosity_w, star.scene_light_color()))
+            } else {
+                central_object_presentation_input(metadata.seed, record).and_then(|input| {
+                    input
+                        .emitted_luminosity_w
+                        .map(|luminosity_w| (luminosity_w, input.scene_light_color()))
+                })
+            };
+            if let Some((luminosity_w, color)) = light_inputs {
+                light.intensity = solar_luminous_power_lm(luminosity_w);
+                light.color = color;
+            }
         }
     }
 }

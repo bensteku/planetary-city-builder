@@ -18,10 +18,10 @@ pub fn format_system_summary(system: &GeneratedSystem) -> String {
         .iter()
         .map(|frame| (frame.id, frame))
         .collect();
-    let stars = system
+    let central_objects = system
         .bodies
         .iter()
-        .filter(|body| body.kind == BodyKind::Star)
+        .filter(|body| body.kind.is_system_center())
         .count();
     let planets = system
         .bodies
@@ -40,12 +40,12 @@ pub fn format_system_summary(system: &GeneratedSystem) -> String {
         .count();
 
     let mut output = format!(
-        "System {} | seed {} | generator v{}\nBodies: {} ({} stars, {} planets, {} major moons, {} minor moons) | orbital frames: {}\n",
+        "System {} | seed {} | generator v{}\nBodies: {} ({} central objects, {} planets, {} major moons, {} minor moons) | orbital frames: {}\n",
         system.id.0,
         system.seed,
         system.generator_version,
         system.bodies.len(),
-        stars,
+        central_objects,
         planets,
         major_moons,
         minor_moons,
@@ -90,7 +90,11 @@ pub fn format_system_summary(system: &GeneratedSystem) -> String {
 
     for body in &system.bodies {
         let line = match body.kind {
-            BodyKind::Star => format_star(body, &frames_by_id),
+            BodyKind::Star
+            | BodyKind::BrownDwarf
+            | BodyKind::WhiteDwarf
+            | BodyKind::NeutronStar
+            | BodyKind::BlackHole => format_central_object(body, &frames_by_id),
             BodyKind::RockyPlanet | BodyKind::GasGiant => {
                 format_orbiting_body(body, &bodies_by_id, &frames_by_id, true)
             }
@@ -103,17 +107,28 @@ pub fn format_system_summary(system: &GeneratedSystem) -> String {
     output
 }
 
-fn format_star(
+fn format_central_object(
     body: &BodyRecord,
     frames_by_id: &HashMap<OrbitalFrameId, &OrbitalFrameRecord>,
 ) -> String {
-    let luminosity = body.luminosity_w.unwrap_or(0.0) / SOLAR_LUMINOSITY_W;
+    let luminosity = body.emitted_luminosity_w().unwrap_or(0.0) / SOLAR_LUMINOSITY_W;
+    let luminosity_kind = if body.kind == BodyKind::BlackHole {
+        "accretion_disk"
+    } else {
+        "intrinsic"
+    };
     let mut line = format!(
-        "{}  star  mass={:.4} M_sun  radius={:.4} R_sun  luminosity={:.4} L_sun  mass_source={}  radius_source={}  luminosity_source={}",
+        "{}  {}  mass={:.4} M_sun  radius={:.4} R_sun  emitted_luminosity={:.4} L_sun  luminosity_kind={}  mass_source={}  radius_source={}  luminosity_source={}",
         body.id,
+        body.kind.as_str(),
         body.mass_kg / SOLAR_MASS_KG,
         body.radius_m / SOLAR_RADIUS_M,
         luminosity,
+        if body.kind == BodyKind::BlackHole && body.black_hole_accretion_disk.is_none() {
+            "none"
+        } else {
+            luminosity_kind
+        },
         source_name(body.mass_is_override),
         source_name(body.radius_is_override),
         source_name(body.luminosity_is_override),
@@ -187,7 +202,7 @@ fn format_orbiting_body(
                     .map(|parent| {
                         orbit.period_with_total_mass_s(
                             parent.mass_kg
-                                + if body.kind == BodyKind::Star {
+                                + if body.kind.is_system_center() {
                                     0.0
                                 } else {
                                     body.mass_kg

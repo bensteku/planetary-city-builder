@@ -58,6 +58,9 @@ pub(super) enum GenerationStage {
     PlanetOrbitArchitecture = 60,
     StarPopulationClass = 61,
     StarPopulationPhysical = 62,
+    StarLikeFixturePhysical = 63,
+    StarLikeFixtureSpin = 64,
+    StarLikeFixtureAccretion = 65,
 }
 
 pub(super) fn sample_profiled_count(

@@ -1,3 +1,6 @@
+mod brown_dwarf;
+mod brown_dwarf_color;
+mod central_object;
 mod cloud_wind;
 mod gas_giant;
 mod gas_palette;
@@ -21,6 +24,10 @@ mod surface_features;
 mod surface_palette;
 
 pub(in crate::presentation) use cloud_wind::CloudWindSpeedMultiplier;
+pub(in crate::presentation) use central_object::{
+    CentralObjectPresentationInput, central_object_presentation_input,
+};
+pub(in crate::presentation::scene) use brown_dwarf_color::brown_dwarf_spectrum_color_srgb;
 pub(in crate::presentation) use cloud_wind::{
     GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE, GAS_TEMPORAL_FILTER_STRENGTH,
 };
@@ -38,6 +45,7 @@ pub(in crate::presentation::scene) use ring_material::{
     RingMoonWakeUniform,
 };
 pub(in crate::presentation) use star::{StarPresentationInput, star_presentation_input};
+pub(in crate::presentation::scene) use star::blackbody_color_srgb;
 pub(in crate::presentation::scene) use star_atmosphere::{
     StarAtmosphereMaterial, star_atmosphere_material, star_chromosphere_material,
     star_filament_material, star_large_scale_corona_material, update_star_atmosphere_material,
@@ -57,6 +65,7 @@ pub(in crate::presentation) use star_spots::{
 };
 pub(in crate::presentation::scene) use star_surface::{
     StarSurfaceMaterial, StarSurfaceUniform, star_surface_material,
+    white_dwarf_star_surface_material,
 };
 pub(in crate::presentation::scene) use stellar_shadow::{
     MAX_RING_SHADOWS_PER_STAR, MAX_SPHERE_SHADOWS_PER_STAR, StellarRingShadowUniform,

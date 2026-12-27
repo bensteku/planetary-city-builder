@@ -15,7 +15,7 @@ pub(super) fn validate_generated_bodies(
         let mut child_mass_kg = 0.0;
         for body in bodies
             .iter()
-            .filter(|body| body.kind == BodyKind::Star && body.parent_frame == Some(frame.id))
+            .filter(|body| body.kind.is_system_center() && body.parent_frame == Some(frame.id))
         {
             child_count += 1;
             child_mass_kg += body.mass_kg;
@@ -122,10 +122,29 @@ pub(super) fn validate_generated_bodies(
             }
             (_, None) => {}
         }
-        if body.kind == BodyKind::Star {
+        if body.kind.has_intrinsic_luminosity() {
             ensure_positive_finite("stellar luminosity", body.luminosity_w.unwrap_or(f64::NAN))?;
         } else if body.luminosity_w.is_some() {
             return Err(GenerationError::InvalidDerivedValue("non-star luminosity"));
+        }
+        if body.kind == BodyKind::BlackHole {
+            if body
+                .black_hole_accretion_disk
+                .is_some_and(|disk| !disk.is_valid())
+                || (body.radius_m
+                    - super::super::model::black_hole_event_horizon_radius_m(body.mass_kg))
+                    .abs()
+                    > body.radius_m.abs().max(1.0) * 1.0e-12
+                || body.spin.angular_speed_rad_s != 0.0
+            {
+                return Err(GenerationError::InvalidDerivedValue(
+                    "black-hole event horizon or accretion-disk state",
+                ));
+            }
+        } else if body.black_hole_accretion_disk.is_some() {
+            return Err(GenerationError::InvalidDerivedValue(
+                "black-hole accretion state on non-black-hole body",
+            ));
         }
         if let Some(orbit) = body.orbit {
             if !orbit.is_valid() {
@@ -147,7 +166,7 @@ pub(super) fn validate_generated_bodies(
                         .find(|frame| frame.id == frame_id)
                         .map(|frame| {
                             frame.mass_kg
-                                + if body.kind == BodyKind::Star {
+                                + if body.kind.is_system_center() {
                                     0.0
                                 } else {
                                     body.mass_kg

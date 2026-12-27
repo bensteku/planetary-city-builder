@@ -15,7 +15,7 @@ pub(super) fn star_child_planet_spacing_target(
     presentation: &PresentationState,
     body_records: &Query<&BodyRecord>,
 ) -> f32 {
-    if star.kind != BodyKind::Star {
+    if !star.kind.is_system_center() {
         return 1.0;
     }
     let Some(star_link) = presentation.bodies.get(star_index) else {

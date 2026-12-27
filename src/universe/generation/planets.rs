@@ -57,7 +57,14 @@ pub(super) fn generate_planets(
                 settings.gas_giant_radius_m,
                 settings.gas_giant_density_kg_m3,
             ),
-            BodyKind::Star | BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon => {
+            BodyKind::Star
+            | BodyKind::BrownDwarf
+            | BodyKind::WhiteDwarf
+            | BodyKind::NeutronStar
+            | BodyKind::BlackHole
+            | BodyKind::RockyMoon
+            | BodyKind::IcyMoon
+            | BodyKind::MinorMoon => {
                 return Err(GenerationError::InvalidDerivedValue("planet kind"));
             }
         };
@@ -105,6 +112,7 @@ pub(super) fn generate_planets(
             mass_is_override: false,
             spin,
             spin_is_override: false,
+            black_hole_accretion_disk: None,
             orbit: Some(orbit_elements(
                 orbit_radius_m,
                 eccentricity,

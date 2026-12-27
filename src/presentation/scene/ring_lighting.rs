@@ -5,7 +5,7 @@ use super::{
 };
 use crate::presentation::DisplayScale;
 use crate::universe::{
-    ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, MAX_STARS, RingSystemProfile, SOLAR_LUMINOSITY_W,
+    ASTRONOMICAL_UNIT_M, BodyRecord, MAX_STARS, RingSystemProfile, SOLAR_LUMINOSITY_W,
 };
 use bevy::math::DVec3;
 use bevy::prelude::{Color, Query, Vec4};
@@ -77,7 +77,7 @@ pub(super) fn ring_lighting_uniform(
     let mut irradiance_ratio = 0.0_f64;
     let mut source_count = 0_usize;
     for (star_index, star_link) in presentation.bodies.iter().enumerate() {
-        if star_link.kind != BodyKind::Star || source_count == MAX_STARS as usize {
+        if !star_link.kind.is_system_center() || source_count == MAX_STARS as usize {
             continue;
         }
         let Ok(star) = body_records.get(star_link.domain_entity) else {
@@ -88,7 +88,9 @@ pub(super) fn ring_lighting_uniform(
         };
         let offset_m = *star_position_m - host_position_m;
         let distance_m = offset_m.length();
-        let luminosity_w = star.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W);
+        let Some(luminosity_w) = star.emitted_luminosity_w() else {
+            continue;
+        };
         if !distance_m.is_finite()
             || distance_m <= 0.0
             || !luminosity_w.is_finite()

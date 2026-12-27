@@ -19,6 +19,7 @@ mod progress;
 mod random;
 mod ring_validation;
 mod rings;
+mod star_like_fixture;
 mod spin;
 mod stars;
 mod stellar_orbits;

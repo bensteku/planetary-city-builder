@@ -2,7 +2,11 @@ use super::stellar_eclipse::{
     CameraEclipseView, STAR_POINT_FADE_START_DIAMETER_PX, stellar_point_visibility_from_camera,
 };
 use super::{
-    appearance::StarSurfaceMaterial,
+    appearance::{
+        SolarMappedMaterial, StarSurfaceMaterial, blackbody_color_srgb,
+        brown_dwarf_spectrum_color_srgb, central_object_presentation_input,
+        star_presentation_input,
+    },
     navigation::vertical_fov,
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
     unresolved_visibility::is_inside_view_clip,
@@ -16,7 +20,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 
-const STAR_POINT_FADE_END_DIAMETER_PX: f32 = 1.5;
+pub(in crate::presentation) const STAR_POINT_FADE_END_DIAMETER_PX: f32 = 1.5;
 const STAR_POINT_DISTANCE_ATTENUATION_EXPONENT: f64 = 0.125;
 const STAR_POINT_INTENSITY_SCALE: f64 = 1.5;
 const MIN_STAR_POINT_INTENSITY: f64 = 0.025;
@@ -25,7 +29,7 @@ const MAX_STAR_POINT_INTENSITY: f64 = 8.0;
 /// for Adaptive or Presentation coordinates.
 const STAR_POINT_REFERENCE_DISTANCE_DISPLAY_UNITS: f64 =
     ASTRONOMICAL_UNIT_M / DisplayScale::METERS_PER_DISPLAY_UNIT;
-pub(super) const STAR_POINT_CUE_DIAMETER_PX: f32 = 1.0;
+pub(in crate::presentation) const STAR_POINT_CUE_DIAMETER_PX: f32 = 1.0;
 
 #[derive(Component)]
 pub(super) struct ScreenSpaceCueMesh;
@@ -78,6 +82,7 @@ pub(super) fn update_screen_space_cues(
     metadata: Res<GeneratedSystemMetadata>,
     body_records: Query<&BodyRecord>,
     mut presentation: ResMut<PresentationState>,
+    mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
     mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut scratch: Local<ScreenSpaceCueScratch>,
@@ -144,13 +149,19 @@ pub(super) fn update_screen_space_cues(
             continue;
         }
 
-        let (cue_weight, cue_intensity, cue_color, cue_diameter_px) = if body_kind == BodyKind::Star
-        {
+        let is_luminous_center = matches!(
+            body_kind,
+            BodyKind::Star | BodyKind::BrownDwarf | BodyKind::WhiteDwarf | BodyKind::NeutronStar
+        );
+        let (cue_weight, cue_intensity, cue_color, cue_diameter_px) = if is_luminous_center {
             let Ok(star_record) = body_records.get(domain_entity) else {
                 continue;
             };
-            let Some(star) = super::appearance::star_presentation_input(metadata.seed, star_record)
-            else {
+            let Some((luminosity_w, emission_color_srgb)) = point_source_cue_inputs(
+                body_kind,
+                metadata.seed,
+                star_record,
+            ) else {
                 continue;
             };
             let display_distance = camera_position.distance(center);
@@ -167,9 +178,15 @@ pub(super) fn update_screen_space_cues(
             {
                 material.extension.params.lod.w = visible_mesh_weight;
             }
+            if matches!(body_kind, BodyKind::BrownDwarf | BodyKind::NeutronStar)
+                && let Some(material_handle) = presentation.bodies[body_index].material.clone()
+                && let Some(mut material) = solar_materials.get_mut(&material_handle)
+            {
+                material.extension.params.illumination.z = visible_mesh_weight;
+            }
             presentation.bodies[body_index].stellar_camera_visibility = eclipse_visibility;
             presentation.bodies[body_index].stellar_mesh_emission_weight = visible_mesh_weight;
-            let intensity = stellar_point_cue_intensity(star.luminosity_w, display_distance)
+            let intensity = stellar_point_cue_intensity(luminosity_w, display_distance)
                 * eclipse_visibility;
             presentation.bodies[body_index].stellar_point_cue_linear_intensity = intensity;
             if stellar_point_cue_weight <= 0.0 || intensity <= 0.0 {
@@ -178,7 +195,7 @@ pub(super) fn update_screen_space_cues(
             (
                 stellar_point_cue_weight,
                 intensity,
-                linear_color(star.blackbody_color_srgb),
+                linear_color(emission_color_srgb),
                 STAR_POINT_CUE_DIAMETER_PX,
             )
         } else {
@@ -239,6 +256,32 @@ pub(super) fn update_screen_space_cues(
     };
     write_mesh(&mut mesh, &scratch.cues, -camera_forward);
     scratch.mesh_has_renderable_cues = true;
+}
+
+fn point_source_cue_inputs(
+    body_kind: BodyKind,
+    system_seed: u64,
+    body: &BodyRecord,
+) -> Option<(f64, [f32; 3])> {
+    match body_kind {
+        BodyKind::Star => {
+            let star = star_presentation_input(system_seed, body)?;
+            Some((star.luminosity_w, star.blackbody_color_srgb))
+        }
+        BodyKind::BrownDwarf => {
+            let central_object = central_object_presentation_input(system_seed, body)?;
+            let luminosity_w = central_object.emitted_luminosity_w?;
+            let temperature_k = central_object.effective_temperature_k?;
+            Some((luminosity_w, brown_dwarf_spectrum_color_srgb(temperature_k)))
+        }
+        BodyKind::WhiteDwarf | BodyKind::NeutronStar => {
+            let central_object = central_object_presentation_input(system_seed, body)?;
+            let luminosity_w = central_object.emitted_luminosity_w?;
+            let temperature_k = central_object.effective_temperature_k?;
+            Some((luminosity_w, blackbody_color_srgb(temperature_k)))
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn stellar_emission_weights(projected_diameter_px: f32) -> (f32, f32) {

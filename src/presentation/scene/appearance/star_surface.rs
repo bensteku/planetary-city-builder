@@ -1,4 +1,6 @@
+use super::central_object::CentralObjectPresentationInput;
 use super::seed::AppearanceRandom;
+use super::star::blackbody_color_srgb;
 use super::star::StarPresentationInput;
 use super::star_spots::{STAR_SPOT_GROUP_COUNT, star_spot_states, sunspot_region_weight};
 use bevy::material::OpaqueRendererMethod;
@@ -100,6 +102,37 @@ impl StarSurfaceUniform {
         uniform
     }
 
+    pub(in crate::presentation::scene) fn from_white_dwarf(
+        input: CentralObjectPresentationInput,
+    ) -> Self {
+        let [red, green, blue] = blackbody_color_srgb(
+            input.effective_temperature_k.unwrap_or(10_000.0),
+        );
+        let temperature_color = Color::srgb(red, green, blue).to_linear();
+        Self {
+            color: Vec4::new(
+                temperature_color.red,
+                temperature_color.green,
+                temperature_color.blue,
+                1.0,
+            ),
+            // The shared shader gets stable texture identity, restrained surface relief,
+            // and no active magnetic regions for a white dwarf.
+            surface: Vec4::new(0.0012, 0.00015, 0.0, 0.0),
+            lod: Vec4::W,
+            appearance_profile: Vec4::new(0.72, 0.80, 0.75, 0.08),
+            identity: UVec4::new(
+                input.profile_seed as u32,
+                (input.profile_seed >> 32) as u32,
+                0,
+                0,
+            ),
+            active_centers: [Vec4::X; STAR_ACTIVE_REGION_COUNT],
+            active_profiles: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
+            ..default()
+        }
+    }
+
     pub(in crate::presentation::scene) fn update_activity_for_elapsed_days(
         &mut self,
         input: StarPresentationInput,
@@ -183,6 +216,16 @@ impl MaterialExtension for StarSurfaceExtension {
 pub(in crate::presentation::scene) fn star_surface_material(
     input: StarPresentationInput,
 ) -> StarSurfaceMaterial {
+    make_star_surface_material(StarSurfaceUniform::from_input(input))
+}
+
+pub(in crate::presentation::scene) fn white_dwarf_star_surface_material(
+    input: CentralObjectPresentationInput,
+) -> StarSurfaceMaterial {
+    make_star_surface_material(StarSurfaceUniform::from_white_dwarf(input))
+}
+
+fn make_star_surface_material(params: StarSurfaceUniform) -> StarSurfaceMaterial {
     StarSurfaceMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -190,8 +233,6 @@ pub(in crate::presentation::scene) fn star_surface_material(
             opaque_render_method: OpaqueRendererMethod::Forward,
             ..default()
         },
-        extension: StarSurfaceExtension {
-            params: StarSurfaceUniform::from_input(input),
-        },
+        extension: StarSurfaceExtension { params },
     }
 }

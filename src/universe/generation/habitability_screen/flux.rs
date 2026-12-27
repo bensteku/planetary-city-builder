@@ -1,4 +1,4 @@
-use super::super::super::model::{ASTRONOMICAL_UNIT_M, BodyRecord, SOLAR_LUMINOSITY_W};
+use super::super::super::model::{ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
 use super::super::super::orbit::OrbitalPosition;
 use super::phase::PhaseSnapshot;
 use super::{FamilyCenter, HabitabilityScreenGenerationError, grid::PlaneProjection};
@@ -18,10 +18,14 @@ pub(super) fn stellar_sources(
     stars
         .iter()
         .map(|star| {
-            let Some(luminosity_w) = star.luminosity_w else {
-                return Err(HabitabilityScreenGenerationError::InvalidStellarProperties(
-                    star.id,
-                ));
+            let luminosity_w = match star.emitted_luminosity_w() {
+                Some(luminosity_w) => luminosity_w,
+                None if star.kind == BodyKind::BlackHole => 0.0,
+                None => {
+                    return Err(HabitabilityScreenGenerationError::InvalidStellarProperties(
+                        star.id,
+                    ));
+                }
             };
             if !luminosity_w.is_finite()
                 || luminosity_w < 0.0

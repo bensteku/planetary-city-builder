@@ -54,7 +54,10 @@ pub(in crate::presentation::scene) fn apply_body_edit(
             let mass_log_ratio = mass_kg.ln() - body.mass_kg.ln();
             body.mass_kg = mass_kg;
             body.mass_is_override = true;
-            if body.kind == BodyKind::Star {
+            if body.kind == BodyKind::BlackHole {
+                body.radius_m = crate::universe::black_hole_event_horizon_radius_m(mass_kg);
+                body.radius_is_override = false;
+            } else if body.kind == BodyKind::Star {
                 if !body.radius_is_override {
                     body.radius_m *= (0.8 * mass_log_ratio).exp();
                 }
@@ -125,6 +128,9 @@ pub(in crate::presentation::scene) fn apply_body_edit(
         }
         GameAction::SetBodyRadius { radius_m, .. } => {
             let body = &mut body_values[body_index];
+            if body.kind == BodyKind::BlackHole {
+                return Err("a black-hole event-horizon radius is derived from its mass".to_owned());
+            }
             body.radius_m = radius_m;
             body.radius_is_override = true;
             if !body.surface_gravity_m_s2().is_finite() || body.surface_gravity_m_s2() <= 0.0 {
@@ -143,6 +149,11 @@ pub(in crate::presentation::scene) fn apply_body_edit(
             body.luminosity_is_override = true;
         }
         GameAction::SetBodySpin { spin, .. } => {
+            if body_values[body_index].kind == BodyKind::BlackHole
+                && spin.angular_speed_rad_s != 0.0
+            {
+                return Err("black-hole rotation is outside the current physical model".to_owned());
+            }
             body_values[body_index].spin = spin;
             body_values[body_index].spin_is_override = true;
         }

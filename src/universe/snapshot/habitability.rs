@@ -109,7 +109,7 @@ fn family_exists(system: &GeneratedSystem, family_id: OrbitalFamilyId) -> bool {
                 && system
                     .bodies
                     .iter()
-                    .any(|body| body.id == host && body.kind == BodyKind::Star)
+                    .any(|body| body.id == host && body.kind.is_system_center())
         }
         OrbitalFamilyId::Circumbarycentric { frame } => {
             frame.system == system.id && system.frames.iter().any(|candidate| candidate.id == frame)

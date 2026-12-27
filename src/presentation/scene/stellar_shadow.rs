@@ -8,7 +8,7 @@ use super::{
     },
     state::PresentationState,
 };
-use crate::universe::{BodyKind, BodyRecord, MAX_STARS, RingGenerationOutcome, SOLAR_LUMINOSITY_W};
+use crate::universe::{BodyRecord, MAX_STARS, RingGenerationOutcome};
 use bevy::math::DVec3;
 use bevy::prelude::{Query, Res, ResMut, Resource, UVec4, Vec4};
 
@@ -137,14 +137,16 @@ impl StellarShadowIndex {
                 bound_radius: f64::from(radius_display),
                 kind: OccluderKind::Sphere,
             });
-            if link.kind == BodyKind::Star {
+            if link.kind.is_system_center()
+                && let Some(luminosity_w) = body.emitted_luminosity_w()
+            {
                 let center_physical_m = presentation.physical_positions_m[body_index];
                 self.stars.push(StarSource {
                     body_index,
                     center_display: center,
                     radius_display: f64::from(radius_display),
                     center_physical_m,
-                    luminosity_w: body.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W),
+                    luminosity_w,
                 });
             }
             let Some(RingGenerationOutcome::Generated { profile, .. }) =

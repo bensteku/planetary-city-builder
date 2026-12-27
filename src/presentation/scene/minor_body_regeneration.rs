@@ -9,7 +9,6 @@ use super::{
 use crate::presentation::navigation::{NavigationMode, NavigationState};
 use crate::universe::{
     BodyId, BodyKind, BodyRecord, GeneratedSystemMetadata, MinorBodyShapeDescriptor,
-    SOLAR_LUMINOSITY_W,
 };
 use bevy::prelude::{Assets, Mesh, Query};
 
@@ -82,12 +81,12 @@ pub(super) fn regenerate_focused_minor_body_appearance(
     let stellar_luminosity_w = presentation
         .bodies
         .iter()
-        .filter(|body| body.kind == BodyKind::Star)
+        .filter(|body| body.kind.is_system_center())
         .filter_map(|body| {
             body_records
                 .iter()
                 .find(|record| record.id == body.body_id)
-                .map(|record| record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W))
+                .and_then(|record| record.emitted_luminosity_w())
         })
         .sum();
     let appearance = surface_appearance(

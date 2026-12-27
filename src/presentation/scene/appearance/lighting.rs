@@ -125,7 +125,14 @@ impl SolarMappedUniform {
             noise_offset: appearance
                 .noise_offset
                 .extend(appearance.storm_count as f32),
-            illumination: Vec4::X,
+            // X is mapped stellar lighting; Y is render-space self-emission; Z is
+            // the resolved-to-point fade for luminous system-center meshes.
+            illumination: Vec4::new(
+                1.0,
+                appearance.brown_dwarf_emission_strength.unwrap_or(1.0),
+                1.0,
+                1.0,
+            ),
             accent_color: Vec4::new(accent.red, accent.green, accent.blue, 1.0),
             storm_colors,
             storm_profiles: appearance.storm_profiles,
@@ -194,18 +201,38 @@ pub(in crate::presentation::scene) fn body_material_for_kind(
             emissive: LinearRgba::rgb(4.0, 1.7, 0.45),
             ..default()
         },
+        BodyKind::BrownDwarf => {
+            let color = Color::srgb(
+                appearance.base_color_srgb[0],
+                appearance.base_color_srgb[1],
+                appearance.base_color_srgb[2],
+            );
+            StandardMaterial {
+                base_color: color,
+                unlit: true,
+                ..default()
+            }
+        }
+        BodyKind::BlackHole => StandardMaterial {
+            base_color: Color::BLACK,
+            emissive: LinearRgba::BLACK,
+            perceptual_roughness: 1.0,
+            ..default()
+        },
         _ => StandardMaterial::from(Color::srgb(
             appearance.base_color_srgb[0],
             appearance.base_color_srgb[1],
             appearance.base_color_srgb[2],
         )),
     };
-    if kind != BodyKind::Star {
+    if !matches!(kind, BodyKind::Star | BodyKind::BlackHole) {
         material.perceptual_roughness = match kind {
             BodyKind::GasGiant => 0.72,
             BodyKind::IcyMoon => 0.84,
             BodyKind::RockyPlanet | BodyKind::RockyMoon | BodyKind::MinorMoon => 0.92,
-            BodyKind::Star => unreachable!(),
+            BodyKind::BrownDwarf => 0.58,
+            BodyKind::WhiteDwarf | BodyKind::NeutronStar => 0.45,
+            BodyKind::Star | BodyKind::BlackHole => unreachable!(),
         };
     }
     // The lighting extension operates on physicalized positions in its forward fragment shader.
@@ -223,14 +250,14 @@ pub(in crate::presentation::scene) fn presentation_illumination_gain(
     presentation: &PresentationState,
     body_records: &Query<&BodyRecord>,
 ) -> f32 {
-    if body_kind == BodyKind::Star {
+    if body_kind.is_system_center() {
         return 1.0;
     }
 
     let mut physical_irradiance = 0.0_f64;
     let mut display_irradiance = 0.0_f64;
     for (star_index, star_link) in presentation.bodies.iter().enumerate() {
-        if star_link.kind != BodyKind::Star {
+        if !star_link.kind.is_system_center() {
             continue;
         }
         let Ok(star) = body_records.get(star_link.domain_entity) else {
@@ -243,7 +270,9 @@ pub(in crate::presentation::scene) fn presentation_illumination_gain(
         else {
             continue;
         };
-        let luminosity_w = star.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W);
+        let Some(luminosity_w) = star.emitted_luminosity_w() else {
+            continue;
+        };
         let physical_distance_m = physical_position_m
             .distance(*star_physical_position)
             .max(1.0);

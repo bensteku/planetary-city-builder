@@ -12,7 +12,8 @@ mod stellar_population;
 mod stellar_reference;
 
 pub use celestial::{
-    BodyKind, BodyRecord, MinorBodyShapeDescriptor, OrbitElements, OrbitalFrameRecord, SpinState,
+    BlackHoleAccretionDisk, BodyKind, BodyRecord, MinorBodyShapeDescriptor, OrbitElements,
+    OrbitalFrameRecord, SpinState,
 };
 pub use constants::*;
 pub use generated::GeneratedSystem;
@@ -21,8 +22,8 @@ pub use generation::{
     CountRange, GasGiantAppearanceSettings, GenerationConfig, GenerationConfigError,
     GenerationOverrides, GenerationProfileWeights, MajorMoonGenerationSettings,
     MinorMoonGenerationSettings, PlanetaryOrbitGenerationSettings, ResolvedGenerationConfig,
-    StellarOrbitGenerationSettings, StellarPopulationSettings, StellarPopulationWeights,
-    ValueRange,
+    StarLikeObjectFixture, StellarOrbitGenerationSettings, StellarPopulationSettings,
+    StellarPopulationWeights, ValueRange,
 };
 pub use habitability::{
     CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,

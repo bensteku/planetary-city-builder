@@ -237,7 +237,7 @@ pub(super) fn update_body_positions(
                 if let Ok(parent_frame) = frame_records.get(frame_link.domain_entity) {
                     match orbit.position_at_seconds_with_total_mass(
                         parent_frame.mass_kg
-                            + if body.kind == BodyKind::Star {
+                            + if body.kind.is_system_center() {
                                 0.0
                             } else {
                                 body.mass_kg
@@ -245,7 +245,7 @@ pub(super) fn update_body_positions(
                         clock.elapsed_seconds(),
                     ) {
                         Ok(local_position_m) => {
-                            let mapping_kind = if body.kind == BodyKind::Star {
+                            let mapping_kind = if body.kind.is_system_center() {
                                 BodyKind::RockyPlanet
                             } else {
                                 body_kind
@@ -385,7 +385,7 @@ pub(super) fn update_body_positions(
             } else {
                 display_scale.map_orbital_offset_blended(
                     apoapsis,
-                    if body.kind == BodyKind::Star {
+                    if body.kind.is_system_center() {
                         BodyKind::RockyPlanet
                     } else {
                         body_kind

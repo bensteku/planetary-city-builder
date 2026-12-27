@@ -16,18 +16,21 @@ use super::super::{
         PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
         RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
         SystemCamera, UiOverlayState, evaluate_jet_phases, evaluate_storm_motion,
+        central_object_presentation_input,
         minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
         minor_body_shape_morphology, ring_effective_time_rate, ring_presentation_time_multiplier,
         star_presentation_input,
     },
 };
 mod camera;
+mod central_object;
 mod coordinates;
 mod habitability;
 mod ring_presentation;
 mod star;
 mod star_activity;
 use self::camera::{camera_state_json, scale_state_json};
+use self::central_object::central_object_presentation_json;
 use self::coordinates::{render_frame_json, system_display_position};
 use self::habitability::habitability_inspection_json;
 use self::star::star_presentation_json;
@@ -100,6 +103,9 @@ pub(super) fn inspect_scene(
             let record = world.get::<BodyRecord>(body.domain_entity)?;
             let star_input = star_presentation_input(metadata.seed, record);
             let star_presentation = star_presentation_json(star_input);
+            let central_object_presentation = central_object_presentation_json(
+                central_object_presentation_input(metadata.seed, record),
+            );
             let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| {
                 let activity_json = star_input.map(|star| {
                     star_activity_inspection_json(star, clock.elapsed_seconds() / 86_400.0)
@@ -131,7 +137,10 @@ pub(super) fn inspect_scene(
                     .is_some_and(|parent| {
                         matches!(parent.kind, BodyKind::RockyPlanet | BodyKind::GasGiant)
                     })
-                && presentation.bodies.iter().any(|candidate| candidate.kind == BodyKind::Star);
+                && presentation
+                    .bodies
+                    .iter()
+                    .any(|candidate| candidate.kind.is_system_center());
             let storm_motion = evaluate_storm_motion(
                 &body.appearance,
                 clock.elapsed_seconds(),
@@ -249,6 +258,9 @@ pub(super) fn inspect_scene(
                 "cloud_wind_speed_m_s": body.appearance.cloud_wind_speed_m_s,
                 "cloud_wind_shear": body.appearance.cloud_wind_shear,
                 "cloud_fine_turnover_multiplier": body.appearance.cloud_fine_turnover_multiplier,
+                "brown_dwarf_cloud_sedimentation_efficiency": body.appearance.brown_dwarf_cloud_sedimentation_efficiency,
+                "brown_dwarf_log_surface_gravity_cgs": body.appearance.brown_dwarf_log_surface_gravity_cgs,
+                "brown_dwarf_emission_strength": body.appearance.brown_dwarf_emission_strength,
                 "crater_strength": body.appearance.crater_strength,
                 "crater_count": body.appearance.crater_count,
                 "noise_strength": body.appearance.noise_strength,
@@ -314,6 +326,7 @@ pub(super) fn inspect_scene(
                 "luminosity_w": record.luminosity_w,
                 "luminosity_is_override": record.luminosity_is_override,
                 "star_presentation": star_presentation,
+                "central_object_presentation": central_object_presentation,
                 "star_visual_effects": star_visual_effects,
                 "appearance": appearance,
                 "presentation_illumination_gain": body.lighting_gain,
@@ -388,7 +401,7 @@ pub(super) fn inspect_scene(
             .bodies
             .iter()
             .filter(|body| {
-                body.kind == BodyKind::Star
+                body.kind.is_system_center()
                     || body.body_id == view.body_id
                     || body.body_id == view.host_id
                     || body.parent_index == host_index

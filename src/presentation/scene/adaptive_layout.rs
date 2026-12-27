@@ -107,7 +107,7 @@ pub(super) fn adaptive_focus_context_spacing_target(
             && candidate_link.parent_frame_index == context_link.parent_frame_index
             && candidate_link.parent_index.is_none();
         let is_direct_parent = context_body.parent == Some(candidate_link.body_id);
-        let is_central_star = candidate_link.kind == BodyKind::Star
+        let is_central_star = candidate_link.kind.is_system_center()
             && candidate_link.parent_frame_index.is_none()
             && candidate_link.parent_index.is_none();
         if candidate_link.body_id == context_id
@@ -171,7 +171,7 @@ fn mapped_orbit_band(
     semi_major_axis_m: f64,
     eccentricity: f64,
 ) -> (f32, f32) {
-    let mapping_kind = if body.kind == BodyKind::Star {
+    let mapping_kind = if body.kind.is_system_center() {
         BodyKind::RockyPlanet
     } else {
         body.kind

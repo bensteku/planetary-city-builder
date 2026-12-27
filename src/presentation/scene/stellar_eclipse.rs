@@ -1,9 +1,9 @@
 use super::state::PresentationState;
-use crate::universe::{BodyKind, BodyRecord, MAX_STARS};
+use crate::universe::{BodyRecord, MAX_STARS};
 use bevy::math::{DVec2, DVec3};
 use bevy::prelude::{Mat4, Query, UVec2, Vec2, Vec3, Vec4};
 
-pub(super) const STAR_POINT_FADE_START_DIAMETER_PX: f32 = 0.5;
+pub(in crate::presentation) const STAR_POINT_FADE_START_DIAMETER_PX: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct EclipseDisk {
@@ -38,7 +38,7 @@ pub(super) fn stellar_point_visibility_from_camera(
     let mut blocker_count = 0;
     for (blocker_index, blocker) in presentation.bodies.iter().enumerate() {
         if blocker_index == source_body_index
-            || blocker.kind != BodyKind::Star
+            || !blocker.kind.is_system_center()
             || blocker_count == blockers.len()
             || !blocker.projected_diameter_px.is_finite()
             || blocker.projected_diameter_px <= 0.0
@@ -83,12 +83,15 @@ pub(super) fn stellar_source_visibility_fraction(
     let Some(source_link) = presentation.bodies.get(source_body_index) else {
         return 1.0;
     };
-    if source_link.kind != BodyKind::Star {
+    if !source_link.kind.is_system_center() {
         return 1.0;
     }
     let Ok(source_record) = body_records.get(source_link.domain_entity) else {
         return 1.0;
     };
+    if source_record.emitted_luminosity_w().is_none() {
+        return 1.0;
+    }
     let Some(&source_position_m) = presentation.physical_positions_m.get(source_body_index) else {
         return 1.0;
     };
@@ -115,7 +118,7 @@ pub(super) fn stellar_source_visibility_fraction(
 
     for (blocker_index, blocker_link) in presentation.bodies.iter().enumerate() {
         if blocker_index == source_body_index
-            || blocker_link.kind != BodyKind::Star
+            || !blocker_link.kind.is_system_center()
             || blocker_count == blockers.len()
         {
             continue;

@@ -131,7 +131,7 @@ pub(super) fn update_orbit_clearance_scales(
                     LayoutNode::Body(index) => presentation
                         .bodies
                         .get(index)
-                        .is_some_and(|body| body.kind == BodyKind::Star),
+                        .is_some_and(|body| body.kind.is_system_center()),
                     LayoutNode::Frame(_) => true,
                 };
                 if is_stellar_component {
@@ -258,7 +258,7 @@ fn assign_paired_frame_clearance(
         LayoutNode::Body(index) => presentation
             .bodies
             .get(index)
-            .is_some_and(|body| body.kind == BodyKind::Star),
+            .is_some_and(|body| body.kind.is_system_center()),
         LayoutNode::Frame(_) => true,
     });
     let first = components.next()?.node;
@@ -402,7 +402,7 @@ fn mapped_orbit_offset(
                     mapping,
                 );
             }
-            let mapping_kind = if body.kind == BodyKind::Star {
+            let mapping_kind = if body.kind.is_system_center() {
                 BodyKind::RockyPlanet
             } else {
                 body.kind

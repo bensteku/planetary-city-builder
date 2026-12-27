@@ -63,6 +63,22 @@ impl DisplayScale {
     pub const MINOR_MOON_PRESENTATION_RADIUS_MULTIPLIER: f64 = 50.0;
     /// Matches the gas-giant close-up crop for detailed stellar surface views.
     pub const STAR_MAX_VIEW_FRACTION: f32 = 2.0;
+    /// Minimum brown-dwarf display radius in system-scene display units.
+    pub const BROWN_DWARF_PRESENTATION_RADIUS_MIN: f64 = 0.70;
+    /// Display units per natural-log Jupiter-radius increment above the brown-dwarf floor.
+    pub const BROWN_DWARF_PRESENTATION_RADIUS_LOG_SLOPE: f64 = 0.02;
+    /// Jupiter reference radius used by the brown-dwarf presentation mapping, in meters.
+    pub const BROWN_DWARF_REFERENCE_RADIUS_M: f64 = 69_911_000.0;
+    /// Minimum white-dwarf display radius in system-scene display units.
+    pub const WHITE_DWARF_PRESENTATION_RADIUS_MIN: f64 = 0.34;
+    /// Display units per natural-log Earth-radius increment above the white-dwarf floor.
+    pub const WHITE_DWARF_PRESENTATION_RADIUS_LOG_SLOPE: f64 = 0.025;
+    /// Minimum neutron-star display radius in system-scene display units.
+    pub const NEUTRON_STAR_PRESENTATION_RADIUS_MIN: f64 = 0.15;
+    /// Display units per natural-log 10-km-radius increment above the neutron-star floor.
+    pub const NEUTRON_STAR_PRESENTATION_RADIUS_LOG_SLOPE: f64 = 0.01;
+    /// Camera-distance floor in system-scene display units for focused compact-object surfaces.
+    pub const MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS: f32 = 1.0e-12;
     pub const MAJOR_PLANET_MAX_VIEW_FRACTION: f32 = 0.75;
     /// Gas-giant close views crop the opaque cloud-top sphere while keeping the camera outside it.
     pub const GAS_GIANT_MAX_VIEW_FRACTION: f32 = 2.0;
@@ -228,10 +244,25 @@ impl DisplayScale {
         }
 
         let scaled_radius = match kind {
-            BodyKind::Star => {
+            BodyKind::Star | BodyKind::BlackHole => {
                 Self::STAR_RADIUS_DISPLAY_BASE
                     + Self::STAR_RADIUS_DISPLAY_LOG_SLOPE
                         * (physical_radius_m / SOLAR_RADIUS_M).ln_1p()
+            }
+            BodyKind::BrownDwarf => {
+                Self::BROWN_DWARF_PRESENTATION_RADIUS_MIN
+                    + Self::BROWN_DWARF_PRESENTATION_RADIUS_LOG_SLOPE
+                        * (physical_radius_m / Self::BROWN_DWARF_REFERENCE_RADIUS_M).ln_1p()
+            }
+            BodyKind::WhiteDwarf => {
+                Self::WHITE_DWARF_PRESENTATION_RADIUS_MIN
+                    + Self::WHITE_DWARF_PRESENTATION_RADIUS_LOG_SLOPE
+                        * (physical_radius_m / EARTH_RADIUS_M).ln_1p()
+            }
+            BodyKind::NeutronStar => {
+                Self::NEUTRON_STAR_PRESENTATION_RADIUS_MIN
+                    + Self::NEUTRON_STAR_PRESENTATION_RADIUS_LOG_SLOPE
+                        * (physical_radius_m / 10_000.0).ln_1p()
             }
             BodyKind::RockyPlanet => 0.36 + 0.14 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
             BodyKind::GasGiant => 0.55 + 0.15 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
@@ -273,7 +304,7 @@ impl DisplayScale {
 
     /// Maximum viewport-height fraction allowed for a zoom target of this physical size.
     pub fn max_zoom_view_fraction(self, kind: BodyKind, physical_radius_m: f64) -> f32 {
-        if kind == BodyKind::Star {
+        if kind.is_system_center() {
             return Self::STAR_MAX_VIEW_FRACTION;
         }
         if matches!(kind, BodyKind::GasGiant) {

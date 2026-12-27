@@ -14,7 +14,7 @@ pub use generation::{
 };
 pub use habitability_runtime::{HabitabilityScreenFreshness, HabitabilityScreenRuntime};
 pub use model::{
-    ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord,
+    ASTRONOMICAL_UNIT_M, BlackHoleAccretionDisk, BodyId, BodyKind, BodyPath, BodyRecord,
     CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT, CountRange,
     DEFAULT_RING_SYSTEM_PROBABILITY, EARTH_MASS_KG, EARTH_RADIUS_M, GENERATION_VERSION,
     GRAVITATIONAL_CONSTANT, GasGiantAppearanceSettings, GeneratedSystem, GenerationConfig,
@@ -34,12 +34,15 @@ pub use model::{
     OrbitalFamilyKind, OrbitalFamilyScreen, OrbitalFrameId, OrbitalFrameRecord,
     PlanetHabitabilityAssessment, PlanetaryOrbitGenerationSettings, RING_PROFILE_VERSION,
     ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
-    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, STELLAR_REFERENCE_DATA_VERSION,
+    StarLikeObjectFixture,
+    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SPEED_OF_LIGHT_M_S,
+    STELLAR_REFERENCE_DATA_VERSION,
     SpectralClass, SpectralSubtype, SpectralType, SpinState, StellarClassification,
     StellarClassificationError, StellarOrbitGenerationSettings, StellarPhysicalConstraints,
     StellarPhysicalProperties, StellarPopulationError, StellarPopulationSettings,
     StellarPopulationWeights, StellarSampleQuantiles, SystemId, ValueRange,
-    approximate_stellar_classification, effective_temperature_k,
+    approximate_stellar_classification, black_hole_event_horizon_radius_m,
+    effective_temperature_k,
     sample_class_conditioned_stellar_properties,
     sample_class_conditioned_stellar_properties_with_constraints,
     validate_class_conditioned_stellar_properties,

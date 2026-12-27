@@ -9,7 +9,7 @@ pub(super) fn stellar_orbital_host_mass_kg(
     let mass_kg = if let Some(parent_id) = planet.parent {
         stars
             .iter()
-            .find(|star| star.id == parent_id && star.kind == BodyKind::Star)
+            .find(|star| star.id == parent_id && star.kind.is_system_center())
             .map(|star| star.mass_kg)
     } else {
         planet.parent_frame.and_then(|frame_id| {
@@ -38,15 +38,15 @@ pub(super) fn stellar_orbital_host_luminosity_w(
     let luminosity_w = if let Some(parent_id) = planet.parent {
         stars
             .iter()
-            .find(|star| star.id == parent_id && star.kind == BodyKind::Star)
-            .and_then(|star| star.luminosity_w)
+            .find(|star| star.id == parent_id && star.kind.is_system_center())
+            .and_then(BodyRecord::emitted_luminosity_w)
             .unwrap_or(0.0)
     } else if let Some(frame_id) = planet.parent_frame {
         frame_luminosity(frame_id, stars, frames)
     } else {
         0.0
     };
-    if !luminosity_w.is_finite() || luminosity_w <= 0.0 {
+    if !luminosity_w.is_finite() || luminosity_w < 0.0 {
         return Err(GenerationError::InvalidDerivedValue(
             "planetary stellar-orbit host luminosity",
         ));
@@ -62,7 +62,7 @@ fn frame_luminosity(
     let direct = stars
         .iter()
         .filter(|star| star.parent_frame == Some(frame_id))
-        .filter_map(|star| star.luminosity_w)
+        .filter_map(BodyRecord::emitted_luminosity_w)
         .sum::<f64>();
     let nested = frames
         .iter()

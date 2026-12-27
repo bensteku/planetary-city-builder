@@ -8,6 +8,8 @@ pub(in crate::presentation::scene) fn orbit_color(kind: BodyKind) -> Color {
         BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon => {
             Color::srgba(0.72, 0.78, 0.88, 0.58)
         }
-        BodyKind::Star => Color::WHITE,
+        BodyKind::Star | BodyKind::WhiteDwarf | BodyKind::NeutronStar => Color::WHITE,
+        BodyKind::BrownDwarf => Color::srgb(0.82, 0.47, 0.29),
+        BodyKind::BlackHole => Color::srgb(0.75, 0.55, 0.92),
     }
 }

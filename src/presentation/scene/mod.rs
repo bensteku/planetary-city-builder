@@ -54,9 +54,19 @@ pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
 #[cfg(feature = "dev-control")]
+pub(super) use appearance::CentralObjectPresentationInput;
+#[cfg(feature = "dev-control")]
+pub(super) use appearance::central_object_presentation_input;
+#[cfg(feature = "dev-control")]
 pub(super) use appearance::StarPresentationInput;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::star_presentation_input;
+#[cfg(feature = "dev-control")]
+pub(super) use screen_space_cues::{
+    STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_END_DIAMETER_PX,
+};
+#[cfg(feature = "dev-control")]
+pub(super) use stellar_eclipse::STAR_POINT_FADE_START_DIAMETER_PX;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{
     STAR_CORONA_VISIBLE_STRENGTH_THRESHOLD, STAR_CORONAL_HOLE_CAPACITY,

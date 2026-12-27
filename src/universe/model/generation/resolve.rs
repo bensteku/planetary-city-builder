@@ -119,15 +119,21 @@ impl GenerationConfig {
             .planetary_orbits
             .unwrap_or_else(|| blend_planetary_orbit_settings(profiles, weights));
         let resolved = ResolvedGenerationConfig {
+            star_like_object_fixture: self.star_like_object_fixture,
             profile_weights: normalized_profile_weights,
             stellar_population,
             gas_giant_appearance: self.gas_giant_appearance,
             minor_moons: self.minor_moons,
             habitability_screen: self.habitability_screen,
             major_moons,
-            star_count: overrides
-                .star_count
-                .unwrap_or_else(|| blend_count(|profile| profile.star_count)),
+            star_count: self.star_like_object_fixture.map_or_else(
+                || {
+                    overrides
+                        .star_count
+                        .unwrap_or_else(|| blend_count(|profile| profile.star_count))
+                },
+                |_| CountRange::new(1, 1),
+            ),
             planet_count: overrides
                 .planet_count
                 .unwrap_or_else(|| blend_count(|profile| profile.planet_count)),
@@ -197,6 +203,16 @@ impl GenerationConfig {
         validate_count("star", resolved.star_count, MAX_STARS)?;
         if resolved.star_count.min == 0 {
             return Err(GenerationConfigError::StarsRequired);
+        }
+        if resolved.star_like_object_fixture.is_some()
+            && (overrides
+                .star_count
+                .is_some_and(|range| range != CountRange::new(1, 1))
+                || overrides.star_mass_kg.is_some()
+                || overrides.star_radius_multiplier.is_some()
+                || overrides.star_luminosity_multiplier.is_some())
+        {
+            return Err(GenerationConfigError::InvalidStarLikeObjectFixture);
         }
         validate_count("planet", resolved.planet_count, MAX_PLANETS)?;
         validate_count(

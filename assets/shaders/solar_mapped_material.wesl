@@ -1882,7 +1882,9 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
             storm_footprints
         );
         return vec4<f32>(
-            composited_color * solar_mapped_lighting.illumination.x,
+            composited_color
+                * solar_mapped_lighting.illumination.x
+                * solar_mapped_lighting.illumination.y,
             base_color.a
         );
     }
@@ -1948,7 +1950,12 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
         }
     }
 
-    return vec4<f32>(color * solar_mapped_lighting.illumination.x, base_color.a);
+    return vec4<f32>(
+        color
+            * solar_mapped_lighting.illumination.x
+            * solar_mapped_lighting.illumination.y,
+        base_color.a
+    );
 }
 
 @fragment
@@ -1965,6 +1972,10 @@ fn fragment(
     pbr_input.material.base_color = procedural_surface_color(
         alpha_accepted_color,
         normalize(vec3<f32>(in.uv, in.uv_b.x))
+    );
+    pbr_input.material.base_color = vec4<f32>(
+        pbr_input.material.base_color.rgb * solar_mapped_lighting.illumination.z,
+        pbr_input.material.base_color.a
     );
 
     var out: FragmentOutput;

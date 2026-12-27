@@ -3,7 +3,8 @@ use super::{
         CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE,
         GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial,
         StarAtmosphereMaterial, StarSurfaceMaterial, StarSurfaceUniform, StormMotionUniforms,
-        evaluate_jet_phases, evaluate_storm_motion, star_presentation_input,
+        central_object_presentation_input, evaluate_jet_phases, evaluate_storm_motion,
+        star_presentation_input,
         update_star_atmosphere_material,
     },
     geometry::{
@@ -136,18 +137,18 @@ pub(super) fn update_body_proxies(
                 sphere_meshes.levels[requested_lod_index].clone(),
             )
         };
-        let close_detail = if body_link.kind == BodyKind::GasGiant {
+        let close_detail = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
             smoothstep01((projected_diameter_px - 180.0) / (520.0 - 180.0))
         } else {
             0.0
         };
-        let ultra_close_detail = if body_link.kind == BodyKind::GasGiant {
+        let ultra_close_detail = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
             smoothstep01((projected_diameter_px - 900.0) / (2_200.0 - 900.0))
         } else {
             0.0
         };
         let projected_view_fraction = projected_diameter_px / viewport_height.max(1.0);
-        let relief_detail = if body_link.kind == BodyKind::GasGiant {
+        let relief_detail = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
             smoothstep01((projected_view_fraction - 1.2) / (1.8 - 1.2))
         } else {
             0.0
@@ -162,13 +163,16 @@ pub(super) fn update_body_proxies(
         } else {
             0.0
         };
-        let (star_mesh_emission_weight, star_point_cue_weight) = if body_link.kind == BodyKind::Star
-        {
+        let is_stellar_point_source = matches!(
+            body_link.kind,
+            BodyKind::Star | BodyKind::BrownDwarf | BodyKind::WhiteDwarf | BodyKind::NeutronStar
+        );
+        let (star_mesh_emission_weight, star_point_cue_weight) = if is_stellar_point_source {
             stellar_emission_weights(projected_diameter_px)
         } else {
             (1.0, 0.0)
         };
-        let jet_phases = if body_link.kind == BodyKind::GasGiant {
+        let jet_phases = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
             evaluate_jet_phases(
                 &body_link.appearance,
                 clock.elapsed_seconds(),
@@ -201,7 +205,19 @@ pub(super) fn update_body_proxies(
             body_link.appearance.cloud_wind_speed_m_s,
             jet_phases.cap_fine_phase,
         );
-        let storm_motion = if body_link.kind == BodyKind::GasGiant {
+        let body_emission_strength = body_link
+            .appearance
+            .brown_dwarf_emission_strength
+            .unwrap_or(1.0);
+        let surface_emission_fade = if matches!(
+            body_link.kind,
+            BodyKind::BrownDwarf | BodyKind::NeutronStar
+        ) {
+            star_mesh_emission_weight * body_link.stellar_camera_visibility
+        } else {
+            1.0
+        };
+        let storm_motion = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
             evaluate_storm_motion(
                 &body_link.appearance,
                 clock.elapsed_seconds(),
@@ -217,6 +233,8 @@ pub(super) fn update_body_proxies(
                 let params = &material.extension.params;
                 params.position_transform != position_transform
                     || params.illumination.x != body_link.lighting_gain
+                    || params.illumination.y != body_emission_strength
+                    || params.illumination.z != surface_emission_fade
                     || params.stellar_shadows != stellar_shadows
                     || params.gas_flow != gas_flow
                     || params.gas_motion != gas_motion
@@ -231,6 +249,8 @@ pub(super) fn update_body_proxies(
             let params = &mut material.extension.params;
             params.position_transform = position_transform;
             params.illumination.x = body_link.lighting_gain;
+            params.illumination.y = body_emission_strength;
+            params.illumination.z = surface_emission_fade;
             params.stellar_shadows = stellar_shadows;
             params.gas_flow = gas_flow;
             params.gas_motion = gas_motion;
@@ -295,6 +315,20 @@ pub(super) fn update_body_proxies(
                 star_mesh_emission_weight,
             );
         }
+        if body_link.kind == BodyKind::WhiteDwarf
+            && let Some(material_handle) = &body_link.star_surface_material
+            && let Some(input) = central_object_presentation_input(metadata.seed, body)
+            && let Some(mut material) = star_materials.get_mut(material_handle)
+        {
+            let params = &mut material.extension.params;
+            let updated = StarSurfaceUniform::from_white_dwarf(input);
+            if params.identity != updated.identity || params.color != updated.color {
+                let current_lod = params.lod;
+                *params = updated;
+                params.lod = current_lod;
+            }
+            params.lod = Vec4::new(mesh_morph, 0.0, 0.0, star_mesh_emission_weight);
+        }
         if let Some(effects) = &body_link.star_atmosphere
             && let Some(input) = star_presentation_input(metadata.seed, body)
         {
@@ -332,7 +366,7 @@ pub(super) fn update_body_proxies(
             render_proxies.get_mut(proxy_entity)
         {
             debug_assert_eq!(proxy.body_id, body_id);
-            *visibility = if body_link.kind == BodyKind::Star
+            *visibility = if is_stellar_point_source
                 && projected_diameter_px <= STAR_POINT_FADE_START_DIAMETER_PX
             {
                 Visibility::Hidden

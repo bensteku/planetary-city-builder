@@ -3,9 +3,11 @@ use super::{
         RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
         STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, SolarMappedLighting, SolarMappedMaterial,
         SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput, StarSurfaceMaterial,
-        body_material_for_kind, solar_luminous_power_lm, star_atmosphere_material,
+        body_material_for_kind, central_object_presentation_input, solar_luminous_power_lm,
+        star_atmosphere_material,
         star_chromosphere_material, star_filament_material, star_large_scale_corona_material,
         star_presentation_input, star_surface_material, surface_appearance,
+        white_dwarf_star_surface_material,
     },
     geometry::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
@@ -168,8 +170,14 @@ pub(in crate::presentation::scene) fn populate_presentation(
 
     let stellar_luminosity_w = bodies
         .iter()
-        .filter(|(_, record)| record.kind == BodyKind::Star)
-        .map(|(_, record)| record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W))
+        .filter(|(_, record)| record.kind.is_system_center())
+        .filter_map(|(_, record)| {
+            if record.kind == BodyKind::Star {
+                Some(record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W))
+            } else {
+                record.emitted_luminosity_w()
+            }
+        })
         .sum();
 
     for (domain_entity, record) in &bodies {
@@ -196,18 +204,22 @@ pub(in crate::presentation::scene) fn populate_presentation(
         );
         let star_presentation: Option<StarPresentationInput> =
             star_presentation_input(system_seed, record);
-        let (material, star_surface_material) = if let Some(input) = star_presentation {
-            (None, Some(star_materials.add(star_surface_material(input))))
+        let white_dwarf_presentation = (record.kind == BodyKind::WhiteDwarf)
+            .then(|| central_object_presentation_input(system_seed, record))
+            .flatten();
+        let star_surface_material = star_presentation
+            .map(star_surface_material)
+            .or_else(|| white_dwarf_presentation.map(white_dwarf_star_surface_material))
+            .map(|material| star_materials.add(material));
+        let material = if star_surface_material.is_some() {
+            None
         } else {
-            (
-                Some(materials.add(SolarMappedMaterial {
-                    base: body_material_for_kind(record.kind, appearance),
-                    extension: SolarMappedLighting {
-                        params: SolarMappedUniform::from_appearance(appearance),
-                    },
-                })),
-                None,
-            )
+            Some(materials.add(SolarMappedMaterial {
+                base: body_material_for_kind(record.kind, appearance),
+                extension: SolarMappedLighting {
+                    params: SolarMappedUniform::from_appearance(appearance),
+                },
+            }))
         };
         let minor_shape = (record.kind == BodyKind::MinorMoon)
             .then_some(record.minor_body_shape)
@@ -358,14 +370,24 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 telemetry: RingPresentationTelemetry::default(),
             });
         }
-        if record.kind == BodyKind::Star {
+        let light_luminosity_w = record
+            .emitted_luminosity_w()
+            .or_else(|| star_presentation.map(|input| input.luminosity_w));
+        if let Some(luminosity_w) = light_luminosity_w
+            && luminosity_w > 0.0
+        {
+            let light_color = if record.kind == BodyKind::Star {
+                star_presentation.map_or(Color::WHITE, |input| input.scene_light_color())
+            } else {
+                central_object_presentation_input(system_seed, record)
+                    .map_or(Color::WHITE, |input| input.scene_light_color())
+            };
             commands.spawn((
                 StarLight { body_id: record.id },
                 PointLight {
-                    color: star_presentation
-                        .map_or(Color::WHITE, |input| input.scene_light_color()),
+                    color: light_color,
                     intensity: solar_luminous_power_lm(
-                        record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W),
+                        luminosity_w,
                     ),
                     range: STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS,
                     shadow_maps_enabled: false,

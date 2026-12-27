@@ -114,7 +114,7 @@ pub(super) fn evaluate_orbital_family_screens(
         .ok()
         .filter(|count| *count <= MAX_STARS)
         .ok_or(HabitabilityScreenGenerationError::InvalidOrbitalHierarchy)?;
-    if stars.iter().any(|star| star.kind != BodyKind::Star) {
+    if stars.iter().any(|star| !star.kind.is_system_center()) {
         return Err(HabitabilityScreenGenerationError::InvalidOrbitalHierarchy);
     }
 

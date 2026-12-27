@@ -27,7 +27,11 @@ impl DisplayScale {
         }
 
         let display_distance = match body_kind {
-            BodyKind::Star => 0.0,
+            BodyKind::Star
+            | BodyKind::BrownDwarf
+            | BodyKind::WhiteDwarf
+            | BodyKind::NeutronStar
+            | BodyKind::BlackHole => 0.0,
             BodyKind::RockyPlanet | BodyKind::GasGiant => {
                 if self.mode == ScaleMode::Adaptive {
                     ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE

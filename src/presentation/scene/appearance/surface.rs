@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 pub(in crate::presentation::scene) const SURFACE_APPEARANCE_VERSION: u32 = 3;
 const GAS_GIANT_APPEARANCE_VERSION: u32 = 30;
+const BROWN_DWARF_APPEARANCE_VERSION: u32 = 1;
 const GAS_GIANT_BASE_APPEARANCE_VERSION: u32 = 19;
 const GAS_GIANT_STORM_DYNAMICS_APPEARANCE_VERSION: u32 = 21;
 const GAS_GIANT_STORM_DYNAMICS_SEED_SALT: u64 = 0x6a29_3c87_f054_b1de;
@@ -47,6 +48,9 @@ pub(in crate::presentation) struct SurfaceAppearance {
     pub(in crate::presentation) cloud_wind_speed_m_s: f32,
     pub(in crate::presentation) cloud_wind_shear: f32,
     pub(in crate::presentation) cloud_fine_turnover_multiplier: f32,
+    pub(in crate::presentation) brown_dwarf_cloud_sedimentation_efficiency: Option<f32>,
+    pub(in crate::presentation) brown_dwarf_log_surface_gravity_cgs: Option<f32>,
+    pub(in crate::presentation) brown_dwarf_emission_strength: Option<f32>,
     pub(in crate::presentation::scene) noise_offset: Vec3,
     pub(in crate::presentation) features: [Vec4; SURFACE_FEATURE_COUNT],
 }
@@ -57,10 +61,10 @@ pub(in crate::presentation::scene) fn surface_appearance(
     stellar_luminosity_w: f64,
     gas_settings: GasGiantAppearanceSettings,
 ) -> SurfaceAppearance {
-    let version = if body.kind == BodyKind::GasGiant {
-        GAS_GIANT_APPEARANCE_VERSION
-    } else {
-        SURFACE_APPEARANCE_VERSION
+    let version = match body.kind {
+        BodyKind::GasGiant => GAS_GIANT_APPEARANCE_VERSION,
+        BodyKind::BrownDwarf => BROWN_DWARF_APPEARANCE_VERSION,
+        _ => SURFACE_APPEARANCE_VERSION,
     };
     let base_seed = surface_seed(system_seed, body.id, version);
     let seed = if body.kind == BodyKind::MinorMoon {
@@ -93,6 +97,9 @@ pub(in crate::presentation::scene) fn surface_appearance(
         palette,
         gas_traits,
         marbled_style,
+        brown_dwarf_cloud_sedimentation_efficiency,
+        brown_dwarf_log_surface_gravity_cgs,
+        brown_dwarf_emission_strength,
         mut random,
     } = generate_surface_palette(
         system_seed,
@@ -152,6 +159,9 @@ pub(in crate::presentation::scene) fn surface_appearance(
         cloud_wind_speed_m_s: gas_traits.cloud_wind_speed_m_s,
         cloud_wind_shear: gas_traits.cloud_wind_shear,
         cloud_fine_turnover_multiplier: gas_traits.cloud_fine_turnover_multiplier,
+        brown_dwarf_cloud_sedimentation_efficiency,
+        brown_dwarf_log_surface_gravity_cgs,
+        brown_dwarf_emission_strength,
         noise_offset: Vec3::new(
             random.range_f32(-64.0, 64.0),
             random.range_f32(-64.0, 64.0),

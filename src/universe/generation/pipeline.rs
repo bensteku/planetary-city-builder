@@ -131,6 +131,7 @@ pub fn generate_system_with_progress(
                 seed,
                 generator_version: GENERATION_VERSION,
                 config: GenerationConfig {
+                    star_like_object_fixture: settings.star_like_object_fixture,
                     profile_weights: settings.profile_weights,
                     stellar_population: settings.stellar_population,
                     overrides: config.overrides,

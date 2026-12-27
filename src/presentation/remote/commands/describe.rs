@@ -2,6 +2,7 @@ use bevy::ecs::system::In;
 use serde_json::{Value, json};
 
 use super::super::super::actions::ACTION_SCHEMA_VERSION;
+mod presentation_schema;
 use super::super::super::scene::{
     ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_ORBIT_TOLERANCE_RAD,
     FULL_MARKER_BODY_DIAMETER_PX, FULL_MARKER_PIXEL_FLUX, HILL_EXTENSION_MULTIPLIER,
@@ -324,11 +325,17 @@ pub(in crate::presentation::remote) fn describe(
             "body_inspection_fields": "bodies[].minor_moon_properties reports composition, regular/irregular/ring-plane orbit class, and synchronous-spin status; bulk density, orbit elements and spin remain separately inspectable"
         },
         "body_presentation_schema": {
+            "bodies[].kind": "star, brown-dwarf, white-dwarf, neutron-star, black-hole, rocky-planet, gas-giant, rocky-moon, icy-moon, or minor-moon",
+            "bodies[].central_object_presentation": "bounded derived input for every system center: kind, deterministic profile version/seed, physical mass/radius, intrinsic and emitted luminosity, derived effective temperature, emission source, and optional black-hole accretion-disk luminosity; null for non-center bodies",
+            "bodies[].central_object_presentation.effective_temperature_k": "derived from intrinsic bolometric luminosity and physical radius for stars and compact remnants; null for black holes without a photosphere",
+            "bodies[].central_object_presentation.physical_radius_m": "authoritative physical radius; for black-hole fixtures this currently follows the nonrotating Schwarzschild event-horizon approximation",
             "bodies[].stellar_illumination_visibility": "flux-weighted stellar visibility at the body center after selected body and ring blockers",
             "bodies[].parent_shadow_enabled": "whether the body is a moon with a rocky-planet or gas-giant parent; those parent shadows are included in general stellar occlusion",
             "bodies[].star_presentation.derived_mk_class": "approximate current MK-style interpretation with label, spectral class, subtype, luminosity class and physical_basis; null when current values do not fit the ordinary-star classifier",
             "bodies[].star_presentation.derived_mk_class.source": "current_physical_record; mass, radius and luminosity edits are reflected on the next inspection"
         },
+        "compact_object_scale_schema": presentation_schema::compact_object_scale_schema(),
+        "brown_dwarf_presentation_schema": presentation_schema::brown_dwarf_presentation_schema(),
         "stellar_inspection_schema": {
             "system.stellar_population": "normalized population weights used for the current generated system",
             "system.stellar_reference_data_version": "version of embedded stellar reference data and interpolation rules",
@@ -412,7 +419,7 @@ pub(in crate::presentation::remote) fn describe(
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with profile_weights for system and planet architecture, an independent stellar_population.weights prior for A-M class V/IV and K1-M4 class III stars, optional class-conditioned stellar physical constraints, other physical overrides including major_moons, stellar_orbits, and planetary_orbits, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
+            "config": "GenerationConfig with an optional star_like_object_fixture (brown_dwarf, white_dwarf, neutron_star, isolated_black_hole, or accreting_black_hole) for deterministic one-center visual-development fixtures; otherwise profile_weights for system and planet architecture, an independent stellar_population.weights prior for ordinary MK stars, optional class-conditioned stellar physical constraints, physical overrides, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
         },
         "major_moon_population_schema": {
             "body_field": "bodies[].major_moon_population; present on generated rocky planets and gas giants",

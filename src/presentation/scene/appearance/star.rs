@@ -83,7 +83,9 @@ impl StarPresentationInput {
     }
 }
 
-fn blackbody_color_srgb(temperature_k: f64) -> [f32; 3] {
+pub(in crate::presentation::scene) fn blackbody_color_srgb(temperature_k: f64) -> [f32; 3] {
+    let temperature_k =
+        temperature_k.clamp(MIN_PLANCKIAN_TEMPERATURE_K, MAX_PLANCKIAN_TEMPERATURE_K);
     // Kim et al. (2002) piecewise approximation to the CIE 1931 Planckian locus.
     // Its supported range is 1667–25000 K; extreme values clamp to that range.
     let x = if temperature_k < 4_000.0 {

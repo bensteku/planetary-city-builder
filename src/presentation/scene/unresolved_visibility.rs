@@ -14,7 +14,7 @@ pub(in crate::presentation) const FULL_MARKER_PIXEL_FLUX: f64 = 0.02;
 pub(in crate::presentation) enum UnresolvedMarkerEvaluationStatus {
     #[default]
     NotEvaluated,
-    Star,
+    CentralObject,
     InvalidProjectedDiameter,
     Resolved,
     OutsideView,
@@ -30,7 +30,7 @@ impl UnresolvedMarkerEvaluationStatus {
     pub(in crate::presentation) const fn as_str(self) -> &'static str {
         match self {
             Self::NotEvaluated => "not_evaluated",
-            Self::Star => "star",
+            Self::CentralObject => "central_object",
             Self::InvalidProjectedDiameter => "invalid_projected_diameter",
             Self::Resolved => "resolved",
             Self::OutsideView => "outside_view",
@@ -124,10 +124,13 @@ pub(super) fn evaluate_unresolved_marker(
     let mut phase_weighted_irradiance = 0.0_f64;
     let mut detailed_star_evaluations = 0_u8;
     for (star_index, star_link) in presentation.bodies.iter().enumerate() {
-        if star_link.kind != BodyKind::Star {
+        if !star_link.kind.is_system_center() {
             continue;
         }
         let Ok(star) = body_records.get(star_link.domain_entity) else {
+            continue;
+        };
+        let Some(luminosity_w) = star.emitted_luminosity_w() else {
             continue;
         };
         let Some(&star_display_position) = presentation.display_positions.get(star_index) else {
@@ -149,8 +152,7 @@ pub(super) fn evaluate_unresolved_marker(
         let physical_distance_m = body_physical_position_m
             .distance(star_physical_position_m)
             .max(1.0);
-        let relative_irradiance = (star.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W)
-            / SOLAR_LUMINOSITY_W)
+        let relative_irradiance = (luminosity_w / SOLAR_LUMINOSITY_W)
             * (ASTRONOMICAL_UNIT_M / physical_distance_m).powi(2)
             * stellar_source_visibility_fraction(
                 star_index,
@@ -201,8 +203,8 @@ fn early_evaluation_status(
     body_kind: BodyKind,
     projected_diameter_px: f32,
 ) -> Option<UnresolvedMarkerEvaluationStatus> {
-    if body_kind == BodyKind::Star {
-        Some(UnresolvedMarkerEvaluationStatus::Star)
+    if body_kind.is_system_center() {
+        Some(UnresolvedMarkerEvaluationStatus::CentralObject)
     } else if !projected_diameter_px.is_finite() || projected_diameter_px <= 0.0 {
         Some(UnresolvedMarkerEvaluationStatus::InvalidProjectedDiameter)
     } else if projected_diameter_px >= MAX_UNRESOLVED_BODY_DIAMETER_PX {
@@ -226,10 +228,13 @@ fn relative_irradiance_upper_bound(
 ) -> Option<f64> {
     let mut irradiance_sum = 0.0_f64;
     for (star_index, star_link) in presentation.bodies.iter().enumerate() {
-        if star_link.kind != BodyKind::Star {
+        if !star_link.kind.is_system_center() {
             continue;
         }
         let Ok(star) = body_records.get(star_link.domain_entity) else {
+            continue;
+        };
+        let Some(luminosity_w) = star.emitted_luminosity_w() else {
             continue;
         };
         let Some(&star_position_m) = presentation.physical_positions_m.get(star_index) else {
@@ -238,7 +243,6 @@ fn relative_irradiance_upper_bound(
         if !star_position_m.is_finite() {
             return None;
         }
-        let luminosity_w = star.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W);
         if !luminosity_w.is_finite() || luminosity_w < 0.0 {
             return None;
         }
@@ -327,10 +331,10 @@ mod tests {
     }
 
     #[test]
-    fn reflected_marker_rejects_stars_invalid_sizes_and_resolved_bodies_early() {
+    fn reflected_marker_rejects_central_objects_invalid_sizes_and_resolved_bodies_early() {
         assert_eq!(
             early_evaluation_status(BodyKind::Star, 0.25),
-            Some(UnresolvedMarkerEvaluationStatus::Star)
+            Some(UnresolvedMarkerEvaluationStatus::CentralObject)
         );
         assert_eq!(
             early_evaluation_status(BodyKind::RockyPlanet, f32::NAN),

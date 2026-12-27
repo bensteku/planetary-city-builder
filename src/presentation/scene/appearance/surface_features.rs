@@ -88,7 +88,8 @@ pub(super) fn generate_surface_features(
         for (storm_index, feature) in features.iter_mut().take(storm_count).enumerate() {
             let major_storm =
                 storm_index == 0 && gas_traits.is_some_and(|traits| traits.has_major_storm);
-            let large_storm = major_storm || random.range_f32(0.0, 1.0) < 0.10;
+            let large_storm = major_storm
+                || (body_kind == BodyKind::GasGiant && random.range_f32(0.0, 1.0) < 0.10);
             let z = random.range_f32(-0.72, 0.72);
             let longitude = random.range_f32(0.0, std::f32::consts::TAU);
             let horizontal = (1.0 - z * z).sqrt();
@@ -153,7 +154,9 @@ pub(super) fn generate_surface_features(
             } else {
                 storm_dynamics_random.range_f32(0.36, 0.74)
             };
-            let white_trail_strength = if major_storm {
+            let white_trail_strength = if body_kind == BodyKind::BrownDwarf {
+                0.0
+            } else if major_storm {
                 storm_dynamics_random.range_f32(0.32, 0.78)
             } else {
                 let white_trail_probability =
@@ -164,11 +167,15 @@ pub(super) fn generate_surface_features(
                     0.0
                 }
             };
-            let white_core_probability = (0.035
-                + whimsy * 0.14
-                + white_cloud_bias * 0.4
-                + if major_storm { 0.16 } else { 0.0 })
-            .clamp(0.0, 0.75);
+            let white_core_probability = if body_kind == BodyKind::BrownDwarf {
+                0.0
+            } else {
+                (0.035
+                    + whimsy * 0.14
+                    + white_cloud_bias * 0.4
+                    + if major_storm { 0.16 } else { 0.0 })
+                .clamp(0.0, 0.75)
+            };
             let white_core_strength =
                 if storm_dynamics_random.range_f32(0.0, 1.0) < white_core_probability {
                     storm_dynamics_random.range_f32(0.30, 0.72)

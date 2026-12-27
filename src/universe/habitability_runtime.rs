@@ -367,7 +367,7 @@ mod tests {
         let mut stars: Vec<_> = system
             .bodies
             .iter()
-            .filter(|body| body.kind == BodyKind::Star)
+            .filter(|body| body.kind.is_system_center())
             .cloned()
             .collect();
         let planets: Vec<_> = system
@@ -418,7 +418,7 @@ mod tests {
         let stars: Vec<_> = system
             .bodies
             .iter()
-            .filter(|body| body.kind == BodyKind::Star)
+            .filter(|body| body.kind.is_system_center())
             .cloned()
             .collect();
         let mut planets: Vec<_> = system

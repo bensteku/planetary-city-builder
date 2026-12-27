@@ -39,6 +39,11 @@ pub(super) fn generate_stars(
     star_count: u8,
     settings: &ResolvedGenerationConfig,
 ) -> Result<StarGeneration, GenerationError> {
+    if let Some(fixture) = settings.star_like_object_fixture {
+        let body = super::star_like_fixture::generate_fixture_body(seed, system_id, fixture)?;
+        return Ok((Vec::new(), vec![body], None));
+    }
+
     let mut stars = Vec::with_capacity(usize::from(star_count));
     for index in 0..star_count {
         let path = star_path(index);
@@ -101,6 +106,7 @@ pub(super) fn generate_stars(
             mass_is_override: false,
             spin,
             spin_is_override: false,
+            black_hole_accretion_disk: None,
             orbit: None,
             orbit_is_override: false,
             minor_body_shape: None,

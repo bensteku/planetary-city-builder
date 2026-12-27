@@ -1,4 +1,4 @@
-pub const GENERATION_VERSION: u32 = 23;
+pub const GENERATION_VERSION: u32 = 24;
 pub const DEFAULT_RING_SYSTEM_PROBABILITY: f64 = 0.35;
 pub const MINOR_BODY_SHAPE_GENERATOR_VERSION: u32 = 2;
 
@@ -8,6 +8,12 @@ pub const SOLAR_RADIUS_M: f64 = 6.957e8;
 pub const EARTH_MASS_KG: f64 = 5.972_2e24;
 pub const EARTH_RADIUS_M: f64 = 6.371e6;
 pub const GRAVITATIONAL_CONSTANT: f64 = 6.674_30e-11;
+pub const SPEED_OF_LIGHT_M_S: f64 = 299_792_458.0;
+
+/// Schwarzschild event-horizon radius in meters for a nonrotating black hole.
+pub fn black_hole_event_horizon_radius_m(mass_kg: f64) -> f64 {
+    2.0 * GRAVITATIONAL_CONSTANT * mass_kg / SPEED_OF_LIGHT_M_S.powi(2)
+}
 pub const SOLAR_LUMINOSITY_W: f64 = 3.828e26;
 
 /// Deliberately broad numerical limits; astronomical plausibility is left to generation profiles.

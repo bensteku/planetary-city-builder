@@ -201,6 +201,8 @@ pub struct GenerationOverrides {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationConfig {
+    /// Deterministic one-center fixtures for kind-specific visual development.
+    pub star_like_object_fixture: Option<StarLikeObjectFixture>,
     pub profile_weights: GenerationProfileWeights,
     pub stellar_population: StellarPopulationSettings,
     pub overrides: GenerationOverrides,
@@ -209,8 +211,21 @@ pub struct GenerationConfig {
     pub habitability_screen: HabitabilityScreenSettings,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StarLikeObjectFixture {
+    BrownDwarf,
+    WhiteDwarf,
+    NeutronStar,
+    IsolatedBlackHole,
+    AccretingBlackHole,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ResolvedGenerationConfig {
+    /// Selected development fixture, if this system uses one.
+    #[serde(default)]
+    pub star_like_object_fixture: Option<StarLikeObjectFixture>,
     /// Normalized profile weights used to blend the distributions below.
     pub profile_weights: GenerationProfileWeights,
     /// Normalized stellar population weights, independent of system-architecture profiles.
@@ -270,6 +285,7 @@ pub enum GenerationConfigError {
     InvalidProfileWeights,
     InvalidStellarPopulationWeights,
     IncompatibleStellarOverrides,
+    InvalidStarLikeObjectFixture,
     InvalidCountRange {
         name: &'static str,
         min: u8,
@@ -329,6 +345,10 @@ impl fmt::Display for GenerationConfigError {
             Self::IncompatibleStellarOverrides => write!(
                 formatter,
                 "stellar overrides have no compatible physical support for a positively weighted stellar class"
+            ),
+            Self::InvalidStarLikeObjectFixture => write!(
+                formatter,
+                "star-like object fixtures require exactly one central object and cannot use ordinary-star physical overrides"
             ),
             Self::InvalidCountRange { name, min, max } => {
                 write!(formatter, "{name} count range is invalid: {min}..={max}")
