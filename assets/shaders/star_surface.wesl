@@ -24,6 +24,9 @@ struct StarSurfaceUniform {
     identity: vec4<u32>,
     active_centers: array<vec4<f32>, 8>,
     active_profiles: array<vec4<f32>, 8>,
+    pulsar_spin_axis: vec4<f32>,
+    hotspot_centers: array<vec4<f32>, 2>,
+    hotspot_profiles: array<vec4<f32>, 2>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -156,6 +159,66 @@ fn star_active_region_relief(direction: vec3<f32>) -> f32 {
     let spot_core = 1.0 - smoothstep(radius * 0.10, radius * 0.34, warped_distance);
     let spot_coverage = clamp(star_surface.appearance_profile.z, 0.75, 1.25);
     return profile.x * (magnetic_halo * 0.0025 - spot_core * profile.z * spot_coverage * 0.0015);
+}
+
+fn star_neutron_hotspot_glow(direction: vec3<f32>) -> vec3<f32> {
+    let seed = star_surface.identity.x ^ star_surface.identity.y;
+    var hot_core = 0.0;
+    var cyan_rim = 0.0;
+    var soft_halo = 0.0;
+    for (var index = 0u; index < 2u; index += 1u) {
+        let hotspot = star_surface.hotspot_centers[index];
+        let profile = star_surface.hotspot_profiles[index];
+        if hotspot.w > 0.0 {
+            let center = normalize(hotspot.xyz);
+            let spin_axis = normalize(star_surface.pulsar_spin_axis.xyz);
+            var tangent_a_raw = spin_axis - center * dot(spin_axis, center);
+            if dot(tangent_a_raw, tangent_a_raw) < 0.0001 {
+                let fallback_axis = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(center.z) > 0.88);
+                tangent_a_raw = cross(center, fallback_axis);
+            }
+            let tangent_a = normalize(tangent_a_raw);
+            let tangent_b = normalize(cross(center, tangent_a));
+            let offset = direction - center;
+            let tangent_x = dot(offset, tangent_a);
+            let tangent_y = dot(offset, tangent_b);
+            let shape_cos = cos(profile.w);
+            let shape_sin = sin(profile.w);
+            let rotated_x = tangent_x * shape_cos - tangent_y * shape_sin;
+            let rotated_y = tangent_x * shape_sin + tangent_y * shape_cos;
+            let elongation = clamp(profile.z, 0.0, 0.40);
+            let chord_radius = max(2.0 * sin(hotspot.w * 0.5), 0.008);
+            let normalized_distance = length(vec2<f32>(
+                rotated_x * (1.0 + elongation),
+                rotated_y * (1.0 - elongation),
+            )) / chord_radius;
+            let edge_noise = star_noise(
+                direction * 34.0 + vec3<f32>(f32(index) * 7.1, star_surface.animation.y * 0.035, -5.3),
+                seed ^ (0x9e3779b9u + index * 0x85ebca77u),
+            );
+            let detail_noise = star_noise(
+                direction * 69.0 + vec3<f32>(-4.1, f32(index) * 8.3, star_surface.animation.z * 0.045),
+                seed ^ (0x27d4eb2du + index * 0x165667b1u),
+            );
+            let warped_distance = max(normalized_distance + (edge_noise - 0.5) * 0.24, 0.0);
+            let angular_position = atan2(tangent_y, tangent_x);
+            let filament_phase = angular_position * 5.0 + warped_distance * 17.0
+                + profile.w * 2.0 + (detail_noise - 0.5) * 2.4;
+            let filament = pow(0.5 + 0.5 * sin(filament_phase), 5.0);
+            let core = 1.0 - smoothstep(0.14, 0.62, warped_distance);
+            let center_core = 1.0 - smoothstep(0.04, 0.24, warped_distance);
+            let interior_variation = clamp(0.72 + detail_noise * 0.20 + filament * 0.16, 0.68, 1.08);
+            let rim = smoothstep(0.30, 0.50, warped_distance)
+                * (1.0 - smoothstep(0.64, 0.96, warped_distance))
+                * (0.62 + filament * 0.38);
+            let halo = 1.0 - smoothstep(0.60, 2.25, warped_distance);
+            hot_core = max(hot_core, core * interior_variation * profile.x);
+            hot_core = max(hot_core, center_core * profile.x * 0.86);
+            cyan_rim = max(cyan_rim, rim * profile.y);
+            soft_halo = max(soft_halo, halo * profile.y);
+        }
+    }
+    return vec3<f32>(hot_core, cyan_rim, soft_halo);
 }
 
 fn star_hull_displacement(direction: vec3<f32>) -> f32 {
@@ -474,7 +537,25 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
         umbra_cover * 0.68,
     );
     let photosphere = warm_plasma_tint * penumbra_tint * umbra_tint * brightness * limb_darkening;
-    return photosphere * 1.35;
+    let hotspot = star_neutron_hotspot_glow(direction);
+    let hot_core = clamp(hotspot.x, 0.0, 1.0);
+    let cyan_rim = clamp(hotspot.y, 0.0, 1.0);
+    let soft_halo = clamp(hotspot.z, 0.0, 1.0);
+    let white_hot_surface = mix(
+        photosphere,
+        vec3<f32>(1.12, 1.25, 1.40) * star_surface.color.rgb,
+        hot_core * 0.92,
+    );
+    let cyan_edge = mix(
+        white_hot_surface,
+        vec3<f32>(0.22, 0.86, 1.34) * star_surface.color.rgb,
+        cyan_rim * 0.72,
+    );
+    let blue_white_halo = vec3<f32>(0.07, 0.22, 0.48)
+        * star_surface.color.rgb
+        * soft_halo
+        * 0.72;
+    return (cyan_edge + blue_white_halo) * 1.35;
 }
 
 @fragment

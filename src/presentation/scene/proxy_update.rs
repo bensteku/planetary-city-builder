@@ -1,10 +1,10 @@
 use super::{
     appearance::{
         CloudWindSpeedMultiplier, GAS_FINE_CLOUD_ADVECTION_FACTOR, GAS_FINE_CLOUD_TURNOVER_RATE,
-        GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, SolarMappedMaterial,
-        StarAtmosphereMaterial, StarSurfaceMaterial, StarSurfaceUniform, StormMotionUniforms,
-        central_object_presentation_input, evaluate_jet_phases, evaluate_storm_motion,
-        star_presentation_input,
+        GAS_TEMPORAL_FILTER_STRENGTH, JetPhaseUniforms, NeutronStarPulsarProfile,
+        SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial, StarSurfaceUniform,
+        StormMotionUniforms, central_object_presentation_input, evaluate_jet_phases,
+        evaluate_storm_motion, maximum_planetary_inclination_rad, star_presentation_input,
         update_star_atmosphere_material,
     },
     geometry::{
@@ -61,14 +61,35 @@ pub(super) fn update_body_proxies(
     } else {
         (clock.time_scale() * time.delta_secs_f64()).max(0.0)
     };
+    let maximum_planetary_inclination_rad = maximum_planetary_inclination_rad(body_records.iter());
+    for body_link in &mut presentation.bodies {
+        if body_link.kind != BodyKind::NeutronStar
+            || body_link
+                .neutron_star_pulsar_profile
+                .is_some_and(|profile| {
+                    profile.maximum_planetary_inclination_rad == maximum_planetary_inclination_rad
+                })
+        {
+            continue;
+        }
+        if let Ok(body) = body_records.get(body_link.domain_entity)
+            && let Some(input) = central_object_presentation_input(metadata.seed, body)
+        {
+            body_link.neutron_star_pulsar_profile = Some(NeutronStarPulsarProfile::from_seed(
+                input.profile_seed,
+                maximum_planetary_inclination_rad,
+            ));
+        }
+    }
     for index in 0..presentation.bodies.len() {
-        let (body_id, proxy_entity, domain_entity, body_kind) = {
+        let (body_id, proxy_entity, domain_entity, body_kind, neutron_star_pulsar_profile) = {
             let body_link = &presentation.bodies[index];
             (
                 body_link.body_id,
                 body_link.proxy_entity,
                 body_link.domain_entity,
                 body_link.kind,
+                body_link.neutron_star_pulsar_profile,
             )
         };
         let Ok(body) = body_records.get(domain_entity) else {
@@ -142,11 +163,12 @@ pub(super) fn update_body_proxies(
         } else {
             0.0
         };
-        let ultra_close_detail = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
-            smoothstep01((projected_diameter_px - 900.0) / (2_200.0 - 900.0))
-        } else {
-            0.0
-        };
+        let ultra_close_detail =
+            if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
+                smoothstep01((projected_diameter_px - 900.0) / (2_200.0 - 900.0))
+            } else {
+                0.0
+            };
         let projected_view_fraction = projected_diameter_px / viewport_height.max(1.0);
         let relief_detail = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
             smoothstep01((projected_view_fraction - 1.2) / (1.8 - 1.2))
@@ -209,14 +231,12 @@ pub(super) fn update_body_proxies(
             .appearance
             .brown_dwarf_emission_strength
             .unwrap_or(1.0);
-        let surface_emission_fade = if matches!(
-            body_link.kind,
-            BodyKind::BrownDwarf | BodyKind::NeutronStar
-        ) {
-            star_mesh_emission_weight * body_link.stellar_camera_visibility
-        } else {
-            1.0
-        };
+        let surface_emission_fade =
+            if matches!(body_link.kind, BodyKind::BrownDwarf | BodyKind::NeutronStar) {
+                star_mesh_emission_weight * body_link.stellar_camera_visibility
+            } else {
+                1.0
+            };
         let storm_motion = if matches!(body_link.kind, BodyKind::GasGiant | BodyKind::BrownDwarf) {
             evaluate_storm_motion(
                 &body_link.appearance,
@@ -323,13 +343,23 @@ pub(super) fn update_body_proxies(
             let params = &mut material.extension.params;
             let updated = match body_link.kind {
                 BodyKind::WhiteDwarf => StarSurfaceUniform::from_white_dwarf(input),
-                BodyKind::NeutronStar => StarSurfaceUniform::from_neutron_star(input),
+                BodyKind::NeutronStar => {
+                    let Some(profile) = neutron_star_pulsar_profile else {
+                        continue;
+                    };
+                    StarSurfaceUniform::from_neutron_star(input, profile)
+                }
                 _ => unreachable!("only compact luminous objects use this update"),
             };
             if params.identity != updated.identity || params.color != updated.color {
                 let current_lod = params.lod;
                 *params = updated;
                 params.lod = current_lod;
+            }
+            if body_link.kind == BodyKind::NeutronStar
+                && let Some(profile) = neutron_star_pulsar_profile
+            {
+                params.update_neutron_star_hotspots(profile, clock.elapsed_seconds());
             }
             params.lod = Vec4::new(mesh_morph, 0.0, 0.0, star_mesh_emission_weight);
         }

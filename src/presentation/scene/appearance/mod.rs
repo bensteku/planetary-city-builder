@@ -7,6 +7,7 @@ mod gas_palette;
 mod jet_phase;
 mod lighting;
 mod minor_moon_palette;
+mod pulsar;
 mod ring_material;
 mod seed;
 mod star;
@@ -42,6 +43,8 @@ pub(in crate::presentation::scene) use lighting::{
     SolarMappedLighting, SolarMappedMaterial, SolarMappedUniform, body_material_for_kind,
     presentation_illumination_gain, solar_luminous_power_lm,
 };
+pub(in crate::presentation) use pulsar::NeutronStarPulsarProfile;
+pub(in crate::presentation::scene) use pulsar::maximum_planetary_inclination_rad;
 pub(in crate::presentation::scene) use ring_material::RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS;
 pub(in crate::presentation) use ring_material::RING_MOON_WAKE_SHADER_SLOTS;
 pub(in crate::presentation::scene) use ring_material::{

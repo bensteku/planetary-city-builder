@@ -1,7 +1,7 @@
 use super::super::actions::GameAction;
 use super::appearance::{
-    RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial,
-    SurfaceAppearance,
+    NeutronStarPulsarProfile, RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial,
+    StarSurfaceMaterial, SurfaceAppearance,
 };
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use super::ring_wake_diagnostics::RingWakeDiagnostics;
@@ -169,6 +169,7 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) unresolved_marker_alpha: f32,
     pub(in crate::presentation::scene) material: Option<Handle<SolarMappedMaterial>>,
     pub(in crate::presentation::scene) star_surface_material: Option<Handle<StarSurfaceMaterial>>,
+    pub(in crate::presentation) neutron_star_pulsar_profile: Option<NeutronStarPulsarProfile>,
     pub(in crate::presentation) star_atmosphere: Option<StarAtmospherePresentation>,
 }
 

@@ -34,6 +34,27 @@ pub(super) fn compact_object_scale_schema() -> Value {
             "mapping": "linear in log effective temperature between anchors; floor clamps outside and does not reduce higher physical luminosity",
             "scope": "renderer illumination only; physical luminosity remains authoritative for world state"
         },
+        "neutron_star_pulsar_surface": {
+            "surface_effect": "two rotating, antipodal hotspots with irregular elongated caps, white cores, broken cyan rims and soft blue halos blended into the photosphere; no beam geometry is rendered yet",
+            "presentation_spin_axis_tilt_max_deg": 20.0,
+            "magnetic_obliquity_deg": [18.0, 55.0],
+            "beam_half_angle_deg": [4.0, 12.0],
+            "hotspot_angular_radius_deg": [10.0, 22.0],
+            "presentation_spin_period_simulation_s": [32.0, 80.0],
+            "angular_ranges_are_clearance_limited": true,
+            "clearance_rule": "spin-axis tilt + magnetic obliquity + beam half-angle + maximum planet orbital inclination <= 90 degrees - 12 degree margin",
+            "inspection_fields": [
+                "presentation_spin_axis_system",
+                "magnetic_axis_system_at_epoch",
+                "hotspot_centers_system_at_current_time",
+                "magnetic_obliquity_rad",
+                "beam_half_angle_rad",
+                "hotspot_shape_elongations",
+                "hotspot_shape_orientations_rad",
+                "minimum_beam_plane_clearance_rad",
+                "beam_geometry_safe"
+            ]
+        },
         "resolved_to_point_handoff": {
             "fade_start_projected_diameter_px": STAR_POINT_FADE_START_DIAMETER_PX,
             "fade_end_projected_diameter_px": STAR_POINT_FADE_END_DIAMETER_PX,

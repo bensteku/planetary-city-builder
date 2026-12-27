@@ -1,9 +1,10 @@
 use super::{
     appearance::{
-        RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
+        NeutronStarPulsarProfile, RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
         STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, SolarMappedLighting, SolarMappedMaterial,
         SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput, StarSurfaceMaterial,
-        body_material_for_kind, central_object_presentation_input, neutron_star_surface_material,
+        body_material_for_kind, central_object_presentation_input,
+        maximum_planetary_inclination_rad, neutron_star_surface_material,
         presentation_illumination_luminosity_w, solar_luminous_power_lm, star_atmosphere_material,
         star_chromosphere_material, star_filament_material, star_large_scale_corona_material,
         star_presentation_input, star_surface_material, surface_appearance,
@@ -133,6 +134,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
     *presentation = PresentationState::default();
     bodies.sort_by_key(|(_, record)| record.id);
     frames.sort_by_key(|(_, record)| record.id);
+    let maximum_planetary_inclination_rad =
+        maximum_planetary_inclination_rad(bodies.iter().map(|(_, record)| record));
     let frame_count = frames.len();
 
     for (domain_entity, frame) in frames {
@@ -210,10 +213,20 @@ pub(in crate::presentation::scene) fn populate_presentation(
         let neutron_star_presentation = (record.kind == BodyKind::NeutronStar)
             .then(|| central_object_presentation_input(system_seed, record))
             .flatten();
+        let neutron_star_pulsar_profile = neutron_star_presentation.map(|input| {
+            NeutronStarPulsarProfile::from_seed(
+                input.profile_seed,
+                maximum_planetary_inclination_rad,
+            )
+        });
         let star_surface_material = star_presentation
             .map(star_surface_material)
             .or_else(|| white_dwarf_presentation.map(white_dwarf_star_surface_material))
-            .or_else(|| neutron_star_presentation.map(neutron_star_surface_material))
+            .or_else(|| {
+                neutron_star_presentation
+                    .zip(neutron_star_pulsar_profile)
+                    .map(|(input, profile)| neutron_star_surface_material(input, profile))
+            })
             .map(|material| star_materials.add(material));
         let material = if star_surface_material.is_some() {
             None
@@ -339,6 +352,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
             unresolved_marker_alpha: 0.0,
             material,
             star_surface_material,
+            neutron_star_pulsar_profile,
             star_atmosphere,
         });
         if let Some(crate::universe::RingGenerationOutcome::Generated { profile, .. }) =

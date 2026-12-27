@@ -15,16 +15,16 @@ use super::super::{
         MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache,
         PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
         RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
-        SystemCamera, UiOverlayState, evaluate_jet_phases, evaluate_storm_motion,
-        central_object_presentation_input,
-        minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
-        minor_body_shape_morphology, ring_effective_time_rate, ring_presentation_time_multiplier,
-        star_presentation_input,
+        SystemCamera, UiOverlayState, central_object_presentation_input, evaluate_jet_phases,
+        evaluate_storm_motion, minor_body_shape_axis_scales,
+        minor_body_shape_feature_axis_body_local, minor_body_shape_morphology,
+        ring_effective_time_rate, ring_presentation_time_multiplier, star_presentation_input,
     },
 };
 mod camera;
 mod central_object;
 mod coordinates;
+mod frames;
 mod habitability;
 mod ring_presentation;
 mod star;
@@ -32,12 +32,13 @@ mod star_activity;
 use self::camera::{camera_state_json, scale_state_json};
 use self::central_object::central_object_presentation_json;
 use self::coordinates::{render_frame_json, system_display_position};
+use self::frames::frames_json;
 use self::habitability::habitability_inspection_json;
 use self::star::star_presentation_json;
 use self::star_activity::star_activity_inspection_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
-    BodyKind, BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime, OrbitalFrameRecord,
+    BodyKind, BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime,
     STELLAR_REFERENCE_DATA_VERSION, SandboxClock,
 };
 
@@ -105,6 +106,8 @@ pub(super) fn inspect_scene(
             let star_presentation = star_presentation_json(star_input);
             let central_object_presentation = central_object_presentation_json(
                 central_object_presentation_input(metadata.seed, record),
+                body.neutron_star_pulsar_profile,
+                clock.elapsed_seconds(),
             );
             let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| {
                 let activity_json = star_input.map(|star| {
@@ -361,35 +364,7 @@ pub(super) fn inspect_scene(
             }))
         })
         .collect();
-    let frames: Vec<_> = presentation
-        .frames
-        .iter()
-        .enumerate()
-        .filter_map(|(index, frame)| {
-            let record = world.get::<OrbitalFrameRecord>(frame.domain_entity)?;
-            let physical_position_m = presentation.frame_physical_positions_m.get(index).copied();
-            let render_local_position = presentation.frame_display_positions.get(index).copied();
-            let system_display_position = system_display_position(
-                presentation
-                    .frame_system_display_positions
-                    .get(index)
-                    .copied(),
-            );
-            Some(json!({
-                "id": record.id,
-                "parent_frame_id": record.parent_frame,
-                "mass_kg": record.mass_kg,
-                "relative_orbit": record.relative_orbit,
-                "relative_orbit_is_override": record.relative_orbit_is_override,
-                "orbit": record.orbit,
-                "orbit_is_override": record.orbit_is_override,
-                "display_position": system_display_position,
-                "render_local_position": render_local_position.map(|position| position.to_array()),
-                "physical_position_m": physical_position_m.map(|position| position.to_array()),
-                "orbit_clearance_scale": frame.orbit_clearance_scale,
-            }))
-        })
-        .collect();
+    let frames = frames_json(world, presentation);
 
     let minor_body_closeup = presentation.minor_body_closeup;
     let minor_context_body_ids: Vec<_> = minor_body_closeup.map_or_else(Vec::new, |view| {

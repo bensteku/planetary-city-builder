@@ -54,6 +54,8 @@ use stellar_shadow::StellarShadowIndex;
 pub(super) use appearance::CentralObjectPresentationInput;
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
+pub(super) use appearance::NeutronStarPulsarProfile;
+#[cfg(feature = "dev-control")]
 pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::StarPresentationInput;

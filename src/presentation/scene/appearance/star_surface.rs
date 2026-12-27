@@ -1,4 +1,5 @@
 use super::central_object::CentralObjectPresentationInput;
+use super::pulsar::NeutronStarPulsarProfile;
 use super::seed::AppearanceRandom;
 use super::star::StarPresentationInput;
 use super::star::blackbody_color_srgb;
@@ -43,6 +44,12 @@ pub(in crate::presentation::scene) struct StarSurfaceUniform {
     pub(in crate::presentation::scene) active_centers: [Vec4; STAR_ACTIVE_REGION_COUNT],
     /// Active-region strength, stable phase, sunspot weight and current wrapped phase.
     pub(in crate::presentation::scene) active_profiles: [Vec4; STAR_ACTIVE_REGION_COUNT],
+    /// Render-only spin axis in system coordinates, used to orient stable hotspot structure.
+    pub(in crate::presentation::scene) pulsar_spin_axis: Vec4,
+    /// Rotating magnetic-pole hotspot centers in unit body-local coordinates and angular radius.
+    pub(in crate::presentation::scene) hotspot_centers: [Vec4; 2],
+    /// Per-pole core strength, halo strength, elongation and tangent-plane orientation.
+    pub(in crate::presentation::scene) hotspot_profiles: [Vec4; 2],
 }
 
 impl Default for StarSurfaceUniform {
@@ -56,6 +63,9 @@ impl Default for StarSurfaceUniform {
             identity: UVec4::ZERO,
             active_centers: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
             active_profiles: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
+            pulsar_spin_axis: Vec4::ZERO,
+            hotspot_centers: [Vec4::ZERO; 2],
+            hotspot_profiles: [Vec4::ZERO; 2],
         }
     }
 }
@@ -134,18 +144,18 @@ impl StarSurfaceUniform {
 
     pub(in crate::presentation::scene) fn from_neutron_star(
         input: CentralObjectPresentationInput,
+        pulsar_profile: NeutronStarPulsarProfile,
     ) -> Self {
         let [red, green, blue] = input.display_color_srgb();
         let temperature_color = Color::srgb(red, green, blue).to_linear();
-        Self {
+        let mut uniform = Self {
             color: Vec4::new(
                 temperature_color.red,
                 temperature_color.green,
                 temperature_color.blue,
                 1.0,
             ),
-            // Reuse the ordinary photosphere shader and granulation, with no added atmosphere,
-            // active-region, beam, or disk presentation at this stage.
+            // Reuse the ordinary photosphere while adding soft, rotating magnetic-pole caps.
             identity: UVec4::new(
                 input.profile_seed as u32,
                 (input.profile_seed >> 32) as u32,
@@ -153,6 +163,32 @@ impl StarSurfaceUniform {
                 0,
             ),
             ..default()
+        };
+        uniform.update_neutron_star_hotspots(pulsar_profile, 0.0);
+        uniform
+    }
+
+    pub(in crate::presentation::scene) fn update_neutron_star_hotspots(
+        &mut self,
+        pulsar_profile: NeutronStarPulsarProfile,
+        elapsed_seconds: f64,
+    ) {
+        let centers = pulsar_profile.hotspot_centers_at_elapsed_seconds(elapsed_seconds);
+        self.pulsar_spin_axis = pulsar_profile
+            .spin_axis_system
+            .as_vec3()
+            .normalize_or_zero()
+            .extend(0.0);
+        for index in 0..2 {
+            let center = centers[index].as_vec3().normalize_or_zero();
+            self.hotspot_centers[index] =
+                center.extend(pulsar_profile.hotspot_angular_radius_rad as f32);
+            self.hotspot_profiles[index] = Vec4::new(
+                pulsar_profile.hotspot_strengths[index],
+                pulsar_profile.hotspot_halo_strengths[index],
+                pulsar_profile.hotspot_shape_elongations[index],
+                pulsar_profile.hotspot_shape_orientations_rad[index],
+            );
         }
     }
 
@@ -250,8 +286,9 @@ pub(in crate::presentation::scene) fn white_dwarf_star_surface_material(
 
 pub(in crate::presentation::scene) fn neutron_star_surface_material(
     input: CentralObjectPresentationInput,
+    pulsar_profile: NeutronStarPulsarProfile,
 ) -> StarSurfaceMaterial {
-    make_star_surface_material(StarSurfaceUniform::from_neutron_star(input))
+    make_star_surface_material(StarSurfaceUniform::from_neutron_star(input, pulsar_profile))
 }
 
 fn make_star_surface_material(params: StarSurfaceUniform) -> StarSurfaceMaterial {
