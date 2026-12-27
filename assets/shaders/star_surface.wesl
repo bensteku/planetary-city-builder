@@ -20,6 +20,7 @@ struct StarSurfaceUniform {
     animation: vec4<f32>,
     surface: vec4<f32>,
     lod: vec4<f32>,
+    appearance_profile: vec4<f32>,
     identity: vec4<u32>,
     active_centers: array<vec4<f32>, 8>,
     active_profiles: array<vec4<f32>, 8>,
@@ -153,7 +154,8 @@ fn star_active_region_relief(direction: vec3<f32>) -> f32 {
     );
     let magnetic_halo = 1.0 - smoothstep(radius * 0.48, radius * 1.78, warped_distance);
     let spot_core = 1.0 - smoothstep(radius * 0.10, radius * 0.34, warped_distance);
-    return profile.x * (magnetic_halo * 0.0025 - spot_core * profile.z * 0.0015);
+    let spot_coverage = clamp(star_surface.appearance_profile.z, 0.75, 1.25);
+    return profile.x * (magnetic_halo * 0.0025 - spot_core * profile.z * spot_coverage * 0.0015);
 }
 
 fn star_hull_displacement(direction: vec3<f32>) -> f32 {
@@ -279,9 +281,12 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
 
     let close_detail = clamp(star_surface.lod.y, 0.0, 1.0);
     let ultra_close_detail = clamp(star_surface.lod.z, 0.0, 1.0);
-    let granule_frequency = 58.0 + close_detail * 85.0 + ultra_close_detail * 100.0;
-    let fine_frequency = 120.0 + close_detail * 190.0 + ultra_close_detail * 220.0;
-    let boiling_frequency = 240.0 + close_detail * 350.0 + ultra_close_detail * 420.0;
+    let granulation_scale = clamp(star_surface.appearance_profile.x, 0.55, 1.85);
+    let granulation_contrast = clamp(star_surface.appearance_profile.y, 0.75, 1.25);
+    let frequency_scale = 1.0 / granulation_scale;
+    let granule_frequency = (58.0 + close_detail * 85.0 + ultra_close_detail * 100.0) * frequency_scale;
+    let fine_frequency = (120.0 + close_detail * 190.0 + ultra_close_detail * 220.0) * frequency_scale;
+    let boiling_frequency = (240.0 + close_detail * 350.0 + ultra_close_detail * 420.0) * frequency_scale;
     let granule_motion = star_phase_flow(star_surface.animation.z);
     let fine_motion = star_phase_flow(star_surface.animation.y);
     let granule_coordinate = flow_direction * granule_frequency + broad_warp * 1.15 + granule_motion * 0.72;
@@ -305,14 +310,13 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
     let plasma_brightening = smoothstep(0.59, 0.91, fine_field) * close_detail;
 
     let view_cosine = clamp(dot(normalize(normal), normalize(view_direction)), 0.0, 1.0);
-    let granular_surface = (granule_cells - 0.5) * 0.34 * granule_visibility
-        - granule_lanes * 0.045 * granule_visibility;
+    let granular_surface = ((granule_cells - 0.5) * 0.34 - granule_lanes * 0.045)
+        * granule_visibility * granulation_contrast;
     var brightness = 1.0
-        + (broad_field - 0.5) * 0.30
-        + (medium_field - 0.5) * 0.28
+        + ((broad_field - 0.5) * 0.30 + (medium_field - 0.5) * 0.28) * granulation_contrast
         + granular_surface
-        + (fine_field - 0.5) * 0.21 * fine_visibility
-        + (boiling_field - 0.5) * 0.12 * boiling_visibility
+        + (fine_field - 0.5) * 0.21 * fine_visibility * granulation_contrast
+        + (boiling_field - 0.5) * 0.12 * boiling_visibility * granulation_contrast
         + plasma_brightening * 0.32 * fine_visibility;
     var plage = 0.0;
     var spot_shadow = 0.0;
@@ -389,7 +393,7 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
             if third_core_distance < min(first_core_distance, second_core_distance) {
                 nearest_core_offset = third_core_offset;
             }
-            let spot_activity = profile.x * profile.z;
+            let spot_activity = profile.x * profile.z * clamp(star_surface.appearance_profile.z, 0.75, 1.25);
             let warped_distance = nearest_core_distance + contour_noise * 0.62;
             let penumbra_base = smoothstep(0.18, 0.34, warped_distance)
                 * (1.0 - smoothstep(0.62, 1.04, warped_distance));

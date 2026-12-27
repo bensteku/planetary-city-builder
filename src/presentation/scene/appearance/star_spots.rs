@@ -25,7 +25,7 @@ pub(in crate::presentation) fn star_spot_states(
                     ^ SPOT_SITE_SEED_SALT
                     ^ (index as u64).wrapping_mul(SPOT_SITE_INDEX_SALT),
             );
-            StarActivityComplex::from_seed(site_seed)
+            StarActivityComplex::from_seed(site_seed, input.visual_profile)
                 .state_at_days(elapsed_days * STAR_SPOT_SITE_TIME_MULTIPLIER)
         }
     })

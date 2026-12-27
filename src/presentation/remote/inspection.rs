@@ -25,10 +25,12 @@ mod camera;
 mod coordinates;
 mod habitability;
 mod ring_presentation;
+mod star;
 mod star_activity;
 use self::camera::{camera_state_json, scale_state_json};
 use self::coordinates::{render_frame_json, system_display_position};
 use self::habitability::habitability_inspection_json;
+use self::star::star_presentation_json;
 use self::star_activity::star_activity_inspection_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
@@ -97,18 +99,7 @@ pub(super) fn inspect_scene(
         .filter_map(|(index, body)| {
             let record = world.get::<BodyRecord>(body.domain_entity)?;
             let star_input = star_presentation_input(metadata.seed, record);
-            let star_presentation = star_input.map(|star| {
-                json!({
-                    "appearance_version": star.appearance_version,
-                    "appearance_seed": star.appearance_seed,
-                    "radius_m": star.radius_m,
-                    "luminosity_w": star.luminosity_w,
-                    "effective_temperature_k": star.effective_temperature_k,
-                    "effective_temperature_source": "derived_from_luminosity_and_radius",
-                    "color_mapping_temperature_k": star.color_mapping_temperature_k,
-                    "blackbody_color_srgb": star.blackbody_color_srgb
-                })
-            });
+            let star_presentation = star_presentation_json(star_input);
             let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| {
                 let activity_json = star_input.map(|star| {
                     star_activity_inspection_json(star, clock.elapsed_seconds() / 86_400.0)

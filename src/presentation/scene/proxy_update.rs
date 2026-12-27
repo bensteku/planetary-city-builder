@@ -264,15 +264,28 @@ pub(super) fn update_body_proxies(
                 temperature_color.blue,
                 1.0,
             );
-            if params.identity != identity || params.color != color {
+            let appearance_profile = Vec4::new(
+                input.visual_profile.granulation_scale,
+                input.visual_profile.granulation_contrast,
+                input.visual_profile.spot_coverage_multiplier,
+                input.visual_profile.texture_rate,
+            );
+            if params.identity != identity
+                || params.color != color
+                || params.appearance_profile != appearance_profile
+            {
                 let current_lod = params.lod;
                 *params = StarSurfaceUniform::from_input(input);
                 params.lod = current_lod;
             }
             // Surface and hull phases follow elapsed simulation days at every time scale.
             let elapsed_days = clock.elapsed_seconds() / SIMULATION_SECONDS_PER_DAY;
-            params.animation = params.animation_for_elapsed_days(elapsed_days);
-            params.surface.z = StarSurfaceUniform::hull_phase_for_elapsed_days(elapsed_days);
+            params.animation =
+                params.animation_for_elapsed_days(elapsed_days, input.visual_profile.texture_rate);
+            params.surface.z = StarSurfaceUniform::hull_phase_for_elapsed_days(
+                elapsed_days,
+                input.visual_profile.texture_rate,
+            );
             params.update_activity_for_elapsed_days(input, elapsed_days);
             params.update_active_region_phases(elapsed_days);
             params.lod = Vec4::new(

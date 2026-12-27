@@ -1,6 +1,6 @@
 # Visual star design
 
-**Status:** The visual direction and system boundaries below are agreed. Rendering details and exact tuning remain provisional until a visual prototype is reviewed.
+**Status:** The owner has accepted the current generated-star appearance. Its existing photosphere, magnetic activity and atmosphere effects now receive deterministic per-star parameterization from mass, radius, luminosity-derived temperature and spin. Expanded evolutionary classes remain outside this current profile.
 
 This document records the star-rendering discussion and a broad implementation path. It covers the star’s visible surface and surrounding activity, plus the related population and multiple-star goals discussed alongside it. The renderer is presentation; it does not simulate stellar plasma or create gameplay effects.
 
@@ -34,9 +34,9 @@ There is no urgent art decision blocking the prototype. Start with moderate silh
 
 The authoritative star model already records mass, radius, luminosity and spin. M1.4 added single, binary and hierarchical triple-star systems, barycentric orbital frames, and mass-based default radius and luminosity relationships. Generation profiles and overrides already bias distributions; see [M1.4](../milestones/M1.4.md) and [world generation](../design/world-generation.md).
 
-The current visible star is an amber emissive material. Its separate point light is white, with intensity derived from stellar luminosity. There is no dedicated photosphere, corona or prominence shader yet. See [lighting.rs](../../src/presentation/scene/appearance/lighting.rs) and [setup.rs](../../src/presentation/scene/setup.rs).
+Stars use a dedicated photosphere shader, an independent atmosphere shader and a separate point light. Granulation, active regions, prominence strands, jets, filaments, coronal holes and streamer fans share seeded star-local activity state. The point light derives its color from the temperature mapping and its intensity from authoritative luminosity. See [star_surface.wesl](../../assets/shaders/star_surface.wesl), [star_atmosphere.wesl](../../assets/shaders/star_atmosphere.wesl), [star.rs](../../src/presentation/scene/appearance/star.rs) and [setup.rs](../../src/presentation/scene/setup.rs).
 
-The current stellar body record has no explicit effective temperature or stellar spectral/evolutionary classification. Those values will need an explicit source or a documented derivation before the shader can map scientifically grounded stellar colors and visual profiles. An initial effective temperature can be derived from luminosity and radius using the Stefan-Boltzmann relation, T_eff = (L / (4πR²σ_SB))^(1/4); a catalog-backed or generated temperature should take precedence when available.
+The physical record still has no explicit effective temperature or spectral/evolutionary classification. The presentation derives effective temperature from luminosity and radius using the Stefan-Boltzmann relation, T_eff = (L / (4πR²σ_SB))^(1/4), then maps it to a blackbody-inspired display color. A data-backed temperature/class can replace this derivation if the generation model later adds one.
 
 The planetary surface renderer is in [solar_mapped_material.wesl](../../assets/shaders/solar_mapped_material.wesl). It has gas-specific advection, multi-scale noise, domain warping and projected-footprint filtering. These are useful technique references. The star renderer remains a separate feature and visual model.
 
@@ -102,7 +102,20 @@ Visual variation should remain reproducible while animation continues:
 - Use a star-local coordinate frame aligned with its spin orientation where rotation is part of the presentation.
 - Keep all visual parameters bounded and inspectable. Avoid hidden frame-history dependence for features that should reproduce after a pause or time seek.
 
-The animation clock is still open: a later implementation should decide whether decorative plasma advances with sandbox time, presentation time, or a separately controllable visual clock. That choice must not turn visual activity into authoritative gameplay state.
+Decorative plasma advances from sandbox time, so pause and time-seek reproduce the same star state.
+
+### Property-derived appearance profile
+
+The current profile is a deterministic presentation heuristic, not a stellar-structure solver. It uses solar-normalized mass and radius, derived effective temperature and absolute spin rate. Conversion to solar units happens before dimensionless ratios are formed; the resulting scales only tune display features.
+
+- Outer-convection activity is `1.0` through 6,200 K, then smoothly fades to `0.12` by 8,500 K. This reduces solar-style magnetic effects for hotter generated stars.
+- Rotation response is `sqrt(25 days / spin period)`, bounded to `0.55–1.65`. Multiplying it by the convection weight and a stable `0.82–1.18` per-star draw gives magnetic activity in `0.06–1.75`.
+- Granulation scale follows `(T_eff / 5772 K) * (R / R_sun) / (M / M_sun)`, with a `0.60–1.70` physical-property range and `0.92–1.08` seeded variation. It changes procedural cell frequency and active-region size; it does not change physical radius.
+- Granulation contrast stays near the accepted baseline, with a temperature/rotation response and `0.92–1.08` seeded variation. Spot coverage gets an independent `0.75–1.25` multiplier.
+- Event rate follows the square root of magnetic activity, with `0.85–1.15` seeded variation and a `0.22–1.80` bound. It changes active-region turnover, eruption chance, jet recurrence, coronal-feature recurrence and texture speed.
+- Feature capacities remain fixed at the existing mesh limits. Activity and event-rate weights vary how many sites and strands are visibly active, without allocating per-star geometry at runtime.
+
+`game.inspect` returns the profile version, rotation period and all derived multipliers under each star's `star_presentation.visual_profile`. Seeded draws use a star-specific profile salt and do not consume physical-generation randomness. Decorative changes continue to evaluate from sandbox time.
 
 ## 6. Stellar population and multiple systems
 

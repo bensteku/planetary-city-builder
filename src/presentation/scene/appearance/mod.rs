@@ -11,6 +11,7 @@ mod star_activity;
 mod star_atmosphere;
 mod star_corona;
 mod star_jets;
+mod star_profile;
 mod star_spots;
 mod star_surface;
 mod stellar_shadow;

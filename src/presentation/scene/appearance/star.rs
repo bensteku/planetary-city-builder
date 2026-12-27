@@ -1,5 +1,6 @@
 use super::seed::surface_seed;
 use super::star_activity::StarActivityComplex;
+use super::star_profile::StarVisualProfile;
 use crate::universe::{BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
 use bevy::prelude::Color;
 
@@ -21,6 +22,7 @@ pub(in crate::presentation) struct StarPresentationInput {
     pub(in crate::presentation) effective_temperature_k: f64,
     pub(in crate::presentation) color_mapping_temperature_k: f64,
     pub(in crate::presentation) blackbody_color_srgb: [f32; 3],
+    pub(in crate::presentation) visual_profile: StarVisualProfile,
     pub(in crate::presentation) activity: StarActivityComplex,
 }
 
@@ -28,7 +30,12 @@ pub(in crate::presentation) fn star_presentation_input(
     system_seed: u64,
     body: &BodyRecord,
 ) -> Option<StarPresentationInput> {
-    if body.kind != BodyKind::Star || !body.radius_m.is_finite() || body.radius_m <= 0.0 {
+    if body.kind != BodyKind::Star
+        || !body.mass_kg.is_finite()
+        || body.mass_kg <= 0.0
+        || !body.radius_m.is_finite()
+        || body.radius_m <= 0.0
+    {
         return None;
     }
 
@@ -41,6 +48,13 @@ pub(in crate::presentation) fn star_presentation_input(
     let color_mapping_temperature_k =
         effective_temperature_k.clamp(MIN_PLANCKIAN_TEMPERATURE_K, MAX_PLANCKIAN_TEMPERATURE_K);
     let appearance_seed = surface_seed(system_seed, body.id, STAR_PRESENTATION_VERSION);
+    let visual_profile = StarVisualProfile::from_star(
+        appearance_seed,
+        body.mass_kg,
+        body.radius_m,
+        effective_temperature_k,
+        body.spin.angular_speed_rad_s,
+    );
     Some(StarPresentationInput {
         appearance_version: STAR_PRESENTATION_VERSION,
         appearance_seed,
@@ -49,7 +63,8 @@ pub(in crate::presentation) fn star_presentation_input(
         effective_temperature_k,
         color_mapping_temperature_k,
         blackbody_color_srgb: blackbody_color_srgb(color_mapping_temperature_k),
-        activity: StarActivityComplex::from_seed(appearance_seed),
+        activity: StarActivityComplex::from_seed(appearance_seed, visual_profile),
+        visual_profile,
     })
 }
 

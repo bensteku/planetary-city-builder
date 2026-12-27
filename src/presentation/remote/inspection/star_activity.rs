@@ -15,7 +15,7 @@ pub(super) fn star_activity_inspection_json(
     let activity = input.activity;
     let state = activity.state_at_days(elapsed_days);
     let site_states = star_spot_states(input, elapsed_days);
-    let corona_state = star_corona_state(input.appearance_seed, elapsed_days);
+    let corona_state = star_corona_state(input.appearance_seed, elapsed_days, input.visual_profile);
     let active_site_count = active_star_site_count(&site_states);
     let visible_sunspot_site_count = site_states
         .iter()
@@ -54,23 +54,27 @@ pub(super) fn star_activity_inspection_json(
             })
         })
         .collect::<Vec<_>>();
-    let jets = star_jet_states(input.appearance_seed, elapsed_days * 86_400.0)
-        .into_iter()
-        .enumerate()
-        .map(|(index, jet)| {
-            let site_index = index * 3;
-            json!({
-                "jet_index": index,
-                "scheduled": jet.scheduled,
-                "event_index": jet.event_index,
-                "progress": jet.progress,
-                "activity_strength": jet.strength * site_states[site_index].activity_strength,
-                "event_duration_seconds": jet.duration_seconds,
-                "length_scale": jet.length_scale,
-                "orientation_rad": jet.orientation_rad
-            })
+    let jets = star_jet_states(
+        input.appearance_seed,
+        elapsed_days * 86_400.0,
+        input.visual_profile,
+    )
+    .into_iter()
+    .enumerate()
+    .map(|(index, jet)| {
+        let site_index = index * 3;
+        json!({
+            "jet_index": index,
+            "scheduled": jet.scheduled,
+            "event_index": jet.event_index,
+            "progress": jet.progress,
+            "activity_strength": jet.strength * site_states[site_index].activity_strength,
+            "event_duration_seconds": jet.duration_seconds,
+            "length_scale": jet.length_scale,
+            "orientation_rad": jet.orientation_rad
         })
-        .collect::<Vec<_>>();
+    })
+    .collect::<Vec<_>>();
     let loop_site_indices = (0..STAR_PROMINENCE_LOOP_COUNT)
         .map(|loop_index| loop_index)
         .collect::<Vec<_>>();

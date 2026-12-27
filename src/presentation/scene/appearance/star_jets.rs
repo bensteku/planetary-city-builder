@@ -1,5 +1,6 @@
 use super::super::geometry::STAR_JET_COUNT;
 use super::seed::{AppearanceRandom, mix_seed};
+use super::star_profile::StarVisualProfile;
 
 const JET_SLOT_SEED_SALT: u64 = 0x510e_527f_ade6_82d1;
 const JET_EVENT_SEED_SALT: u64 = 0x9b05_688c_2b3e_6c1f;
@@ -22,6 +23,7 @@ pub(in crate::presentation) struct StarJetState {
 pub(in crate::presentation) fn star_jet_states(
     appearance_seed: u64,
     elapsed_seconds: f64,
+    visual_profile: StarVisualProfile,
 ) -> [StarJetState; STAR_JET_COUNT] {
     let time = if elapsed_seconds.is_finite() {
         elapsed_seconds.max(0.0)
@@ -34,14 +36,21 @@ pub(in crate::presentation) fn star_jet_states(
                 ^ JET_SLOT_SEED_SALT
                 ^ (index as u64).wrapping_mul(JET_EVENT_INDEX_SALT),
         );
-        state_at_time(slot_seed, index, time)
+        state_at_time(slot_seed, index, time, visual_profile)
     })
 }
 
-fn state_at_time(seed: u64, slot: usize, time: f64) -> StarJetState {
+fn state_at_time(
+    seed: u64,
+    slot: usize,
+    time: f64,
+    visual_profile: StarVisualProfile,
+) -> StarJetState {
     let mut slot_random = AppearanceRandom(seed);
+    let rate_scale = f64::from(visual_profile.event_rate.sqrt());
     let mean_period =
-        f64::from(slot_random.range_f32(JET_MEAN_PERIOD_SECONDS.0, JET_MEAN_PERIOD_SECONDS.1));
+        f64::from(slot_random.range_f32(JET_MEAN_PERIOD_SECONDS.0, JET_MEAN_PERIOD_SECONDS.1))
+            / rate_scale;
     let phase_offset = if slot == 0 {
         0.0
     } else {
@@ -63,11 +72,15 @@ fn state_at_time(seed: u64, slot: usize, time: f64) -> StarJetState {
             )
         };
         let start = phase_offset + candidate as f64 * mean_period + timing_jitter;
-        let occurrence = is_initial_jet || event_random.range_f32(0.0, 1.0) < 0.72;
-        let duration =
-            event_random.range_f32(JET_EVENT_DURATION_SECONDS.0, JET_EVENT_DURATION_SECONDS.1);
-        let amplitude = event_random.range_f32(0.62, 1.0);
-        let length_scale = event_random.range_f32(0.72, 1.34);
+        let occurrence_probability = (0.72 * visual_profile.event_rate).clamp(0.08, 0.95);
+        let occurrence = (is_initial_jet && visual_profile.magnetic_activity >= 0.55)
+            || event_random.range_f32(0.0, 1.0) < occurrence_probability;
+        let duration = event_random
+            .range_f32(JET_EVENT_DURATION_SECONDS.0, JET_EVENT_DURATION_SECONDS.1)
+            / rate_scale as f32;
+        let activity_scale = visual_profile.magnetic_activity.sqrt();
+        let amplitude = event_random.range_f32(0.62, 1.0) * activity_scale;
+        let length_scale = event_random.range_f32(0.72, 1.34) * activity_scale.clamp(0.72, 1.30);
         let orientation_rad = event_random.range_f32(0.0, std::f32::consts::TAU);
         let progress = ((time - start) / f64::from(duration)) as f32;
         if occurrence && (0.0..1.0).contains(&progress) {

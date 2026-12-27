@@ -1,4 +1,5 @@
 use super::seed::{AppearanceRandom, mix_seed};
+use super::star_profile::StarVisualProfile;
 use bevy::prelude::Vec3;
 
 const ACTIVITY_SEED_SALT: u64 = 0x6a09_e667_f3bc_c909;
@@ -23,6 +24,7 @@ pub(in crate::presentation) struct StarActivityComplex {
     pub(in crate::presentation) morphology_seed: u32,
     pub(in crate::presentation) site_cycle_mean_days: f64,
     pub(in crate::presentation) site_phase_days: f64,
+    visual_profile: StarVisualProfile,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,22 +48,27 @@ pub(in crate::presentation) struct StarActivityState {
 }
 
 impl StarActivityComplex {
-    pub(in crate::presentation) fn from_seed(seed: u64) -> Self {
+    pub(in crate::presentation) fn from_seed(seed: u64, visual_profile: StarVisualProfile) -> Self {
         let activity_seed = mix_seed(seed ^ ACTIVITY_SEED_SALT);
         let mut random = AppearanceRandom(activity_seed);
         let (center_direction, orientation_rad) = random_site_pose(&mut random);
+        let activity_period_scale =
+            f64::from(visual_profile.event_rate.sqrt().recip()).clamp(0.72, 1.75);
         let site_cycle_mean_days =
-            f64::from(random.range_f32(SITE_MEAN_PERIOD_MIN_DAYS, SITE_MEAN_PERIOD_MAX_DAYS));
+            f64::from(random.range_f32(SITE_MEAN_PERIOD_MIN_DAYS, SITE_MEAN_PERIOD_MAX_DAYS))
+                * activity_period_scale;
+        let region_scale = visual_profile.granulation_scale.sqrt().clamp(0.74, 1.36);
         Self {
             seed: activity_seed,
             center_direction,
             orientation_rad,
-            footpoint_separation_rad: random.range_f32(0.035, 0.075),
-            region_radius_rad: random.range_f32(0.055, 0.095),
-            activity_strength: random.range_f32(0.72, 1.0),
+            footpoint_separation_rad: random.range_f32(0.035, 0.075) * region_scale,
+            region_radius_rad: random.range_f32(0.055, 0.095) * region_scale,
+            activity_strength: random.range_f32(0.72, 1.0) * visual_profile.magnetic_activity,
             morphology_seed: random.next_u64() as u32,
             site_cycle_mean_days,
             site_phase_days: site_cycle_mean_days * f64::from(random.range_f32(0.0, 1.0)),
+            visual_profile,
         }
     }
 
@@ -100,9 +107,20 @@ impl StarActivityComplex {
             ActivitySite {
                 center_direction,
                 orientation_rad,
-                footpoint_separation_rad: random.range_f32(0.035, 0.075),
-                region_radius_rad: random.range_f32(0.055, 0.095),
-                activity_strength: random.range_f32(0.72, 1.0),
+                footpoint_separation_rad: random.range_f32(0.035, 0.075)
+                    * self
+                        .visual_profile
+                        .granulation_scale
+                        .sqrt()
+                        .clamp(0.74, 1.36),
+                region_radius_rad: random.range_f32(0.055, 0.095)
+                    * self
+                        .visual_profile
+                        .granulation_scale
+                        .sqrt()
+                        .clamp(0.74, 1.36),
+                activity_strength: random.range_f32(0.72, 1.0)
+                    * self.visual_profile.magnetic_activity,
                 morphology_seed: random.next_u64() as u32,
                 random_seed: random.next_u64(),
             }
@@ -110,7 +128,9 @@ impl StarActivityComplex {
 
         let mut window_random =
             AppearanceRandom(mix_seed(site.random_seed ^ SITE_ACTIVITY_WINDOW_SALT));
-        let active_duration = window_random.range_f32(0.40, 0.60);
+        let active_duration = (window_random.range_f32(0.40, 0.60)
+            * (0.82 + self.visual_profile.magnetic_activity * 0.18))
+            .clamp(0.30, 0.68);
         let latest_start = (0.96 - active_duration).max(0.02);
         let active_start = window_random.range_f32(0.02, latest_start);
         let active_end = active_start + active_duration;
@@ -119,12 +139,28 @@ impl StarActivityComplex {
         let decay = 1.0 - smoothstep(active_end - fade_width, active_end, site_progress);
         let activity_strength = site.activity_strength * birth * decay;
         let temporal_motion = Vec3::new(
-            smooth_random_signal(site.random_seed, cycle_time, 0.075, 0x243f_6a88_85a3_08d3),
-            smooth_random_signal(site.random_seed, cycle_time, 0.9, 0x1319_8a2e_0370_7344),
-            smooth_random_signal(site.random_seed, cycle_time, 5.5, 0xa409_3822_299f_31d0),
+            smooth_random_signal(
+                site.random_seed,
+                cycle_time,
+                0.075 / f64::from(self.visual_profile.texture_rate),
+                0x243f_6a88_85a3_08d3,
+            ),
+            smooth_random_signal(
+                site.random_seed,
+                cycle_time,
+                0.9 / f64::from(self.visual_profile.texture_rate),
+                0x1319_8a2e_0370_7344,
+            ),
+            smooth_random_signal(
+                site.random_seed,
+                cycle_time,
+                5.5 / f64::from(self.visual_profile.texture_rate),
+                0xa409_3822_299f_31d0,
+            ),
         );
         let mut event_random = AppearanceRandom(mix_seed(site.random_seed ^ EVENT_SEED_SALT));
-        let eruption_scheduled = event_random.range_f32(0.0, 1.0) < 0.24;
+        let eruption_probability = (0.24 * self.visual_profile.event_rate).clamp(0.05, 0.55);
+        let eruption_scheduled = event_random.range_f32(0.0, 1.0) < eruption_probability;
         let eruption_start_fraction = if eruption_scheduled {
             event_random.range_f32(0.18, 0.50)
         } else {
@@ -136,7 +172,8 @@ impl StarActivityComplex {
             0.0
         };
         let eruption_amplitude = if eruption_scheduled {
-            event_random.range_f32(0.55, 1.0)
+            (event_random.range_f32(0.55, 1.0) * self.visual_profile.magnetic_activity.sqrt())
+                .clamp(0.40, 1.35)
         } else {
             0.0
         };

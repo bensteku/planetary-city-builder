@@ -2,6 +2,26 @@
 
 `regenerate_system` takes a `seed` and a full `GenerationConfig` as `config`. The request shape is in the [command API index](../../command-control.md). For exact current fields and units, query `game.describe`.
 
+Pressing `R` draws a seed from the operating-system random source and submits the same `regenerate_system` action with `GenerationConfig::default()`. This deliberately uses the ordinary profile mix instead of the launch system's showcase overrides. The chosen seed is logged and becomes the generated system's inspectable seed, so the result can be reproduced through `game.action`.
+
+## Generation progress events
+
+The headless generation function can emit typed `GenerationProgress` events at each stage boundary. Each event carries a stable stage ID, a display label, a started/completed/failed status, a one-based stage index, and completed/total stage counts. The callback is synchronous and must return promptly; the current scene adapter logs these events with per-stage elapsed time. The generator does not depend on Bevy or a UI, so a later loading screen can relay the same events through a channel and render their labels and coarse stage progress.
+
+| Stage ID | Display label |
+|---|---|
+| `resolve_configuration` | Resolve generation settings |
+| `generate_stars` | Generate stars and orbital frames |
+| `evaluate_orbital_families` | Evaluate stable orbital families |
+| `generate_planets` | Generate planets |
+| `assess_planet_habitability` | Assess generated planet orbits |
+| `generate_rings` | Generate ring systems |
+| `plan_major_moons` | Plan major-moon populations |
+| `assemble_major_moons` | Build planets and major moons |
+| `generate_minor_moons` | Generate minor-moon populations |
+| `validate_system` | Validate generated system |
+| `finalize_system` | Finalize generated system |
+
 ## Configuration blocks
 
 - `profile_weights` blends the `solar_like`, `compact_rocky`, `giant_rich` and `multiple_star` generation tendencies before sampling. The weights must be finite, nonnegative and not all zero.

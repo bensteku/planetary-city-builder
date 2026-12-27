@@ -33,6 +33,8 @@ pub(in crate::presentation::scene) struct StarSurfaceUniform {
     pub(in crate::presentation::scene) surface: Vec4,
     /// Sphere LOD morph, close and ultra-close detail weights, and photosphere emission fade.
     pub(in crate::presentation::scene) lod: Vec4,
+    /// Dimensionless granule scale, surface contrast, spot coverage and temporal rate.
+    pub(in crate::presentation::scene) appearance_profile: Vec4,
     /// Stable star seed words.
     pub(in crate::presentation::scene) identity: UVec4,
     /// Unit body-local active-region centers; W stores angular radius in radians.
@@ -48,6 +50,7 @@ impl Default for StarSurfaceUniform {
             animation: Vec4::ZERO,
             surface: Vec4::new(0.006, 0.026, 0.0, 0.0),
             lod: Vec4::W,
+            appearance_profile: Vec4::ONE,
             identity: UVec4::ZERO,
             active_centers: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
             active_profiles: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
@@ -83,6 +86,12 @@ impl StarSurfaceUniform {
                 0,
                 0,
             ),
+            appearance_profile: Vec4::new(
+                input.visual_profile.granulation_scale,
+                input.visual_profile.granulation_contrast,
+                input.visual_profile.spot_coverage_multiplier,
+                input.visual_profile.texture_rate,
+            ),
             active_centers,
             active_profiles,
             ..default()
@@ -110,9 +119,10 @@ impl StarSurfaceUniform {
     pub(in crate::presentation::scene) fn animation_for_elapsed_days(
         &self,
         elapsed_days: f64,
+        texture_rate: f32,
     ) -> Vec4 {
         let phase = |rate: f64| {
-            let angle = (elapsed_days * rate).rem_euclid(TAU);
+            let angle = (elapsed_days * rate * f64::from(texture_rate)).rem_euclid(TAU);
             if angle.is_finite() { angle as f32 } else { 0.0 }
         };
         Vec4::new(
@@ -123,8 +133,12 @@ impl StarSurfaceUniform {
         )
     }
 
-    pub(in crate::presentation::scene) fn hull_phase_for_elapsed_days(elapsed_days: f64) -> f32 {
-        let angle = (elapsed_days * STAR_HULL_MOTION_RATE_RAD_PER_DAY).rem_euclid(TAU);
+    pub(in crate::presentation::scene) fn hull_phase_for_elapsed_days(
+        elapsed_days: f64,
+        texture_rate: f32,
+    ) -> f32 {
+        let angle = (elapsed_days * STAR_HULL_MOTION_RATE_RAD_PER_DAY * f64::from(texture_rate))
+            .rem_euclid(TAU);
         if angle.is_finite() { angle as f32 } else { 0.0 }
     }
 

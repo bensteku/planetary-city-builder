@@ -8,7 +8,10 @@ mod summary;
 mod time;
 
 pub use ecs::{GeneratedSystemMetadata, InstallError, install_generated_system};
-pub use generation::{GenerationError, HabitabilityScreenGenerationError, generate_system};
+pub use generation::{
+    GenerationError, GenerationProgress, GenerationStage, GenerationStageStatus,
+    HabitabilityScreenGenerationError, generate_system, generate_system_with_progress,
+};
 pub use habitability_runtime::{HabitabilityScreenFreshness, HabitabilityScreenRuntime};
 pub use model::{
     ASTRONOMICAL_UNIT_M, BodyId, BodyKind, BodyPath, BodyRecord,

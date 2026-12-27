@@ -7,10 +7,11 @@ use crate::presentation::{
     actions::{ActionQueue, GameAction},
     navigation::{NavigationMode, NavigationState, PickRay, pick_body},
 };
-use crate::universe::SandboxClock;
+use crate::universe::{GenerationConfig, SandboxClock};
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
+use rand::{TryRng, rngs::SysRng};
 
 pub(super) fn advance_sandbox_clock(time: Res<Time<Real>>, mut clock: ResMut<SandboxClock>) {
     if let Err(error) = clock.advance(time.delta_secs_f64()) {
@@ -49,6 +50,18 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
     let logical_viewport = camera
         .logical_viewport_size()
         .unwrap_or_else(|| window.size());
+    if keyboard.just_pressed(KeyCode::KeyR) {
+        match SysRng.try_next_u64() {
+            Ok(seed) => actions.push_local(GameAction::RegenerateSystem {
+                seed,
+                config: GenerationConfig::default(),
+            }),
+            Err(error) => {
+                error!("could not draw a random system seed from the operating system: {error}")
+            }
+        }
+    }
+
     if keyboard.just_pressed(KeyCode::Escape) {
         if navigation.mode == NavigationMode::Overview {
             actions.push_local(GameAction::ClearSelection);

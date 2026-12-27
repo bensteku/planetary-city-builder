@@ -10,6 +10,7 @@ use super::{
         PendingReplacement, PendingSystemReplacement, PresentationState, PrimaryWindowSingle,
         RegenerationDiagnostics, SceneCameraSingle, UiOverlayState,
     },
+    system_generation::generate_system_with_console_progress,
 };
 use crate::presentation::{
     DisplayScale,
@@ -18,7 +19,7 @@ use crate::presentation::{
 };
 use crate::universe::{
     BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime, OrbitalFrameRecord,
-    SandboxClock, generate_system,
+    SandboxClock,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -106,7 +107,8 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 Err("a system regeneration is already pending".to_owned())
             } else {
                 let generation_start = Instant::now();
-                let generated = generate_system(system_metadata.id, seed, &config);
+                let generated =
+                    generate_system_with_console_progress(system_metadata.id, seed, &config);
                 diagnostics.generation_ms =
                     Some(generation_start.elapsed().as_secs_f64() * 1_000.0);
                 match generated {

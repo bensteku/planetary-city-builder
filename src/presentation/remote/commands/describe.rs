@@ -197,6 +197,7 @@ pub(in crate::presentation::remote) fn describe(
             "I": "aim the camera at the next star or major planet ordered by orbit extent, wrapping to the first; minor moons are skipped",
             "T": "cycle simulation speed: 1, 3, 60, 3600, 21600, 43200, 86400, 604800 simulated seconds per real second; does not resume a paused clock",
             "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",
+            "R": "generate a new complete system from the default generation config and an operating-system-random seed; replaces the current system and returns the camera to overview",
             "Space": "pause or resume the simulation without changing the selected speed"
         },
         "physical_units": {

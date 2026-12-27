@@ -4,6 +4,7 @@ This is the current keyboard map for the stellar-system sandbox. Each binding is
 
 | Key | Effect | Conditions and details |
 |---|---|---|
+| `R` | Generate a complete new stellar system using the default generation config and a fresh operating-system-random seed. | Triggers once on key press from any navigation mode. Generation and scene replacement run synchronously, so the window may stop responding until they finish. A successful replacement clears selection, returns the camera to overview, and preserves sandbox time and simulation speed. |
 | `Escape` | Clear the selection in overview, or return to overview from another navigation mode. | Context-dependent navigation action. |
 | `S` | Cycle the active visual scale mode: `Adaptive` -> `Presentation` -> `Physical` -> `Adaptive`. | While focused on a minor moon, the selected mode applies immediately and the camera smoothly retargets the moon. |
 | `U` | Toggle selection and orbit indicators. | Shows or hides the scene UI overlays. |

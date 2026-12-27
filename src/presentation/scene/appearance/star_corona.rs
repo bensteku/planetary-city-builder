@@ -1,5 +1,6 @@
 use super::super::geometry::STAR_STREAMER_FAN_COUNT;
 use super::seed::{AppearanceRandom, mix_seed};
+use super::star_profile::StarVisualProfile;
 use bevy::prelude::{Vec3, Vec4};
 
 pub(in crate::presentation) const STAR_CORONAL_HOLE_CAPACITY: usize = 2;
@@ -51,6 +52,7 @@ pub(in crate::presentation) struct StarCoronaState {
 pub(in crate::presentation) fn star_corona_state(
     appearance_seed: u64,
     elapsed_days: f64,
+    visual_profile: StarVisualProfile,
 ) -> StarCoronaState {
     let safe_elapsed_days = if elapsed_days.is_finite() {
         elapsed_days
@@ -59,14 +61,16 @@ pub(in crate::presentation) fn star_corona_state(
     };
     let phase_seed = (mix_seed(appearance_seed ^ CORONA_MOTION_SALT) >> 40) as f64 / 16_777_215.0
         * std::f64::consts::TAU;
-    let phase =
-        |rate: f64| (safe_elapsed_days * rate + phase_seed).rem_euclid(std::f64::consts::TAU);
+    let phase = |rate: f64| {
+        (safe_elapsed_days * rate * f64::from(visual_profile.texture_rate) + phase_seed)
+            .rem_euclid(std::f64::consts::TAU)
+    };
     StarCoronaState {
         holes: std::array::from_fn(|index| {
-            coronal_hole_state(appearance_seed, index, safe_elapsed_days)
+            coronal_hole_state(appearance_seed, index, safe_elapsed_days, visual_profile)
         }),
         streamer_fans: std::array::from_fn(|index| {
-            streamer_fan_state(appearance_seed, index, safe_elapsed_days)
+            streamer_fan_state(appearance_seed, index, safe_elapsed_days, visual_profile)
         }),
         motion: Vec4::new(
             phase(0.018).sin() as f32,
@@ -77,7 +81,12 @@ pub(in crate::presentation) fn star_corona_state(
     }
 }
 
-fn coronal_hole_state(appearance_seed: u64, index: usize, elapsed_days: f64) -> CoronalHoleState {
+fn coronal_hole_state(
+    appearance_seed: u64,
+    index: usize,
+    elapsed_days: f64,
+    visual_profile: StarVisualProfile,
+) -> CoronalHoleState {
     let slot_seed = mix_seed(
         appearance_seed
             ^ CORONA_HOLE_SEED_SALT
@@ -90,13 +99,18 @@ fn coronal_hole_state(appearance_seed: u64, index: usize, elapsed_days: f64) -> 
     } else {
         f64::from(schedule.range_f32(0.0, period_days as f32))
     };
-    let occurrence_probability = if index == 0 { 1.0 } else { 0.68 };
+    let occurrence_probability = if index == 0 {
+        visual_profile.event_rate.clamp(0.55, 1.0)
+    } else {
+        (0.68 * visual_profile.event_rate).clamp(0.05, 0.95)
+    };
     let (progress, event_index, duration_days, event_strength, mut event_random) = event_state(
         slot_seed,
         elapsed_days,
         period_days,
         phase_days,
         occurrence_probability,
+        visual_profile.magnetic_activity,
     );
 
     let hemisphere = if event_random.range_f32(0.0, 1.0) < 0.5 {
@@ -114,7 +128,8 @@ fn coronal_hole_state(appearance_seed: u64, index: usize, elapsed_days: f64) -> 
     );
     CoronalHoleState {
         center_direction,
-        angular_radius_rad: event_random.range_f32(0.20, 0.42),
+        angular_radius_rad: event_random.range_f32(0.20, 0.42)
+            * (0.86 + 0.14 * visual_profile.granulation_scale.sqrt()),
         strength: event_strength,
         event_index,
         progress,
@@ -122,7 +137,12 @@ fn coronal_hole_state(appearance_seed: u64, index: usize, elapsed_days: f64) -> 
     }
 }
 
-fn streamer_fan_state(appearance_seed: u64, index: usize, elapsed_days: f64) -> StreamerFanState {
+fn streamer_fan_state(
+    appearance_seed: u64,
+    index: usize,
+    elapsed_days: f64,
+    visual_profile: StarVisualProfile,
+) -> StreamerFanState {
     let slot_seed = mix_seed(
         appearance_seed
             ^ STREAMER_FAN_SEED_SALT
@@ -135,13 +155,18 @@ fn streamer_fan_state(appearance_seed: u64, index: usize, elapsed_days: f64) -> 
     } else {
         f64::from(schedule.range_f32(0.0, period_days as f32))
     };
-    let occurrence_probability = if index < 2 { 1.0 } else { 0.76 };
+    let occurrence_probability = if index < 2 {
+        visual_profile.event_rate.clamp(0.55, 1.0)
+    } else {
+        (0.76 * visual_profile.event_rate).clamp(0.05, 0.95)
+    };
     let (progress, event_index, duration_days, event_strength, mut event_random) = event_state(
         slot_seed,
         elapsed_days,
         period_days,
         phase_days,
         occurrence_probability,
+        visual_profile.magnetic_activity,
     );
 
     let z = event_random.range_f32(-0.66, 0.66);
@@ -152,12 +177,13 @@ fn streamer_fan_state(appearance_seed: u64, index: usize, elapsed_days: f64) -> 
         z,
         planar_radius * longitude.sin(),
     );
+    let extent_scale = (0.78 + 0.28 * visual_profile.magnetic_activity.sqrt()).clamp(0.76, 1.36);
     StreamerFanState {
         root_direction,
         root_width_rad: event_random.range_f32(0.055, 0.13),
         orientation_rad: event_random.range_f32(0.0, std::f32::consts::TAU),
-        length_radii: event_random.range_f32(0.48, 1.15),
-        spread_radii: event_random.range_f32(0.20, 0.62),
+        length_radii: event_random.range_f32(0.48, 1.15) * extent_scale,
+        spread_radii: event_random.range_f32(0.20, 0.62) * extent_scale,
         strength: event_strength * event_random.range_f32(0.36, 0.62),
         event_index,
         progress,
@@ -171,6 +197,7 @@ fn event_state(
     period_days: f64,
     phase_days: f64,
     occurrence_probability: f32,
+    activity_strength: f32,
 ) -> (f32, u64, f32, f32, AppearanceRandom) {
     let cycle_time = elapsed_days + phase_days;
     let event_index = (cycle_time / period_days).floor() as i64;
@@ -188,7 +215,7 @@ fn event_state(
     let decay = 1.0 - smoothstep(active_end - fade, active_end, progress);
     let amplitude = random.range_f32(0.56, 1.0);
     let strength = if occurs {
-        birth * decay * amplitude
+        birth * decay * amplitude * activity_strength
     } else {
         0.0
     };

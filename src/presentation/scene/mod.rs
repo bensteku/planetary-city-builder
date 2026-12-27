@@ -35,6 +35,7 @@ mod state;
 mod stellar_eclipse;
 mod stellar_shadow;
 mod stellar_visual_scale;
+mod system_generation;
 #[cfg(test)]
 mod tests;
 mod unresolved_visibility;

@@ -105,14 +105,14 @@ impl StarAtmosphereUniform {
             0.55
         } else {
             0.72
-        };
+        } * (0.50 + 0.50 * input.visual_profile.magnetic_activity).clamp(0.42, 1.24);
         let vertex_motion = if is_chromosphere {
             0.012
         } else if is_streamer_layer {
             0.018
         } else {
             0.035
-        };
+        } * input.visual_profile.texture_rate;
         let activity = input.activity.state_at_days(elapsed_days);
         let site_states = star_spot_states(input, elapsed_days);
         let site_centers =
@@ -126,7 +126,11 @@ impl StarAtmosphereUniform {
                 site.site_progress,
             )
         });
-        let jet_states = star_jet_states(input.appearance_seed, elapsed_days * 86_400.0);
+        let jet_states = star_jet_states(
+            input.appearance_seed,
+            elapsed_days * 86_400.0,
+            input.visual_profile,
+        );
         let jets = std::array::from_fn(|jet_index| {
             let site_index = jet_index * 3;
             let jet = jet_states[jet_index];
@@ -137,7 +141,8 @@ impl StarAtmosphereUniform {
                 jet.orientation_rad,
             )
         });
-        let corona: StarCoronaState = star_corona_state(input.appearance_seed, elapsed_days);
+        let corona: StarCoronaState =
+            star_corona_state(input.appearance_seed, elapsed_days, input.visual_profile);
         let coronal_holes = corona
             .holes
             .map(|hole| hole.center_direction.extend(hole.angular_radius_rad));
