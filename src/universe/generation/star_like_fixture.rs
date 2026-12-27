@@ -1,8 +1,8 @@
 use rand::RngExt;
 
 use super::super::model::{
-    BlackHoleAccretionDisk, BodyId, BodyKind, BodyRecord, BodyPath, StarLikeObjectFixture,
-    SpinState, SystemId, ValueRange, SOLAR_MASS_KG, SOLAR_RADIUS_M,
+    BlackHoleAccretionDisk, BodyId, BodyKind, BodyPath, BodyRecord, SOLAR_MASS_KG, SOLAR_RADIUS_M,
+    SpinState, StarLikeObjectFixture, SystemId, ValueRange,
 };
 use super::GenerationError;
 use super::physical::ensure_body_values;
@@ -54,8 +54,8 @@ pub(super) fn generate_fixture_body(
             )
         }
         StarLikeObjectFixture::NeutronStar => {
-            let mass_kg = sample_range(&mut physical_rng, ValueRange::new(1.1, 2.2))
-                * SOLAR_MASS_KG;
+            let mass_kg =
+                sample_range(&mut physical_rng, ValueRange::new(1.1, 2.2)) * SOLAR_MASS_KG;
             let radius_m = sample_range(&mut physical_rng, ValueRange::new(10_000.0, 14_000.0));
             let temperature_k =
                 sample_log_range(&mut physical_rng, ValueRange::new(100_000.0, 2_000_000.0));
@@ -66,8 +66,7 @@ pub(super) fn generate_fixture_body(
                 blackbody_luminosity_w(radius_m, temperature_k),
             )
         }
-        StarLikeObjectFixture::IsolatedBlackHole
-        | StarLikeObjectFixture::AccretingBlackHole => {
+        StarLikeObjectFixture::IsolatedBlackHole | StarLikeObjectFixture::AccretingBlackHole => {
             let mass_kg = sample_log_range(
                 &mut physical_rng,
                 ValueRange::new(3.0 * SOLAR_MASS_KG, 100.0 * SOLAR_MASS_KG),
@@ -94,8 +93,7 @@ pub(super) fn generate_fixture_body(
 
     let black_hole_accretion_disk = if fixture == StarLikeObjectFixture::AccretingBlackHole {
         let mut accretion_rng = rng_for(seed, path, GenerationStage::StarLikeFixtureAccretion);
-        let eddington_fraction =
-            sample_log_range(&mut accretion_rng, ValueRange::new(1.0e-4, 0.1));
+        let eddington_fraction = sample_log_range(&mut accretion_rng, ValueRange::new(1.0e-4, 0.1));
         Some(BlackHoleAccretionDisk {
             bolometric_luminosity_w: EDDINGTON_LUMINOSITY_W_PER_SOLAR_MASS
                 * (mass_kg / SOLAR_MASS_KG)
@@ -104,9 +102,7 @@ pub(super) fn generate_fixture_body(
     } else {
         None
     };
-    let luminosity_w = kind
-        .has_intrinsic_luminosity()
-        .then_some(luminosity_w);
+    let luminosity_w = kind.has_intrinsic_luminosity().then_some(luminosity_w);
     if luminosity_w.is_some_and(|luminosity| !luminosity.is_finite() || luminosity <= 0.0) {
         return Err(GenerationError::InvalidDerivedValue(
             "star-like fixture luminosity",
@@ -137,10 +133,7 @@ pub(super) fn generate_fixture_body(
 }
 
 fn blackbody_luminosity_w(radius_m: f64, temperature_k: f64) -> f64 {
-    4.0 * std::f64::consts::PI
-        * radius_m.powi(2)
-        * STEFAN_BOLTZMANN_W_M2_K4
-        * temperature_k.powi(4)
+    4.0 * std::f64::consts::PI * radius_m.powi(2) * STEFAN_BOLTZMANN_W_M2_K4 * temperature_k.powi(4)
 }
 
 fn sampled_spin(rng: &mut impl RngExt, angular_speed_rad_s: f64) -> SpinState {

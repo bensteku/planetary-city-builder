@@ -34,8 +34,8 @@ pub(in crate::presentation::scene) fn brown_dwarf_spectrum_color_srgb(
         .clamp(1, BROWN_DWARF_COLOR_MODEL.len() - 1);
     let (lower_temperature, lower_color) = BROWN_DWARF_COLOR_MODEL[upper_index - 1];
     let (upper_temperature, upper_color) = BROWN_DWARF_COLOR_MODEL[upper_index];
-    let amount = ((temperature_k - lower_temperature) / (upper_temperature - lower_temperature))
-        as f32;
+    let amount =
+        ((temperature_k - lower_temperature) / (upper_temperature - lower_temperature)) as f32;
     std::array::from_fn(|channel| {
         let lower_linear = srgb_to_linear(lower_color[channel]);
         let upper_linear = srgb_to_linear(upper_color[channel]);

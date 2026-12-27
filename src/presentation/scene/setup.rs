@@ -1,14 +1,17 @@
+use super::accretion_disk_setup::spawn_accretion_disk_proxy;
+use super::regeneration::StarPresentationAssets;
 use super::{
     appearance::{
-        NeutronStarPulsarProfile, RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
+        AccretionDiskMaterial, AccretionDiskVisualProfile, NeutronStarPulsarProfile,
+        PulsarBeamMaterial, RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
         STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, SolarMappedLighting, SolarMappedMaterial,
         SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput, StarSurfaceMaterial,
         body_material_for_kind, central_object_presentation_input,
         maximum_planetary_inclination_rad, neutron_star_surface_material,
-        presentation_illumination_luminosity_w, solar_luminous_power_lm, star_atmosphere_material,
-        star_chromosphere_material, star_filament_material, star_large_scale_corona_material,
-        star_presentation_input, star_surface_material, surface_appearance,
-        white_dwarf_star_surface_material,
+        presentation_illumination_luminosity_w, pulsar_beam_material, solar_luminous_power_lm,
+        star_atmosphere_material, star_chromosphere_material, star_filament_material,
+        star_large_scale_corona_material, star_presentation_input, star_surface_material,
+        surface_appearance, white_dwarf_star_surface_material,
     },
     geometry::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
@@ -16,9 +19,10 @@ use super::{
     },
     screen_space_cues::spawn_screen_space_cue_mesh,
     state::{
-        PresentationBody, PresentationFrame, PresentationRing, PresentationState, RenderProxy,
-        RingPresentationTelemetry, RingProxy, SelectionIndicator, SharedSphereMeshes,
-        StarAtmospherePresentation, StarLight, SystemCamera,
+        PresentationBody, PresentationFrame, PresentationRing, PresentationState,
+        PulsarBeamPresentation, PulsarBeamProxy, RenderProxy, RingPresentationTelemetry, RingProxy,
+        SelectionIndicator, SharedSphereMeshes, StarAtmospherePresentation, StarLight,
+        SystemCamera,
     },
 };
 use crate::presentation::{DisplayScale, navigation::CameraPose};
@@ -26,6 +30,7 @@ use crate::universe::{
     BodyKind, BodyRecord, GasGiantAppearanceSettings, GeneratedSystemMetadata, OrbitalFrameRecord,
     SOLAR_LUMINOSITY_W,
 };
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::camera::{Exposure, Hdr};
 use bevy::prelude::*;
 
@@ -35,8 +40,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut standard_materials: ResMut<Assets<StandardMaterial>>,
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
-    mut star_materials: ResMut<Assets<StarSurfaceMaterial>>,
-    mut star_atmosphere_materials: ResMut<Assets<StarAtmosphereMaterial>>,
+    star_assets: StarPresentationAssets,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut gizmo_assets: ResMut<Assets<GizmoAsset>>,
     body_records: Query<(Entity, &BodyRecord)>,
@@ -46,6 +50,12 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     mut presentation: ResMut<PresentationState>,
     mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
 ) {
+    let StarPresentationAssets {
+        surface: mut star_materials,
+        atmosphere: mut star_atmosphere_materials,
+        pulsar_beams: mut pulsar_beam_materials,
+        accretion_disks: mut accretion_disk_materials,
+    } = star_assets;
     spawn_screen_space_cue_mesh(&mut commands, &mut meshes, &mut standard_materials);
     let sphere_meshes = create_sphere_lod_meshes(&mut meshes);
     let ring_mesh = create_ring_mesh(&mut meshes);
@@ -73,6 +83,8 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         &mut materials,
         &mut star_materials,
         &mut star_atmosphere_materials,
+        &mut pulsar_beam_materials,
+        &mut accretion_disk_materials,
         &mut ring_materials,
         &mut presentation,
     );
@@ -128,6 +140,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
     materials: &mut Assets<SolarMappedMaterial>,
     star_materials: &mut Assets<StarSurfaceMaterial>,
     star_atmosphere_materials: &mut Assets<StarAtmosphereMaterial>,
+    pulsar_beam_materials: &mut Assets<PulsarBeamMaterial>,
+    accretion_disk_materials: &mut Assets<AccretionDiskMaterial>,
     ring_materials: &mut Assets<RingDisplayMaterial>,
     presentation: &mut PresentationState,
 ) {
@@ -238,6 +252,47 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 },
             }))
         };
+        let pulsar_beam = neutron_star_presentation
+            .zip(neutron_star_pulsar_profile)
+            .map(|(input, profile)| {
+                let length = profile.beam_length_display_units(0.0, presentation_radius);
+                let beam_material = pulsar_beam_materials.add(pulsar_beam_material(
+                    profile,
+                    input.profile_seed,
+                    0.0,
+                    length,
+                    presentation_radius,
+                ));
+                let proxy_entity = commands
+                    .spawn((
+                        Name::new(format!("pulsar beams for {}", record.id)),
+                        PulsarBeamProxy { body_id: record.id },
+                        Mesh3d(sphere_meshes.pulsar_beam_topology.clone()),
+                        MeshMaterial3d(beam_material.clone()),
+                        Transform::default(),
+                        Visibility::Visible,
+                        // Vertex-shader geometry reaches far beyond the shared mesh's CPU AABB.
+                        NoFrustumCulling,
+                    ))
+                    .id();
+                PulsarBeamPresentation {
+                    proxy_entity,
+                    material: beam_material,
+                }
+            });
+        let accretion_disk = (record.kind == BodyKind::BlackHole)
+            .then(|| central_object_presentation_input(system_seed, record))
+            .flatten()
+            .and_then(AccretionDiskVisualProfile::from_central_object)
+            .map(|profile| {
+                spawn_accretion_disk_proxy(
+                    commands,
+                    sphere_meshes.accretion_disk_topology.clone(),
+                    accretion_disk_materials,
+                    record.id,
+                    profile,
+                )
+            });
         let minor_shape = (record.kind == BodyKind::MinorMoon)
             .then_some(record.minor_body_shape)
             .flatten();
@@ -353,6 +408,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
             material,
             star_surface_material,
             neutron_star_pulsar_profile,
+            pulsar_beam,
+            accretion_disk,
             star_atmosphere,
         });
         if let Some(crate::universe::RingGenerationOutcome::Generated { profile, .. }) =

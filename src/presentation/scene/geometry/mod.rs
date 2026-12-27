@@ -1,3 +1,4 @@
+mod accretion_disk;
 mod minor_body_interaction_envelope;
 mod minor_body_mesh;
 mod minor_body_shape;
@@ -5,6 +6,7 @@ mod minor_body_shape_noise;
 mod minor_body_shape_v2;
 mod orbit;
 mod orbit_tessellation;
+mod pulsar_beams;
 mod ring_mesh;
 mod sphere_mesh;
 mod star_atmosphere_strands;

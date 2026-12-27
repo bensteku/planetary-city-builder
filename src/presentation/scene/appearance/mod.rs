@@ -1,3 +1,4 @@
+mod accretion_disk;
 mod brown_dwarf;
 mod brown_dwarf_color;
 mod central_object;
@@ -8,6 +9,7 @@ mod jet_phase;
 mod lighting;
 mod minor_moon_palette;
 mod pulsar;
+mod pulsar_beam;
 mod ring_material;
 mod seed;
 mod star;
@@ -24,6 +26,10 @@ mod surface;
 mod surface_features;
 mod surface_palette;
 
+pub(in crate::presentation) use accretion_disk::AccretionDiskVisualProfile;
+pub(in crate::presentation::scene) use accretion_disk::{
+    AccretionDiskMaterial, accretion_disk_material, update_accretion_disk_material,
+};
 pub(in crate::presentation::scene) use brown_dwarf_color::brown_dwarf_spectrum_color_srgb;
 pub(in crate::presentation::scene) use central_object::presentation_illumination_luminosity_w;
 pub(in crate::presentation) use central_object::{
@@ -45,6 +51,9 @@ pub(in crate::presentation::scene) use lighting::{
 };
 pub(in crate::presentation) use pulsar::NeutronStarPulsarProfile;
 pub(in crate::presentation::scene) use pulsar::maximum_planetary_inclination_rad;
+pub(in crate::presentation::scene) use pulsar_beam::{
+    PulsarBeamMaterial, pulsar_beam_material, update_pulsar_beam_material,
+};
 pub(in crate::presentation::scene) use ring_material::RING_MOON_MINIMUM_SEMIAXIS_DISPLAY_UNITS;
 pub(in crate::presentation) use ring_material::RING_MOON_WAKE_SHADER_SLOTS;
 pub(in crate::presentation::scene) use ring_material::{

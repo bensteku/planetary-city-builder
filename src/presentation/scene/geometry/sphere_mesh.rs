@@ -1,4 +1,6 @@
 use super::super::state::SharedSphereMeshes;
+use super::accretion_disk::create_accretion_disk_mesh;
+use super::pulsar_beams::create_pulsar_beam_mesh;
 use super::star_atmosphere_strands::{
     create_star_atmosphere_strand_mesh, create_star_filament_mesh,
 };
@@ -124,6 +126,8 @@ pub(in crate::presentation::scene) fn create_sphere_lod_meshes(
         atmosphere_strand_topology: meshes.add(create_star_atmosphere_strand_mesh()),
         atmosphere_filament_topology: meshes.add(create_star_filament_mesh()),
         atmosphere_streamer_topology: meshes.add(create_star_streamer_fan_mesh()),
+        pulsar_beam_topology: meshes.add(create_pulsar_beam_mesh()),
+        accretion_disk_topology: create_accretion_disk_mesh(meshes),
     }
 }
 

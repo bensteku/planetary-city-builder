@@ -1,6 +1,7 @@
 use super::{
     appearance::{
-        RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial,
+        AccretionDiskMaterial, PulsarBeamMaterial, RingDisplayMaterial, SolarMappedMaterial,
+        StarAtmosphereMaterial, StarSurfaceMaterial,
     },
     geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
     setup::populate_presentation,
@@ -38,6 +39,8 @@ pub(super) fn apply_pending_regeneration(
     let StarPresentationAssets {
         surface: mut star_materials,
         atmosphere: mut star_atmosphere_materials,
+        pulsar_beams: mut pulsar_beam_materials,
+        accretion_disks: mut accretion_disk_materials,
     } = star_materials;
     let SystemMetadataParams {
         mut metadata,
@@ -56,6 +59,8 @@ pub(super) fn apply_pending_regeneration(
             .map(|body| {
                 usize::from(body.material.is_some())
                     + usize::from(body.star_surface_material.is_some())
+                    + usize::from(body.pulsar_beam.is_some())
+                    + usize::from(body.accretion_disk.is_some())
                     + body.star_atmosphere.as_ref().map_or(0, |_| 4)
             })
             .sum::<usize>();
@@ -68,6 +73,14 @@ pub(super) fn apply_pending_regeneration(
         }
         if let Some(material) = &body.star_surface_material {
             star_materials.remove(material.id());
+        }
+        if let Some(beam) = &body.pulsar_beam {
+            commands.entity(beam.proxy_entity).despawn();
+            pulsar_beam_materials.remove(beam.material.id());
+        }
+        if let Some(disk) = &body.accretion_disk {
+            commands.entity(disk.proxy_entity).despawn();
+            accretion_disk_materials.remove(disk.material.id());
         }
         if let Some(effects) = &body.star_atmosphere {
             star_atmosphere_materials.remove(effects.strand_material.id());
@@ -126,6 +139,8 @@ pub(super) fn apply_pending_regeneration(
         &mut materials,
         &mut star_materials,
         &mut star_atmosphere_materials,
+        &mut pulsar_beam_materials,
+        &mut accretion_disk_materials,
         &mut ring_materials,
         &mut presentation,
     );
@@ -158,6 +173,8 @@ pub(super) struct SystemMetadataParams<'w> {
 
 #[derive(SystemParam)]
 pub(super) struct StarPresentationAssets<'w> {
-    surface: ResMut<'w, Assets<StarSurfaceMaterial>>,
-    atmosphere: ResMut<'w, Assets<StarAtmosphereMaterial>>,
+    pub(super) surface: ResMut<'w, Assets<StarSurfaceMaterial>>,
+    pub(super) atmosphere: ResMut<'w, Assets<StarAtmosphereMaterial>>,
+    pub(super) pulsar_beams: ResMut<'w, Assets<PulsarBeamMaterial>>,
+    pub(super) accretion_disks: ResMut<'w, Assets<AccretionDiskMaterial>>,
 }

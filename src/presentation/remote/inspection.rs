@@ -108,6 +108,12 @@ pub(super) fn inspect_scene(
                 central_object_presentation_input(metadata.seed, record),
                 body.neutron_star_pulsar_profile,
                 clock.elapsed_seconds(),
+                presentation.system_pan_radius,
+                presentation
+                    .display_radii
+                    .get(index)
+                    .copied()
+                    .unwrap_or(body.presentation_radius),
             );
             let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| {
                 let activity_json = star_input.map(|star| {

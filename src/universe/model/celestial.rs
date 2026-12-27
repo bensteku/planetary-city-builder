@@ -45,7 +45,10 @@ impl BodyKind {
     }
 
     pub const fn has_intrinsic_luminosity(self) -> bool {
-        matches!(self, Self::Star | Self::BrownDwarf | Self::WhiteDwarf | Self::NeutronStar)
+        matches!(
+            self,
+            Self::Star | Self::BrownDwarf | Self::WhiteDwarf | Self::NeutronStar
+        )
     }
 }
 

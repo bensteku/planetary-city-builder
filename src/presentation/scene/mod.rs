@@ -1,3 +1,5 @@
+mod accretion_disk_setup;
+mod accretion_disk_update;
 mod action_application;
 mod action_execution;
 mod adaptive_layout;
@@ -20,6 +22,7 @@ mod physical_record_edits;
 mod position_update;
 mod presentation_layout;
 mod proxy_update;
+mod pulsar_beam_update;
 mod regeneration;
 mod ring_aware_orbits;
 mod ring_lighting;
@@ -50,8 +53,6 @@ use bevy::prelude::*;
 use state::PendingSystemReplacement;
 use stellar_shadow::StellarShadowIndex;
 
-#[cfg(feature = "dev-control")]
-pub(super) use appearance::CentralObjectPresentationInput;
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::NeutronStarPulsarProfile;
@@ -63,6 +64,8 @@ pub(super) use appearance::StarPresentationInput;
 pub(super) use appearance::central_object_presentation_input;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::star_presentation_input;
+#[cfg(feature = "dev-control")]
+pub(super) use appearance::{AccretionDiskVisualProfile, CentralObjectPresentationInput};
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{
     NEUTRON_STAR_ILLUMINATION_MAX_SOLAR_LUMINOSITIES, NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K,
@@ -185,6 +188,8 @@ impl Plugin for SystemScenePlugin {
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
         .add_plugins(MaterialPlugin::<StarSurfaceMaterial>::default())
         .add_plugins(MaterialPlugin::<StarAtmosphereMaterial>::default())
+        .add_plugins(MaterialPlugin::<appearance::PulsarBeamMaterial>::default())
+        .add_plugins(MaterialPlugin::<appearance::AccretionDiskMaterial>::default())
         .add_plugins(MaterialPlugin::<
             habitability_overlay::HabitabilityOverlayMaterial,
         >::default())
@@ -202,12 +207,18 @@ impl Plugin for SystemScenePlugin {
                 stellar_shadow::rebuild_stellar_shadow_index,
                 navigation::advance_navigation_state,
                 proxy_update::update_body_proxies,
+                pulsar_beam_update::update_pulsar_beams,
                 orbit_visuals::update_orbit_visuals,
                 navigation::update_navigation_camera,
                 habitability_overlay::update_habitability_overlay,
                 ring_visuals::update_ring_proxies,
             )
                 .chain(),
+        )
+        .add_systems(
+            Update,
+            accretion_disk_update::update_accretion_disks
+                .after(pulsar_beam_update::update_pulsar_beams),
         )
         .add_systems(
             PostUpdate,

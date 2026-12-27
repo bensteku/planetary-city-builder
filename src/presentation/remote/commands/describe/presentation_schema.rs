@@ -35,12 +35,40 @@ pub(super) fn compact_object_scale_schema() -> Value {
             "scope": "renderer illumination only; physical luminosity remains authoritative for world state"
         },
         "neutron_star_pulsar_surface": {
-            "surface_effect": "two rotating, antipodal hotspots with irregular elongated caps, white cores, broken cyan rims and soft blue halos blended into the photosphere; no beam geometry is rendered yet",
+            "surface_effect": "two rotating, antipodal hotspots with irregular elongated caps, white cores, broken cyan rims and soft blue halos blended into the photosphere",
             "presentation_spin_axis_tilt_max_deg": 20.0,
             "magnetic_obliquity_deg": [18.0, 55.0],
             "beam_half_angle_deg": [4.0, 12.0],
             "hotspot_angular_radius_deg": [10.0, 22.0],
             "presentation_spin_period_simulation_s": [32.0, 80.0],
+            "beam_visual": {
+                "representation": "paired tapered blue-white strands with a dense core and finer threads; layered turbulent motion, distance-dependent phase delay and strand-specific ragged dissolution",
+                "seeded_visibility_mix": {
+                    "faint_magnetic_trace_probability": 0.75,
+                    "faint_visibility_strength": [0.075, 0.22],
+                    "bright_composite_probability": 0.25,
+                    "bright_visibility_strength": [0.58, 0.92]
+                },
+                "maximum_phase_delay_periods": [0.32, 0.58],
+                "phase_irregularity_fraction_of_half_angle": [0.035, 0.095],
+                "global_dither": {
+                    "seed_phase_inspection_field": "beam_dither_seed_phase_rad",
+                    "mean_bias_components_of_half_angle": {
+                        "radial": [0.09, 0.15],
+                        "tangent": [-0.075, -0.025]
+                    },
+                    "noise_amplitude_components_of_half_angle": [0.07, 0.06],
+                    "distance_growth_exponent": 1.4,
+                    "maximum_combined_offset_of_half_angle": 0.26,
+                    "shared_across_strands_per_pole": true
+                },
+                "system_relative_length_multiplier": [2.6, 3.7],
+                "maximum_length_display_units": 20000.0,
+                "constrained_geometry_length": "when plane clearance is unsafe, shorten the beam envelope to at most four source radii (and at most eight display units)",
+                "per_pole_strands": 3,
+                "illumination_effect": "none; beams are unlit additive presentation geometry",
+                "visibility_scope": "render-only; no physical luminosity, orbit or gameplay mutation"
+            },
             "angular_ranges_are_clearance_limited": true,
             "clearance_rule": "spin-axis tilt + magnetic obliquity + beam half-angle + maximum planet orbital inclination <= 90 degrees - 12 degree margin",
             "inspection_fields": [
@@ -49,10 +77,45 @@ pub(super) fn compact_object_scale_schema() -> Value {
                 "hotspot_centers_system_at_current_time",
                 "magnetic_obliquity_rad",
                 "beam_half_angle_rad",
+                "beam_style",
+                "beam_visibility_strength",
+                "beam_max_phase_delay_simulation_s",
+                "beam_length_display_units",
                 "hotspot_shape_elongations",
                 "hotspot_shape_orientations_rad",
                 "minimum_beam_plane_clearance_rad",
                 "beam_geometry_safe"
+            ]
+        },
+        "accretion_disk_visual": {
+            "applies_to": "black holes with explicit generated accretion-disk state",
+            "geometry": "shared three-layer annulus with a denser midplane and animated radial and vertical turbulence",
+            "mesh_detail": {
+                "angular_segments": 384,
+                "radial_segments": 64,
+                "surface_layers": 3,
+                "vertex_displacement": "low-frequency flow field to keep silhouettes smooth; finer wisps stay in the fragment field"
+            },
+            "angular_noise_sampling": "periodic polar embedding so flow and filament fields join continuously at the annulus seam",
+            "outer_radius_display_units": "clamp(max(system_pan_radius_display_units * seeded_relative_extent, source_display_radius * 64, 16), 5000); all terms are display units",
+            "seeded_relative_extent": [0.17, 0.28],
+            "inner_radius_fraction": [0.16, 0.25],
+            "thickness_fraction": [0.035, 0.075],
+            "turbulence_strength": [0.42, 0.78],
+            "presentation_rotation_period_simulation_s": [75.0, 165.0],
+            "palette": "stylized warm red-orange outer gas and a brighter gold-white inner region; inner tint is conditioned on the disk Eddington fraction",
+            "render_emission_gain": [0.58, 1.0],
+            "physical_geometry": "not modeled in this visual pass; the display envelope is not a physical disk radius",
+            "illumination": "the existing emitted disk luminosity still drives central-source lighting; the unlit shader does not modify authoritative luminosity",
+            "inspection_fields": [
+                "visual_profile_seed",
+                "outer_radius_display_units",
+                "inner_radius_display_units",
+                "thickness_display_units",
+                "turbulence_strength",
+                "presentation_rotation_period_simulation_s",
+                "eddington_fraction",
+                "physical_geometry_status"
             ]
         },
         "resolved_to_point_handoff": {

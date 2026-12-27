@@ -102,8 +102,7 @@ pub(super) fn generate_brown_dwarf_palette(
         profile: "brown-dwarf-cloud-atmosphere",
         base,
         accent,
-        bands: (0.16 + thick_cloud_weight * 0.16 + random.range_f32(-0.02, 0.03))
-            .clamp(0.14, 0.36),
+        bands: (0.16 + thick_cloud_weight * 0.16 + random.range_f32(-0.02, 0.03)).clamp(0.14, 0.36),
         craters: 0.0,
         noise: 0.10 + random.range_f32(0.0, 0.08),
     };
@@ -115,13 +114,9 @@ pub(super) fn generate_brown_dwarf_palette(
         band_traits,
         jet_speed_multipliers,
         band_count: random.range_f32(6.0, 10.0),
-        turbulence_strength: 0.20
-            + transition_patchiness * 0.16
-            + random.range_f32(0.0, 0.16),
+        turbulence_strength: 0.20 + transition_patchiness * 0.16 + random.range_f32(0.0, 0.16),
         storm_strength: random.range_f32(0.16, 0.34),
-        cloud_relief_strength: 0.0015
-            + thick_cloud_weight * 0.002
-            + random.range_f32(0.0, 0.001),
+        cloud_relief_strength: 0.0015 + thick_cloud_weight * 0.002 + random.range_f32(0.0, 0.001),
         cloud_wind_speed_m_s: random.range_f32(300.0, 500.0),
         cloud_wind_shear: random.range_f32(0.08, 0.24),
         cloud_fine_turnover_multiplier: random.range_f32(0.90, 1.45),
@@ -134,7 +129,9 @@ pub(super) fn generate_brown_dwarf_palette(
         && body.radius_m > 0.0
     {
         let gravity_cgs = GRAVITATIONAL_CONSTANT * body.mass_kg / body.radius_m.powi(2) * 100.0;
-        gravity_cgs.is_finite().then_some(gravity_cgs.log10() as f32)
+        gravity_cgs
+            .is_finite()
+            .then_some(gravity_cgs.log10() as f32)
     } else {
         None
     };
@@ -156,10 +153,7 @@ pub(super) fn generate_brown_dwarf_palette(
     }
 }
 
-fn sample_cloud_sedimentation_efficiency(
-    temperature_k: f64,
-    random: &mut AppearanceRandom,
-) -> f32 {
+fn sample_cloud_sedimentation_efficiency(temperature_k: f64, random: &mut AppearanceRandom) -> f32 {
     let support: &[f32] = if temperature_k >= 1_400.0 {
         &[1.0, 2.0, 3.0, 4.0]
     } else if temperature_k <= 900.0 {

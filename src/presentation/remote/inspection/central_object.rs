@@ -1,13 +1,42 @@
 use serde_json::{Value, json};
 
-use crate::presentation::scene::{CentralObjectPresentationInput, NeutronStarPulsarProfile};
+use crate::presentation::scene::{
+    AccretionDiskVisualProfile, CentralObjectPresentationInput, NeutronStarPulsarProfile,
+};
 
 pub(super) fn central_object_presentation_json(
     input: Option<CentralObjectPresentationInput>,
     pulsar_profile: Option<NeutronStarPulsarProfile>,
     elapsed_seconds: f64,
+    system_pan_radius_display_units: f32,
+    presentation_radius_display_units: f32,
 ) -> Option<Value> {
     input.map(|object| {
+        let accretion_disk_visual = AccretionDiskVisualProfile::from_central_object(object).map(
+            |profile| {
+                let outer_radius_display_units = profile.outer_radius_display_units(
+                    system_pan_radius_display_units,
+                    presentation_radius_display_units,
+                );
+                json!({
+                    "visual_profile_seed": profile.seed,
+                    "outer_radius_display_units": outer_radius_display_units,
+                    "inner_radius_display_units": profile.inner_radius_display_units(outer_radius_display_units),
+                    "thickness_display_units": profile.thickness_display_units(outer_radius_display_units),
+                    "relative_extent_fraction": profile.relative_extent,
+                    "inner_radius_fraction": profile.inner_radius_fraction,
+                    "thickness_fraction": profile.thickness_fraction,
+                    "turbulence_strength": profile.turbulence_strength,
+                    "presentation_rotation_period_simulation_s": profile.rotation_period_simulation_s,
+                    "phase_at_epoch_rad": profile.phase_at_epoch_rad,
+                    "render_emission_gain": profile.emission_gain,
+                    "outer_color_srgb": profile.outer_color_srgb,
+                    "inner_color_srgb": profile.inner_color_srgb,
+                    "eddington_fraction": profile.eddington_fraction,
+                    "physical_geometry_status": "not modeled; rendered envelope uses system-scene display units"
+                })
+            },
+        );
         let pulsar_surface = pulsar_profile.map(|profile| {
             json!({
                 "presentation_spin_axis_system": profile.spin_axis_system.to_array(),
@@ -18,6 +47,23 @@ pub(super) fn central_object_presentation_json(
                 "spin_axis_tilt_rad": profile.spin_axis_tilt_rad,
                 "magnetic_obliquity_rad": profile.magnetic_obliquity_rad,
                 "beam_half_angle_rad": profile.beam_half_angle_rad,
+                "beam_style": if profile.beam_visibility_strength > 0.4 {
+                    "bright_composite"
+                } else {
+                    "faint_magnetic_trace"
+                },
+                "beam_visibility_strength": profile.beam_visibility_strength,
+                "beam_max_phase_delay_periods": profile.beam_max_phase_delay_periods,
+                "beam_max_phase_delay_simulation_s": profile.presentation_spin_period_simulation_s
+                    * profile.beam_max_phase_delay_periods,
+                "beam_dither_seed_phase_rad": profile.beam_phase_offset_rad,
+                "beam_irregularity_fraction_of_half_angle": profile.beam_irregularity_fraction,
+                "beam_length_multiplier": profile.beam_length_multiplier,
+                "beam_length_display_units": profile.beam_length_display_units(
+                    system_pan_radius_display_units,
+                    presentation_radius_display_units,
+                ),
+                "beam_strands_per_pole": 3,
                 "hotspot_angular_radius_rad": profile.hotspot_angular_radius_rad,
                 "hotspot_strengths": profile.hotspot_strengths,
                 "hotspot_halo_strengths": profile.hotspot_halo_strengths,
@@ -57,6 +103,7 @@ pub(super) fn central_object_presentation_json(
             "presentation_illumination_luminosity_w": object.presentation_illumination_luminosity_w,
             "emission_source": emission_source,
             "black_hole_accretion_disk": object.black_hole_accretion_disk,
+            "accretion_disk_visual": accretion_disk_visual,
             "pulsar_surface": pulsar_surface
         })
     })

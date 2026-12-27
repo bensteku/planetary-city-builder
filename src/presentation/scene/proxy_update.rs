@@ -119,10 +119,17 @@ pub(super) fn update_body_proxies(
             physical_offset.y,
             physical_offset.z,
         );
-        let orientation = body
+        let physical_orientation = body
             .spin
             .orientation_at_seconds(clock.elapsed_seconds())
             .unwrap_or(bevy::math::DQuat::IDENTITY);
+        let orientation = if body_kind == BodyKind::NeutronStar {
+            neutron_star_pulsar_profile.map_or(physical_orientation, |profile| {
+                profile.presentation_orientation_at_elapsed_seconds(clock.elapsed_seconds())
+            })
+        } else {
+            physical_orientation
+        };
         let camera_depth = (display_position - camera_position).dot(view_direction);
         let projected_diameter_px = if camera_depth > 0.0 && viewport_height > 0.0 {
             (2.0 * (display_radius / camera_depth).atan() / vertical_fov_rad * viewport_height)
@@ -359,7 +366,7 @@ pub(super) fn update_body_proxies(
             if body_link.kind == BodyKind::NeutronStar
                 && let Some(profile) = neutron_star_pulsar_profile
             {
-                params.update_neutron_star_hotspots(profile, clock.elapsed_seconds());
+                params.update_neutron_star_hotspots(profile);
             }
             params.lod = Vec4::new(mesh_morph, 0.0, 0.0, star_mesh_emission_weight);
         }

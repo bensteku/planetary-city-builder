@@ -115,7 +115,7 @@ pub(in crate::presentation::scene) fn validate_physical_records(
                 .is_none_or(|disk| disk.is_valid())
                 && (body.radius_m
                     - crate::universe::black_hole_event_horizon_radius_m(body.mass_kg))
-                    .abs()
+                .abs()
                     <= body.radius_m.abs().max(1.0) * 1.0e-12
                 && body.spin.angular_speed_rad_s == 0.0
         } else {

@@ -1,0 +1,17 @@
+{
+  "schema_version": 5,
+  "scenario_id": "star-like-neutron-star-beams-faint-low-physical",
+  "steps": [
+    { "action": { "type": "pause_time" } },
+    { "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 } },
+    {
+      "action": {
+        "type": "regenerate_system",
+        "seed": 2026122887,
+        "config": { "star_like_object_fixture": "neutron_star" }
+      }
+    },
+    { "action": { "type": "set_scale_mode", "mode": "physical" } },
+    { "action": { "type": "focus_body", "body_id": "system-1/star" } }
+  ]
+}

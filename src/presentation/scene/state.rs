@@ -1,6 +1,7 @@
 use super::super::actions::GameAction;
 use super::appearance::{
-    NeutronStarPulsarProfile, RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial,
+    AccretionDiskMaterial, AccretionDiskVisualProfile, NeutronStarPulsarProfile,
+    PulsarBeamMaterial, RingDisplayMaterial, SolarMappedMaterial, StarAtmosphereMaterial,
     StarSurfaceMaterial, SurfaceAppearance,
 };
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
@@ -47,12 +48,24 @@ pub(in crate::presentation::scene) struct StarLight {
     pub(in crate::presentation::scene) body_id: BodyId,
 }
 
+#[derive(Component)]
+pub(in crate::presentation::scene) struct PulsarBeamProxy {
+    pub(in crate::presentation::scene) body_id: BodyId,
+}
+
+#[derive(Component)]
+pub(in crate::presentation::scene) struct AccretionDiskProxy {
+    pub(in crate::presentation::scene) body_id: BodyId,
+}
+
 #[derive(Clone, Resource)]
 pub(in crate::presentation::scene) struct SharedSphereMeshes {
     pub(in crate::presentation::scene) levels: [Handle<Mesh>; SPHERE_LOD_LEVEL_COUNT],
     pub(in crate::presentation::scene) atmosphere_strand_topology: Handle<Mesh>,
     pub(in crate::presentation::scene) atmosphere_filament_topology: Handle<Mesh>,
     pub(in crate::presentation::scene) atmosphere_streamer_topology: Handle<Mesh>,
+    pub(in crate::presentation::scene) pulsar_beam_topology: Handle<Mesh>,
+    pub(in crate::presentation::scene) accretion_disk_topology: Handle<Mesh>,
 }
 
 #[derive(Resource, Default)]
@@ -170,7 +183,22 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation::scene) material: Option<Handle<SolarMappedMaterial>>,
     pub(in crate::presentation::scene) star_surface_material: Option<Handle<StarSurfaceMaterial>>,
     pub(in crate::presentation) neutron_star_pulsar_profile: Option<NeutronStarPulsarProfile>,
+    pub(in crate::presentation::scene) pulsar_beam: Option<PulsarBeamPresentation>,
+    pub(in crate::presentation::scene) accretion_disk: Option<AccretionDiskPresentation>,
     pub(in crate::presentation) star_atmosphere: Option<StarAtmospherePresentation>,
+}
+
+#[derive(Clone)]
+pub(in crate::presentation::scene) struct PulsarBeamPresentation {
+    pub(in crate::presentation::scene) proxy_entity: Entity,
+    pub(in crate::presentation::scene) material: Handle<PulsarBeamMaterial>,
+}
+
+#[derive(Clone)]
+pub(in crate::presentation::scene) struct AccretionDiskPresentation {
+    pub(in crate::presentation::scene) proxy_entity: Entity,
+    pub(in crate::presentation::scene) material: Handle<AccretionDiskMaterial>,
+    pub(in crate::presentation::scene) profile: AccretionDiskVisualProfile,
 }
 
 #[derive(Clone)]
@@ -291,7 +319,7 @@ pub(in crate::presentation) struct PresentationState {
     /// Scale-dependent key for the derived orbit-clearance layout.
     pub(in crate::presentation::scene) orbit_clearance_layout_key:
         Option<(crate::presentation::ScaleMode, u32)>,
-    pub(in crate::presentation::scene) system_pan_radius: f32,
+    pub(in crate::presentation) system_pan_radius: f32,
     pub(in crate::presentation) render_frame: RenderFrameState,
     pub(in crate::presentation) minor_body_closeup: Option<MinorBodyCloseup>,
 }

@@ -5,9 +5,7 @@ pub(in crate::presentation::scene) use camera_update::update_navigation_camera;
 use super::{
     camera_aim::{body_system_display_position, camera_transform},
     ring_aware_orbits::moon_orbit_mapping,
-    state::{
-        PresentationState, PrimaryWindowSingle, SceneCameraSingle,
-    },
+    state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,

@@ -1,8 +1,8 @@
+use super::super::camera_aim::camera_transform;
 use super::super::state::{
     MutableSceneCamera, MutableSelectionIndicator, PresentationState, SelectionIndicator,
     UiOverlayState,
 };
-use super::super::camera_aim::camera_transform;
 use crate::presentation::{
     DisplayScale, ScaleMode,
     navigation::{NavigationMode, NavigationState},
@@ -27,7 +27,10 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     if let Projection::Perspective(perspective) = &mut **projection {
         let is_minor_body_closeup = presentation.minor_body_closeup.is_some();
         let is_focused_compact_object = display_scale.mode() == ScaleMode::Physical
-            && matches!(navigation.mode, NavigationMode::Focusing | NavigationMode::Focused)
+            && matches!(
+                navigation.mode,
+                NavigationMode::Focusing | NavigationMode::Focused
+            )
             && navigation
                 .selected_body
                 .and_then(|body_id| {

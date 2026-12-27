@@ -13,6 +13,8 @@ const MIN_HOTSPOT_RADIUS_RAD: f64 = 10.0_f64.to_radians();
 const MAX_HOTSPOT_RADIUS_RAD: f64 = 22.0_f64.to_radians();
 const MIN_PRESENTATION_SPIN_PERIOD_S: f64 = 32.0;
 const MAX_PRESENTATION_SPIN_PERIOD_S: f64 = 80.0;
+/// Maximum rendered beam extent, in system-scene display units.
+pub(in crate::presentation::scene) const MAX_PULSAR_BEAM_LENGTH_DISPLAY_UNITS: f32 = 20_000.0;
 
 /// Seeded visual pulsar geometry. These values never modify the body's physical spin or orbit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +35,16 @@ pub(in crate::presentation) struct NeutronStarPulsarProfile {
     pub(in crate::presentation) beam_clearance_margin_rad: f64,
     pub(in crate::presentation) minimum_beam_plane_clearance_rad: f64,
     pub(in crate::presentation) beam_geometry_safe: bool,
+    /// Persistent low or high beam visibility selected once from the system seed.
+    pub(in crate::presentation) beam_visibility_strength: f32,
+    /// Maximum propagation delay as a fraction of one presentation spin period.
+    pub(in crate::presentation) beam_max_phase_delay_periods: f64,
+    /// Bounded angular motion as a fraction of the beam half-angle.
+    pub(in crate::presentation) beam_irregularity_fraction: f32,
+    /// Seeded multiplier on the system-relative display-space beam envelope.
+    pub(in crate::presentation) beam_length_multiplier: f32,
+    /// Stable phase offset for the rendered beam wave.
+    pub(in crate::presentation) beam_phase_offset_rad: f64,
 }
 
 impl NeutronStarPulsarProfile {
@@ -108,6 +120,17 @@ impl NeutronStarPulsarProfile {
             - beam_half_angle_rad;
         let beam_geometry_safe =
             minimum_beam_plane_clearance_rad >= BEAM_CLEARANCE_MARGIN_RAD - 1.0e-12;
+        // A quarter of seeded profiles get the brighter beam treatment; the remaining
+        // three quarters retain faint but visible magnetic traces.
+        let beam_visibility_strength = if random.next_u64() & 3 == 0 {
+            random_range_f64(&mut random, 0.58, 0.92) as f32
+        } else {
+            random_range_f64(&mut random, 0.075, 0.22) as f32
+        };
+        let beam_max_phase_delay_periods = random_range_f64(&mut random, 0.32, 0.58);
+        let beam_irregularity_fraction = random_range_f64(&mut random, 0.035, 0.095) as f32;
+        let beam_length_multiplier = random_range_f64(&mut random, 2.6, 3.7) as f32;
+        let beam_phase_offset_rad = random_range_f64(&mut random, 0.0, std::f64::consts::TAU);
 
         Self {
             spin_axis_system,
@@ -138,13 +161,41 @@ impl NeutronStarPulsarProfile {
             beam_clearance_margin_rad: BEAM_CLEARANCE_MARGIN_RAD,
             minimum_beam_plane_clearance_rad,
             beam_geometry_safe,
+            beam_visibility_strength,
+            beam_max_phase_delay_periods,
+            beam_irregularity_fraction,
+            beam_length_multiplier,
+            beam_phase_offset_rad,
         }
+    }
+
+    /// Returns the rendered extent in system-scene display units. The safe profile
+    /// reaches beyond the mapped system; constrained geometry stays close to the star.
+    pub(in crate::presentation) fn beam_length_display_units(
+        self,
+        system_pan_radius_display_units: f32,
+        star_radius_display_units: f32,
+    ) -> f32 {
+        let star_floor = star_radius_display_units.max(0.15) * 16.0;
+        if !self.beam_geometry_safe {
+            return (star_radius_display_units.max(0.15) * 4.0).min(8.0);
+        }
+        (system_pan_radius_display_units.max(star_floor) * self.beam_length_multiplier)
+            .clamp(star_floor, MAX_PULSAR_BEAM_LENGTH_DISPLAY_UNITS)
     }
 
     pub(in crate::presentation::scene) fn magnetic_axis_at_elapsed_seconds(
         self,
         elapsed_seconds: f64,
     ) -> DVec3 {
+        let rotation = self.presentation_orientation_at_elapsed_seconds(elapsed_seconds);
+        (rotation * self.magnetic_axis_system_at_epoch).normalize()
+    }
+
+    pub(in crate::presentation::scene) fn presentation_orientation_at_elapsed_seconds(
+        self,
+        elapsed_seconds: f64,
+    ) -> DQuat {
         let rotation_rate = std::f64::consts::TAU / self.presentation_spin_period_simulation_s
             * self.presentation_spin_direction;
         let phase = if elapsed_seconds.is_finite() {
@@ -153,8 +204,7 @@ impl NeutronStarPulsarProfile {
         } else {
             0.0
         };
-        (DQuat::from_axis_angle(self.spin_axis_system, phase) * self.magnetic_axis_system_at_epoch)
-            .normalize()
+        DQuat::from_axis_angle(self.spin_axis_system, phase)
     }
 
     pub(in crate::presentation) fn hotspot_centers_at_elapsed_seconds(

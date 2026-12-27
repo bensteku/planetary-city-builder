@@ -46,7 +46,7 @@ pub(in crate::presentation::scene) struct StarSurfaceUniform {
     pub(in crate::presentation::scene) active_profiles: [Vec4; STAR_ACTIVE_REGION_COUNT],
     /// Render-only spin axis in system coordinates, used to orient stable hotspot structure.
     pub(in crate::presentation::scene) pulsar_spin_axis: Vec4,
-    /// Rotating magnetic-pole hotspot centers in unit body-local coordinates and angular radius.
+    /// Magnetic-pole hotspot centers in unit body-local coordinates and angular radius.
     pub(in crate::presentation::scene) hotspot_centers: [Vec4; 2],
     /// Per-pole core strength, halo strength, elongation and tangent-plane orientation.
     pub(in crate::presentation::scene) hotspot_profiles: [Vec4; 2],
@@ -164,23 +164,26 @@ impl StarSurfaceUniform {
             ),
             ..default()
         };
-        uniform.update_neutron_star_hotspots(pulsar_profile, 0.0);
+        uniform.update_neutron_star_hotspots(pulsar_profile);
         uniform
     }
 
     pub(in crate::presentation::scene) fn update_neutron_star_hotspots(
         &mut self,
         pulsar_profile: NeutronStarPulsarProfile,
-        elapsed_seconds: f64,
     ) {
-        let centers = pulsar_profile.hotspot_centers_at_elapsed_seconds(elapsed_seconds);
         self.pulsar_spin_axis = pulsar_profile
             .spin_axis_system
             .as_vec3()
             .normalize_or_zero()
             .extend(0.0);
+        let magnetic_axis = pulsar_profile
+            .magnetic_axis_system_at_epoch
+            .as_vec3()
+            .normalize_or_zero();
+        let centers = [magnetic_axis, -magnetic_axis];
         for index in 0..2 {
-            let center = centers[index].as_vec3().normalize_or_zero();
+            let center = centers[index].normalize_or_zero();
             self.hotspot_centers[index] =
                 center.extend(pulsar_profile.hotspot_angular_radius_rad as f32);
             self.hotspot_profiles[index] = Vec4::new(
