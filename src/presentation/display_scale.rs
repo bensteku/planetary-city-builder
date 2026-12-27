@@ -69,6 +69,10 @@ impl DisplayScale {
     pub const MINOR_BODY_MAX_VIEW_FRACTION: f32 = 0.85;
     /// Dimensionless display-space radius multiplier for moons in adaptive mode.
     const ADAPTIVE_MOON_RADIUS_FACTOR: f32 = 0.80;
+    /// Maps ln(1 + radius_m / SOLAR_RADIUS_M) to display radius; the solar-radius anchor stays fixed.
+    /// The ratio is dimensionless and the slope is display units per natural-log solar radius.
+    const STAR_RADIUS_DISPLAY_BASE: f64 = 0.915_342_640_972_002_7;
+    const STAR_RADIUS_DISPLAY_LOG_SLOPE: f64 = 0.13;
 
     const ADAPTIVE_ZOOM_WAYPOINTS: [(f32, f32); 10] = [
         (180.0, 0.0),
@@ -224,7 +228,11 @@ impl DisplayScale {
         }
 
         let scaled_radius = match kind {
-            BodyKind::Star => 0.95 + 0.08 * (physical_radius_m / SOLAR_RADIUS_M).ln_1p(),
+            BodyKind::Star => {
+                Self::STAR_RADIUS_DISPLAY_BASE
+                    + Self::STAR_RADIUS_DISPLAY_LOG_SLOPE
+                        * (physical_radius_m / SOLAR_RADIUS_M).ln_1p()
+            }
             BodyKind::RockyPlanet => 0.36 + 0.14 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
             BodyKind::GasGiant => 0.55 + 0.15 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
             BodyKind::MinorMoon if self.mode == ScaleMode::Presentation => {

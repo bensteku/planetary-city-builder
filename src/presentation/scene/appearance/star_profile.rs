@@ -1,11 +1,16 @@
 use super::seed::{AppearanceRandom, mix_seed};
 use crate::universe::{SOLAR_MASS_KG, SOLAR_RADIUS_M};
 
-pub(in crate::presentation) const STAR_VISUAL_PROFILE_VERSION: u32 = 1;
+pub(in crate::presentation) const STAR_VISUAL_PROFILE_VERSION: u32 = 2;
 const STAR_PROFILE_SEED_SALT: u64 = 0x3c6e_f372_fe94_f82b;
 const SOLAR_EFFECTIVE_TEMPERATURE_K: f64 = 5_772.0;
 const SOLAR_ROTATION_PERIOD_DAYS: f64 = 25.0;
 const SECONDS_PER_DAY: f64 = 86_400.0;
+const GRANULATION_SCALE_MIN: f64 = 0.45;
+const GRANULATION_SCALE_LINEAR_MAX: f64 = 1.70;
+const GRANULATION_SCALE_LOG_GAIN: f64 = 0.28;
+const GRANULATION_SCALE_OUTPUT_MIN: f32 = 0.40;
+const GRANULATION_SCALE_OUTPUT_MAX: f32 = 3.0;
 
 /// Deterministic, renderer-facing variation derived from physical star inputs.
 ///
@@ -53,11 +58,18 @@ impl StarVisualProfile {
 
         // This dimensionless pressure-scale-height proxy maps (T_eff * R / M) relative
         // to solar values. It controls visible cell size, not the star's physical radius.
-        let granulation_scale = ((effective_temperature_k / SOLAR_EFFECTIVE_TEMPERATURE_K)
-            * (radius_solar / mass_solar))
-            .clamp(0.60, 1.70) as f32
+        let granulation_ratio =
+            (effective_temperature_k / SOLAR_EFFECTIVE_TEMPERATURE_K) * (radius_solar / mass_solar);
+        let granulation_scale = if granulation_ratio <= GRANULATION_SCALE_LINEAR_MAX {
+            granulation_ratio.max(GRANULATION_SCALE_MIN)
+        } else {
+            GRANULATION_SCALE_LINEAR_MAX
+                + GRANULATION_SCALE_LOG_GAIN
+                    * (granulation_ratio / GRANULATION_SCALE_LINEAR_MAX).ln()
+        } as f32
             * granulation_scatter;
-        let granulation_scale = granulation_scale.clamp(0.55, 1.85);
+        let granulation_scale =
+            granulation_scale.clamp(GRANULATION_SCALE_OUTPUT_MIN, GRANULATION_SCALE_OUTPUT_MAX);
 
         let granulation_contrast =
             (0.86 + 0.14 * magnetic_activity).clamp(0.82, 1.12) * random.range_f32(0.92, 1.08);

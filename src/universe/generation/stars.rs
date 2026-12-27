@@ -1,11 +1,14 @@
+use rand::RngExt;
+
 use super::super::model::{
     BodyId, BodyKind, BodyPath, BodyRecord, MAX_AUTHORED_ORBITAL_RATE_RAD_S,
     MIN_AUTHORED_ORBITAL_RATE_RAD_S, OrbitElements, OrbitalFrameId, OrbitalFrameRecord,
-    ResolvedGenerationConfig, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SystemId,
+    ResolvedGenerationConfig, StellarPhysicalConstraints, StellarSampleQuantiles, SystemId,
+    sample_class_conditioned_stellar_properties_with_constraints, select_stellar_class,
 };
 use super::GenerationError;
 use super::physical::{ensure_body_values, ensure_positive_finite};
-use super::random::{GenerationStage, rng_for, sample_log_range};
+use super::random::{GenerationStage, rng_for};
 use super::spin::{SpinStages, generate_spin};
 
 type StarGeneration = (
@@ -39,20 +42,37 @@ pub(super) fn generate_stars(
     let mut stars = Vec::with_capacity(usize::from(star_count));
     for index in 0..star_count {
         let path = star_path(index);
-        let mut physical_rng = rng_for(seed, path, GenerationStage::StarPhysical);
-        let mass_kg = sample_log_range(&mut physical_rng, settings.star_mass_kg);
-        let mut radius_multiplier_rng = rng_for(seed, path, GenerationStage::StarRadiusMultiplier);
-        let radius_multiplier =
-            sample_log_range(&mut radius_multiplier_rng, settings.star_radius_multiplier);
-        let mut luminosity_multiplier_rng =
-            rng_for(seed, path, GenerationStage::StarLuminosityMultiplier);
-        let luminosity_multiplier = sample_log_range(
-            &mut luminosity_multiplier_rng,
-            settings.star_luminosity_multiplier,
-        );
-        let radius_m = SOLAR_RADIUS_M * (mass_kg / SOLAR_MASS_KG).powf(0.8) * radius_multiplier;
-        let luminosity_w =
-            SOLAR_LUMINOSITY_W * (mass_kg / SOLAR_MASS_KG).powf(3.5) * luminosity_multiplier;
+        let constraints = StellarPhysicalConstraints {
+            mass_kg: settings.star_mass_kg.map(|range| (range.min, range.max)),
+            radius_multiplier: settings
+                .star_radius_multiplier
+                .map(|range| (range.min, range.max)),
+            luminosity_multiplier: settings
+                .star_luminosity_multiplier
+                .map(|range| (range.min, range.max)),
+        };
+        let mut class_rng = rng_for(seed, path, GenerationStage::StarPopulationClass);
+        let classification = select_stellar_class(
+            settings.stellar_population.weights,
+            constraints,
+            class_rng.random(),
+            class_rng.random(),
+        )
+        .map_err(GenerationError::StellarPopulation)?;
+        let mut physical_rng = rng_for(seed, path, GenerationStage::StarPopulationPhysical);
+        let properties = sample_class_conditioned_stellar_properties_with_constraints(
+            classification,
+            StellarSampleQuantiles::new(
+                physical_rng.random(),
+                physical_rng.random(),
+                physical_rng.random(),
+            ),
+            constraints,
+        )
+        .map_err(GenerationError::StellarPopulation)?;
+        let mass_kg = properties.mass_kg;
+        let radius_m = properties.radius_m;
+        let luminosity_w = properties.luminosity_w;
         ensure_positive_finite("star radius", radius_m)?;
         ensure_positive_finite("stellar luminosity", luminosity_w)?;
         ensure_body_values(mass_kg, radius_m)?;

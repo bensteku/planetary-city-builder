@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::model::GenerationConfigError;
+use super::model::{GenerationConfigError, StellarPopulationError};
 
 mod habitability_screen;
 mod minor_moon_orbits;
@@ -34,6 +34,7 @@ pub enum GenerationError {
     InvalidConfig(GenerationConfigError),
     InvalidDerivedValue(&'static str),
     HabitabilityScreen(habitability_screen::HabitabilityScreenGenerationError),
+    StellarPopulation(StellarPopulationError),
     NoStablePlanetOrbitZone,
     MissingForcedRingHost,
     ForcedRingUnavailable { host: super::model::BodyId },
@@ -48,6 +49,9 @@ impl fmt::Display for GenerationError {
             }
             Self::HabitabilityScreen(error) => {
                 write!(formatter, "habitability screen generation failed: {error}")
+            }
+            Self::StellarPopulation(error) => {
+                write!(formatter, "stellar population generation failed: {error}")
             }
             Self::NoStablePlanetOrbitZone => write!(
                 formatter,
@@ -80,5 +84,11 @@ impl From<GenerationConfigError> for GenerationError {
 impl From<habitability_screen::HabitabilityScreenGenerationError> for GenerationError {
     fn from(error: habitability_screen::HabitabilityScreenGenerationError) -> Self {
         Self::HabitabilityScreen(error)
+    }
+}
+
+impl From<StellarPopulationError> for GenerationError {
+    fn from(error: StellarPopulationError) -> Self {
+        Self::StellarPopulation(error)
     }
 }

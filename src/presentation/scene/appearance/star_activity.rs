@@ -10,6 +10,8 @@ const SITE_ACTIVITY_WINDOW_SALT: u64 = 0x4cf5_ad43_2745_937f;
 const SITE_MEAN_PERIOD_MIN_DAYS: f32 = 20.0;
 const SITE_MEAN_PERIOD_MAX_DAYS: f32 = 36.0;
 const SITE_BOUNDARY_JITTER_DAYS: f64 = 3.0;
+const ACTIVE_REGION_SCALE_MIN: f32 = 0.74;
+const ACTIVE_REGION_SCALE_MAX: f32 = 2.0;
 
 /// Seeded, renderer-facing description shared by the photosphere and atmosphere.
 /// Values are presentation parameters, not authoritative stellar properties.
@@ -57,7 +59,10 @@ impl StarActivityComplex {
         let site_cycle_mean_days =
             f64::from(random.range_f32(SITE_MEAN_PERIOD_MIN_DAYS, SITE_MEAN_PERIOD_MAX_DAYS))
                 * activity_period_scale;
-        let region_scale = visual_profile.granulation_scale.sqrt().clamp(0.74, 1.36);
+        let region_scale = visual_profile
+            .granulation_scale
+            .sqrt()
+            .clamp(ACTIVE_REGION_SCALE_MIN, ACTIVE_REGION_SCALE_MAX);
         Self {
             seed: activity_seed,
             center_direction,
@@ -112,13 +117,13 @@ impl StarActivityComplex {
                         .visual_profile
                         .granulation_scale
                         .sqrt()
-                        .clamp(0.74, 1.36),
+                        .clamp(ACTIVE_REGION_SCALE_MIN, ACTIVE_REGION_SCALE_MAX),
                 region_radius_rad: random.range_f32(0.055, 0.095)
                     * self
                         .visual_profile
                         .granulation_scale
                         .sqrt()
-                        .clamp(0.74, 1.36),
+                        .clamp(ACTIVE_REGION_SCALE_MIN, ACTIVE_REGION_SCALE_MAX),
                 activity_strength: random.range_f32(0.72, 1.0)
                     * self.visual_profile.magnetic_activity,
                 morphology_seed: random.next_u64() as u32,

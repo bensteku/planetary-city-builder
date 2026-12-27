@@ -2,10 +2,11 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::super::constants::MAX_MINOR_MOONS_PER_PLANET;
+use super::super::constants::{MAX_MINOR_MOONS_PER_PLANET, SOLAR_MASS_KG};
 use super::super::habitability::{HabitabilityScreenSettings, HabitabilityScreenSettingsError};
 use super::major_moons::MajorMoonGenerationSettings;
 use super::orbit_settings::{PlanetaryOrbitGenerationSettings, StellarOrbitGenerationSettings};
+use super::stellar_population_weights::StellarPopulationSettings;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ValueRange {
@@ -141,15 +142,32 @@ impl Default for GenerationProfileWeights {
     }
 }
 
+impl GenerationConfig {
+    /// Reproducible solar-type generation settings for showcases and controlled fixtures.
+    pub fn solar_like() -> Self {
+        Self {
+            stellar_population: StellarPopulationSettings::solar_like(),
+            overrides: GenerationOverrides {
+                star_count: Some(CountRange::new(1, 1)),
+                star_mass_kg: Some(ValueRange::new(SOLAR_MASS_KG, SOLAR_MASS_KG)),
+                ..GenerationOverrides::default()
+            },
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationOverrides {
     pub star_count: Option<CountRange>,
     pub planet_count: Option<CountRange>,
     pub major_moons: Option<MajorMoonGenerationSettings>,
+    /// Hard stellar mass support in kg, intersected with each selected class's support.
     pub star_mass_kg: Option<ValueRange>,
-    /// Multipliers on the mass-derived main-sequence radius and luminosity.
+    /// Allowed class-relative radius scale factors; luminosity remains derived from temperature and radius.
     pub star_radius_multiplier: Option<ValueRange>,
+    /// Allowed class-relative luminosity scale factors; must be compatible with the radius support.
     pub star_luminosity_multiplier: Option<ValueRange>,
     pub planet_orbit_radius_m: Option<ValueRange>,
     pub planet_eccentricity: Option<ValueRange>,
@@ -184,6 +202,7 @@ pub struct GenerationOverrides {
 #[serde(default, deny_unknown_fields)]
 pub struct GenerationConfig {
     pub profile_weights: GenerationProfileWeights,
+    pub stellar_population: StellarPopulationSettings,
     pub overrides: GenerationOverrides,
     pub gas_giant_appearance: GasGiantAppearanceSettings,
     pub minor_moons: MinorMoonGenerationSettings,
@@ -194,6 +213,9 @@ pub struct GenerationConfig {
 pub struct ResolvedGenerationConfig {
     /// Normalized profile weights used to blend the distributions below.
     pub profile_weights: GenerationProfileWeights,
+    /// Normalized stellar population weights, independent of system-architecture profiles.
+    #[serde(default)]
+    pub stellar_population: StellarPopulationSettings,
     /// Deterministic render-generation controls, kept separate from physical RNG streams.
     pub gas_giant_appearance: GasGiantAppearanceSettings,
     /// Defaults the minor-body population block when reading older snapshots.
@@ -205,9 +227,14 @@ pub struct ResolvedGenerationConfig {
     pub major_moons: MajorMoonGenerationSettings,
     pub star_count: CountRange,
     pub planet_count: CountRange,
-    pub star_mass_kg: ValueRange,
-    pub star_radius_multiplier: ValueRange,
-    pub star_luminosity_multiplier: ValueRange,
+    #[serde(default)]
+    /// Optional hard mass constraint used within the selected class population.
+    pub star_mass_kg: Option<ValueRange>,
+    /// Optional class-relative scale constraints retained in generated provenance.
+    #[serde(default)]
+    pub star_radius_multiplier: Option<ValueRange>,
+    #[serde(default)]
+    pub star_luminosity_multiplier: Option<ValueRange>,
     pub planet_orbit_radius_m: ValueRange,
     pub planet_eccentricity: ValueRange,
     pub planet_inclination_rad: ValueRange,
@@ -241,6 +268,8 @@ pub struct ResolvedGenerationConfig {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GenerationConfigError {
     InvalidProfileWeights,
+    InvalidStellarPopulationWeights,
+    IncompatibleStellarOverrides,
     InvalidCountRange {
         name: &'static str,
         min: u8,
@@ -292,6 +321,14 @@ impl fmt::Display for GenerationConfigError {
             Self::InvalidProfileWeights => write!(
                 formatter,
                 "generation profile weights must be finite, nonnegative, and have a positive sum"
+            ),
+            Self::InvalidStellarPopulationWeights => write!(
+                formatter,
+                "stellar population weights must be finite, nonnegative, and have a positive sum"
+            ),
+            Self::IncompatibleStellarOverrides => write!(
+                formatter,
+                "stellar overrides have no compatible physical support for a positively weighted stellar class"
             ),
             Self::InvalidCountRange { name, min, max } => {
                 write!(formatter, "{name} count range is invalid: {min}..={max}")

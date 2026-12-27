@@ -7,17 +7,22 @@ mod identity;
 mod major_moon;
 mod minor_moon;
 mod rings;
+mod stellar_classification;
+mod stellar_population;
+mod stellar_reference;
 
 pub use celestial::{
     BodyKind, BodyRecord, MinorBodyShapeDescriptor, OrbitElements, OrbitalFrameRecord, SpinState,
 };
 pub use constants::*;
 pub use generated::GeneratedSystem;
+pub(crate) use generation::select_stellar_class;
 pub use generation::{
     CountRange, GasGiantAppearanceSettings, GenerationConfig, GenerationConfigError,
     GenerationOverrides, GenerationProfileWeights, MajorMoonGenerationSettings,
     MinorMoonGenerationSettings, PlanetaryOrbitGenerationSettings, ResolvedGenerationConfig,
-    StellarOrbitGenerationSettings, ValueRange,
+    StellarOrbitGenerationSettings, StellarPopulationSettings, StellarPopulationWeights,
+    ValueRange,
 };
 pub use habitability::{
     CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,
@@ -32,3 +37,14 @@ pub use minor_moon::{MinorMoonMaterial, MinorMoonOrbitClass, MinorMoonProperties
 pub use rings::{
     RING_PROFILE_VERSION, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
 };
+pub use stellar_classification::{
+    LuminosityClass, SpectralClass, SpectralSubtype, SpectralType, StellarClassification,
+    StellarClassificationError, approximate_stellar_classification, effective_temperature_k,
+};
+pub use stellar_population::{
+    STELLAR_REFERENCE_DATA_VERSION, StellarPhysicalConstraints, StellarPhysicalProperties,
+    StellarPopulationError, StellarSampleQuantiles, sample_class_conditioned_stellar_properties,
+    sample_class_conditioned_stellar_properties_with_constraints,
+    validate_class_conditioned_stellar_properties,
+};
+pub(crate) use stellar_population::{class_supports_constraints, dwarf_reference_mass_solar};

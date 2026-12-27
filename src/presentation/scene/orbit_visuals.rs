@@ -1,5 +1,5 @@
 use super::{
-    appearance::solar_luminous_power_lm,
+    appearance::{STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, solar_luminous_power_lm},
     geometry::{adaptive_orbit_path_points, localize_orbit_path_point, orbit_color},
     ring_aware_orbits::{
         MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
@@ -16,6 +16,10 @@ use crate::universe::{
 };
 use bevy::math::DVec3;
 use bevy::prelude::*;
+
+/// Dimensionless expansion from the farthest receiver surface in system display units to the
+/// light cutoff radius in the same display-unit domain.
+const STAR_LIGHT_RANGE_MARGIN_MULTIPLIER: f64 = 1.05;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_orbit_visuals(
@@ -267,6 +271,9 @@ pub(super) fn update_orbit_visuals(
             continue;
         };
         transform.translation = presentation.display_positions[body_index];
+        if let Some(&star_system_position) = presentation.system_display_positions.get(body_index) {
+            light.range = star_light_range_display_units(star_system_position, &presentation);
+        }
         if let Some(record) = presentation
             .bodies
             .get(body_index)
@@ -276,5 +283,24 @@ pub(super) fn update_orbit_visuals(
             light.intensity = solar_luminous_power_lm(star.luminosity_w);
             light.color = star.scene_light_color();
         }
+    }
+}
+
+fn star_light_range_display_units(star_position: DVec3, presentation: &PresentationState) -> f32 {
+    let farthest_surface = presentation
+        .system_display_positions
+        .iter()
+        .copied()
+        .zip(presentation.display_radii.iter().copied())
+        .map(|(body_position, body_radius)| {
+            star_position.distance(body_position) + f64::from(body_radius.max(0.0))
+        })
+        .filter(|distance| distance.is_finite())
+        .fold(0.0_f64, f64::max);
+    let required_range = farthest_surface * STAR_LIGHT_RANGE_MARGIN_MULTIPLIER;
+    if required_range.is_finite() && required_range <= f64::from(f32::MAX) {
+        required_range.max(f64::from(STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS)) as f32
+    } else {
+        STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS
     }
 }

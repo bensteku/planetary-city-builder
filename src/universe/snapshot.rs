@@ -11,7 +11,7 @@ use super::{
 
 mod habitability;
 
-pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 5;
+pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 6;
 
 /// A durable, presentation-independent snapshot of one generated system.
 ///

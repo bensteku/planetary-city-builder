@@ -1,11 +1,11 @@
 use super::{
     appearance::{
-        RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension, SolarMappedLighting,
-        SolarMappedMaterial, SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput,
-        StarSurfaceMaterial, body_material_for_kind, solar_luminous_power_lm,
-        star_atmosphere_material, star_chromosphere_material, star_filament_material,
-        star_large_scale_corona_material, star_presentation_input, star_surface_material,
-        surface_appearance,
+        RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
+        STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, SolarMappedLighting, SolarMappedMaterial,
+        SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput, StarSurfaceMaterial,
+        body_material_for_kind, solar_luminous_power_lm, star_atmosphere_material,
+        star_chromosphere_material, star_filament_material, star_large_scale_corona_material,
+        star_presentation_input, star_surface_material, surface_appearance,
     },
     geometry::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
@@ -367,7 +367,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
                     intensity: solar_luminous_power_lm(
                         record.luminosity_w.unwrap_or(SOLAR_LUMINOSITY_W),
                     ),
-                    range: 4_096.0,
+                    range: STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS,
                     shadow_maps_enabled: false,
                     ..default()
                 },

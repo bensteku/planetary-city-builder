@@ -14,6 +14,8 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 
 const SOLAR_ILLUMINANCE_AT_ONE_AU_LUX: f64 = 127_000.0;
+/// Minimum star-light cutoff radius from a light source, in system-scene display units.
+pub(in crate::presentation::scene) const STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS: f32 = 4_096.0;
 pub(in crate::presentation::scene) const DEFAULT_AMBIENT_COLOR_SRGB: [f32; 3] = [0.25, 0.30, 0.42];
 pub(in crate::presentation::scene) const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 0.8;
 const SOLAR_MAPPED_SHADER_PATH: &str = "shaders/solar_mapped_material.wesl";

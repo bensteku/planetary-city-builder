@@ -35,7 +35,7 @@ use self::star_activity::star_activity_inspection_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
     BodyKind, BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime, OrbitalFrameRecord,
-    SandboxClock,
+    STELLAR_REFERENCE_DATA_VERSION, SandboxClock,
 };
 
 #[derive(Deserialize)]
@@ -471,6 +471,8 @@ pub(super) fn inspect_scene(
             "generator_version": metadata.generator_version,
             "generation_config": metadata.config,
             "effective_generation_config": metadata.resolved_config,
+            "stellar_population": metadata.resolved_config.stellar_population,
+            "stellar_reference_data_version": STELLAR_REFERENCE_DATA_VERSION,
             "habitability_screen_freshness": habitability_screen.freshness().as_str(),
             "habitability_screen_error": habitability_screen.failure(),
         },

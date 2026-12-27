@@ -132,6 +132,7 @@ pub fn generate_system_with_progress(
                 generator_version: GENERATION_VERSION,
                 config: GenerationConfig {
                     profile_weights: settings.profile_weights,
+                    stellar_population: settings.stellar_population,
                     overrides: config.overrides,
                     gas_giant_appearance: settings.gas_giant_appearance,
                     minor_moons: settings.minor_moons,

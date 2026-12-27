@@ -1,11 +1,13 @@
 use super::seed::surface_seed;
 use super::star_activity::StarActivityComplex;
 use super::star_profile::StarVisualProfile;
-use crate::universe::{BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
+use crate::universe::{
+    BodyKind, BodyRecord, SOLAR_LUMINOSITY_W, StellarClassification,
+    approximate_stellar_classification, effective_temperature_k,
+};
 use bevy::prelude::Color;
 
 const STAR_PRESENTATION_VERSION: u32 = 1;
-const STEFAN_BOLTZMANN_W_M2_K4: f64 = 5.670_374_419e-8;
 const MIN_PLANCKIAN_TEMPERATURE_K: f64 = 1_667.0;
 const MAX_PLANCKIAN_TEMPERATURE_K: f64 = 25_000.0;
 
@@ -17,9 +19,11 @@ const MAX_PLANCKIAN_TEMPERATURE_K: f64 = 25_000.0;
 pub(in crate::presentation) struct StarPresentationInput {
     pub(in crate::presentation) appearance_version: u32,
     pub(in crate::presentation) appearance_seed: u64,
+    pub(in crate::presentation) mass_kg: f64,
     pub(in crate::presentation) radius_m: f64,
     pub(in crate::presentation) luminosity_w: f64,
     pub(in crate::presentation) effective_temperature_k: f64,
+    pub(in crate::presentation) derived_mk_class: Option<StellarClassification>,
     pub(in crate::presentation) color_mapping_temperature_k: f64,
     pub(in crate::presentation) blackbody_color_srgb: [f32; 3],
     pub(in crate::presentation) visual_profile: StarVisualProfile,
@@ -47,6 +51,8 @@ pub(in crate::presentation) fn star_presentation_input(
     let effective_temperature_k = effective_temperature_k(luminosity_w, body.radius_m)?;
     let color_mapping_temperature_k =
         effective_temperature_k.clamp(MIN_PLANCKIAN_TEMPERATURE_K, MAX_PLANCKIAN_TEMPERATURE_K);
+    let derived_mk_class =
+        approximate_stellar_classification(body.mass_kg, body.radius_m, luminosity_w);
     let appearance_seed = surface_seed(system_seed, body.id, STAR_PRESENTATION_VERSION);
     let visual_profile = StarVisualProfile::from_star(
         appearance_seed,
@@ -58,9 +64,11 @@ pub(in crate::presentation) fn star_presentation_input(
     Some(StarPresentationInput {
         appearance_version: STAR_PRESENTATION_VERSION,
         appearance_seed,
+        mass_kg: body.mass_kg,
         radius_m: body.radius_m,
         luminosity_w,
         effective_temperature_k,
+        derived_mk_class,
         color_mapping_temperature_k,
         blackbody_color_srgb: blackbody_color_srgb(color_mapping_temperature_k),
         activity: StarActivityComplex::from_seed(appearance_seed, visual_profile),
@@ -73,14 +81,6 @@ impl StarPresentationInput {
         let [red, green, blue] = self.blackbody_color_srgb;
         Color::srgb(red, green, blue)
     }
-}
-
-fn effective_temperature_k(luminosity_w: f64, radius_m: f64) -> Option<f64> {
-    let log_surface_flux = luminosity_w.ln()
-        - (4.0 * std::f64::consts::PI * STEFAN_BOLTZMANN_W_M2_K4).ln()
-        - 2.0 * radius_m.ln();
-    let temperature_k = (0.25 * log_surface_flux).exp();
-    (temperature_k.is_finite() && temperature_k > 0.0).then_some(temperature_k)
 }
 
 fn blackbody_color_srgb(temperature_k: f64) -> [f32; 3] {

@@ -94,8 +94,8 @@ struct StartupOptions {
 }
 
 fn generation_config(evaluation_system: Option<EvaluationSystem>) -> GenerationConfig {
-    let mut config = GenerationConfig::default();
     if let Some(evaluation_system) = evaluation_system {
+        let mut config = GenerationConfig::default();
         config.overrides.star_count = Some(CountRange::new(
             evaluation_system.star_count(),
             evaluation_system.star_count(),
@@ -103,7 +103,8 @@ fn generation_config(evaluation_system: Option<EvaluationSystem>) -> GenerationC
         return config;
     }
 
-    // Keep the approved showcase planets while restoring its single-star fixture.
+    // Keep the approved showcase planets and a deterministic solar-type primary.
+    let mut config = GenerationConfig::solar_like();
     config.overrides.star_count = Some(CountRange::new(1, 1));
     config.overrides.planet_orbit_radius_m = Some(ValueRange::new(
         0.1 * ASTRONOMICAL_UNIT_M,

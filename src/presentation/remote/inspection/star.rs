@@ -7,6 +7,19 @@ pub(super) fn star_presentation_json(input: Option<StarPresentationInput>) -> Op
         json!({
             "appearance_version": star.appearance_version,
             "appearance_seed": star.appearance_seed,
+            "derived_mk_class": star.derived_mk_class.map(|classification| json!({
+                "label": classification.to_string(),
+                "spectral_class": classification.spectral_type.class.to_string(),
+                "subtype": classification.spectral_type.subtype.value(),
+                "luminosity_class": classification.luminosity_class.to_string(),
+                "source": "current_physical_record",
+                "physical_basis": {
+                    "mass_kg": star.mass_kg,
+                    "radius_m": star.radius_m,
+                    "luminosity_w": star.luminosity_w,
+                    "effective_temperature_k": star.effective_temperature_k
+                }
+            })),
             "radius_m": star.radius_m,
             "luminosity_w": star.luminosity_w,
             "effective_temperature_k": star.effective_temperature_k,

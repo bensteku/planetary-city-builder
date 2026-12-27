@@ -281,7 +281,7 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
 
     let close_detail = clamp(star_surface.lod.y, 0.0, 1.0);
     let ultra_close_detail = clamp(star_surface.lod.z, 0.0, 1.0);
-    let granulation_scale = clamp(star_surface.appearance_profile.x, 0.55, 1.85);
+    let granulation_scale = clamp(star_surface.appearance_profile.x, 0.40, 3.0);
     let granulation_contrast = clamp(star_surface.appearance_profile.y, 0.75, 1.25);
     let frequency_scale = 1.0 / granulation_scale;
     let granule_frequency = (58.0 + close_detail * 85.0 + ultra_close_detail * 100.0) * frequency_scale;

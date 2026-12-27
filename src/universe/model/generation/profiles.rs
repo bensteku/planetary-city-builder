@@ -1,4 +1,4 @@
-use super::super::constants::{ASTRONOMICAL_UNIT_M, EARTH_RADIUS_M, SOLAR_MASS_KG};
+use super::super::constants::{ASTRONOMICAL_UNIT_M, EARTH_RADIUS_M};
 use super::config::{CountRange, ValueRange};
 use super::major_moons::MajorMoonGenerationSettings;
 use super::orbit_settings::{PlanetaryOrbitGenerationSettings, StellarOrbitGenerationSettings};
@@ -17,7 +17,6 @@ pub(super) struct ProfileTendencies {
     pub(super) star_count_probabilities: [f64; 3],
     pub(super) planet_count: CountRange,
     pub(super) major_moons: MajorMoonGenerationSettings,
-    pub(super) star_mass_kg: ValueRange,
     pub(super) planet_orbit_radius_m: ValueRange,
     pub(super) planet_eccentricity: ValueRange,
     pub(super) planet_inclination_rad: ValueRange,
@@ -59,7 +58,6 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
                 icy_density_kg_m3: ValueRange::new(900.0, 2_500.0),
                 rocky_density_kg_m3: ValueRange::new(3_000.0, 5_500.0),
             },
-            star_mass_kg: ValueRange::new(0.75 * SOLAR_MASS_KG, 1.25 * SOLAR_MASS_KG),
             planet_orbit_radius_m: ValueRange::new(0.3 * au, 30.0 * au),
             planet_eccentricity: ValueRange::new(0.01, 0.07),
             planet_inclination_rad: ValueRange::new(0.0, 2.0_f64.to_radians()),
@@ -110,7 +108,6 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
                 icy_density_kg_m3: ValueRange::new(900.0, 2_300.0),
                 rocky_density_kg_m3: ValueRange::new(3_500.0, 5_500.0),
             },
-            star_mass_kg: ValueRange::new(0.3 * SOLAR_MASS_KG, 0.9 * SOLAR_MASS_KG),
             planet_orbit_radius_m: ValueRange::new(0.04 * au, 8.0 * au),
             planet_eccentricity: ValueRange::new(0.01, 0.12),
             planet_inclination_rad: ValueRange::new(0.0, 5.0_f64.to_radians()),
@@ -157,7 +154,6 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
                 icy_density_kg_m3: ValueRange::new(900.0, 2_500.0),
                 rocky_density_kg_m3: ValueRange::new(3_000.0, 5_500.0),
             },
-            star_mass_kg: ValueRange::new(0.7 * SOLAR_MASS_KG, 1.6 * SOLAR_MASS_KG),
             planet_orbit_radius_m: ValueRange::new(0.1 * au, 60.0 * au),
             planet_eccentricity: ValueRange::new(0.02, 0.16),
             planet_inclination_rad: ValueRange::new(0.0, 8.0_f64.to_radians()),
@@ -204,7 +200,6 @@ pub(super) fn profile_tendencies(profile: GenerationProfile) -> ProfileTendencie
                 icy_density_kg_m3: ValueRange::new(900.0, 2_500.0),
                 rocky_density_kg_m3: ValueRange::new(2_800.0, 5_500.0),
             },
-            star_mass_kg: ValueRange::new(0.15 * SOLAR_MASS_KG, 2.0 * SOLAR_MASS_KG),
             planet_orbit_radius_m: ValueRange::new(0.2 * au, 80.0 * au),
             planet_eccentricity: ValueRange::new(0.02, 0.2),
             planet_inclination_rad: ValueRange::new(0.0, 12.0_f64.to_radians()),

@@ -3,6 +3,7 @@ use super::config::*;
 use super::major_moons::MajorMoonGenerationSettings;
 use super::profiles::{GenerationProfile, ProfileTendencies, profile_tendencies};
 use super::resolve_orbits::{blend_planetary_orbit_settings, blend_stellar_orbit_settings};
+use super::stellar_population::resolve_stellar_population;
 use super::validation::{
     validate_count, validate_eccentricity_range, validate_gas_giant_appearance,
     validate_inclination_range, validate_major_moon_settings, validate_planetary_orbit_settings,
@@ -38,6 +39,8 @@ impl GenerationConfig {
             giant_rich: weights[2],
             multiple_star: weights[3],
         };
+        let overrides = &self.overrides;
+        let stellar_population = resolve_stellar_population(self.stellar_population, overrides)?;
         validate_gas_giant_appearance(self.gas_giant_appearance)?;
         self.habitability_screen
             .validate()
@@ -106,7 +109,6 @@ impl GenerationConfig {
                 .map(|(weight, profile)| weight * profile.star_count_probabilities[index])
                 .sum()
         });
-        let overrides = &self.overrides;
         let major_moons = overrides
             .major_moons
             .unwrap_or_else(|| blend_major_moon_settings(profiles, weights));
@@ -118,6 +120,7 @@ impl GenerationConfig {
             .unwrap_or_else(|| blend_planetary_orbit_settings(profiles, weights));
         let resolved = ResolvedGenerationConfig {
             profile_weights: normalized_profile_weights,
+            stellar_population,
             gas_giant_appearance: self.gas_giant_appearance,
             minor_moons: self.minor_moons,
             habitability_screen: self.habitability_screen,
@@ -128,15 +131,9 @@ impl GenerationConfig {
             planet_count: overrides
                 .planet_count
                 .unwrap_or_else(|| blend_count(|profile| profile.planet_count)),
-            star_mass_kg: overrides
-                .star_mass_kg
-                .unwrap_or_else(|| blend_range_log(|profile| profile.star_mass_kg)),
-            star_radius_multiplier: overrides
-                .star_radius_multiplier
-                .unwrap_or(ValueRange::new(1.0, 1.0)),
-            star_luminosity_multiplier: overrides
-                .star_luminosity_multiplier
-                .unwrap_or(ValueRange::new(1.0, 1.0)),
+            star_mass_kg: overrides.star_mass_kg,
+            star_radius_multiplier: overrides.star_radius_multiplier,
+            star_luminosity_multiplier: overrides.star_luminosity_multiplier,
             planet_orbit_radius_m: overrides
                 .planet_orbit_radius_m
                 .unwrap_or_else(|| blend_range_log(|profile| profile.planet_orbit_radius_m)),
@@ -211,7 +208,6 @@ impl GenerationConfig {
             return Err(GenerationConfigError::PlanetsRequiredForMoons);
         }
 
-        validate_value_range("star mass", resolved.star_mass_kg)?;
         validate_value_range("planet orbit", resolved.planet_orbit_radius_m)?;
         validate_eccentricity_range("planet", resolved.planet_eccentricity)?;
         validate_inclination_range(resolved.planet_inclination_rad)?;
@@ -330,17 +326,6 @@ impl GenerationConfig {
             });
         }
 
-        validate_range_bounds(
-            "star mass",
-            resolved.star_mass_kg,
-            f64::MIN_POSITIVE,
-            MAX_GENERATED_STAR_MASS_KG,
-        )?;
-        validate_value_range("star radius multiplier", resolved.star_radius_multiplier)?;
-        validate_value_range(
-            "star luminosity multiplier",
-            resolved.star_luminosity_multiplier,
-        )?;
         validate_range_bounds(
             "planet orbit",
             resolved.planet_orbit_radius_m,

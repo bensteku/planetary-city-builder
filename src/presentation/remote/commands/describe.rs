@@ -325,7 +325,14 @@ pub(in crate::presentation::remote) fn describe(
         },
         "body_presentation_schema": {
             "bodies[].stellar_illumination_visibility": "flux-weighted stellar visibility at the body center after selected body and ring blockers",
-            "bodies[].parent_shadow_enabled": "whether the body is a moon with a rocky-planet or gas-giant parent; those parent shadows are included in general stellar occlusion"
+            "bodies[].parent_shadow_enabled": "whether the body is a moon with a rocky-planet or gas-giant parent; those parent shadows are included in general stellar occlusion",
+            "bodies[].star_presentation.derived_mk_class": "approximate current MK-style interpretation with label, spectral class, subtype, luminosity class and physical_basis; null when current values do not fit the ordinary-star classifier",
+            "bodies[].star_presentation.derived_mk_class.source": "current_physical_record; mass, radius and luminosity edits are reflected on the next inspection"
+        },
+        "stellar_inspection_schema": {
+            "system.stellar_population": "normalized population weights used for the current generated system",
+            "system.stellar_reference_data_version": "version of embedded stellar reference data and interpolation rules",
+            "system.generator_version": "version of deterministic system-generation behavior, including the population-selection algorithm"
         },
         "ring_generation_schema": {
             "body_field": "bodies[].ring_generation",
@@ -405,7 +412,7 @@ pub(in crate::presentation::remote) fn describe(
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with profile_weights, optional physical overrides including major_moons, stellar_orbits, and planetary_orbits settings, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
+            "config": "GenerationConfig with profile_weights for system and planet architecture, an independent stellar_population.weights prior for A-M class V/IV and K1-M4 class III stars, optional class-conditioned stellar physical constraints, other physical overrides including major_moons, stellar_orbits, and planetary_orbits, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
         },
         "major_moon_population_schema": {
             "body_field": "bodies[].major_moon_population; present on generated rocky planets and gas giants",
