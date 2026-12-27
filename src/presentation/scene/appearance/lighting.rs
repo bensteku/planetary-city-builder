@@ -3,7 +3,10 @@ use super::cloud_wind::GAS_TEMPORAL_FILTER_STRENGTH;
 use super::gas_giant::{MAX_GAS_GIANT_BANDS, MAX_GAS_GIANT_STORMS};
 use super::ring_material::RingLightingUniform;
 use super::stellar_shadow::StellarShadowUniform;
-use super::{surface::SurfaceAppearance, surface_features::SURFACE_FEATURE_COUNT};
+use super::{
+    presentation_illumination_luminosity_w, surface::SurfaceAppearance,
+    surface_features::SURFACE_FEATURE_COUNT,
+};
 use crate::presentation::DisplayScale;
 use crate::universe::{ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
 use bevy::material::OpaqueRendererMethod;
@@ -270,7 +273,7 @@ pub(in crate::presentation::scene) fn presentation_illumination_gain(
         else {
             continue;
         };
-        let Some(luminosity_w) = star.emitted_luminosity_w() else {
+        let Some(luminosity_w) = presentation_illumination_luminosity_w(star) else {
             continue;
         };
         let physical_distance_m = physical_position_m

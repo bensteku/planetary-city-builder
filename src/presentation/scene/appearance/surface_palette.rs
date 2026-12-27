@@ -85,18 +85,23 @@ pub(super) fn generate_surface_palette(
                 },
             )
         }
-        BodyKind::NeutronStar => (
-            "neutron-star-fixture",
-            0.0,
-            AppearancePalette {
-                profile: "neutron-star-fixture",
-                base: [0.30, 0.56, 0.90],
-                accent: [0.72, 0.88, 1.0],
-                bands: 0.0,
-                craters: 0.0,
-                noise: 0.0,
-            },
-        ),
+        BodyKind::NeutronStar => {
+            let base = central_object_presentation_input(system_seed, body)
+                .map(|input| input.display_color_srgb())
+                .unwrap_or([1.0; 3]);
+            (
+                "neutron-star-photosphere",
+                0.0,
+                AppearancePalette {
+                    profile: "neutron-star-photosphere",
+                    base,
+                    accent: base.map(|channel| channel + (1.0 - channel) * 0.12),
+                    bands: 0.0,
+                    craters: 0.0,
+                    noise: 0.0,
+                },
+            )
+        }
         BodyKind::BlackHole => (
             "black-hole-fixture",
             0.0,

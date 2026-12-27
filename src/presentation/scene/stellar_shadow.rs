@@ -4,7 +4,7 @@ use math::center_visibility;
 use super::{
     appearance::{
         MAX_RING_SHADOWS_PER_STAR, MAX_SPHERE_SHADOWS_PER_STAR, StellarRingShadowUniform,
-        StellarShadowUniform,
+        StellarShadowUniform, presentation_illumination_luminosity_w,
     },
     state::PresentationState,
 };
@@ -138,7 +138,7 @@ impl StellarShadowIndex {
                 kind: OccluderKind::Sphere,
             });
             if link.kind.is_system_center()
-                && let Some(luminosity_w) = body.emitted_luminosity_w()
+                && let Some(luminosity_w) = presentation_illumination_luminosity_w(body)
             {
                 let center_physical_m = presentation.physical_positions_m[body_index];
                 self.stars.push(StarSource {

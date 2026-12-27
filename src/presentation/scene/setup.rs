@@ -3,8 +3,8 @@ use super::{
         RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
         STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, SolarMappedLighting, SolarMappedMaterial,
         SolarMappedUniform, StarAtmosphereMaterial, StarPresentationInput, StarSurfaceMaterial,
-        body_material_for_kind, central_object_presentation_input, solar_luminous_power_lm,
-        star_atmosphere_material,
+        body_material_for_kind, central_object_presentation_input, neutron_star_surface_material,
+        presentation_illumination_luminosity_w, solar_luminous_power_lm, star_atmosphere_material,
         star_chromosphere_material, star_filament_material, star_large_scale_corona_material,
         star_presentation_input, star_surface_material, surface_appearance,
         white_dwarf_star_surface_material,
@@ -207,9 +207,13 @@ pub(in crate::presentation::scene) fn populate_presentation(
         let white_dwarf_presentation = (record.kind == BodyKind::WhiteDwarf)
             .then(|| central_object_presentation_input(system_seed, record))
             .flatten();
+        let neutron_star_presentation = (record.kind == BodyKind::NeutronStar)
+            .then(|| central_object_presentation_input(system_seed, record))
+            .flatten();
         let star_surface_material = star_presentation
             .map(star_surface_material)
             .or_else(|| white_dwarf_presentation.map(white_dwarf_star_surface_material))
+            .or_else(|| neutron_star_presentation.map(neutron_star_surface_material))
             .map(|material| star_materials.add(material));
         let material = if star_surface_material.is_some() {
             None
@@ -370,8 +374,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 telemetry: RingPresentationTelemetry::default(),
             });
         }
-        let light_luminosity_w = record
-            .emitted_luminosity_w()
+        let light_luminosity_w = presentation_illumination_luminosity_w(record)
             .or_else(|| star_presentation.map(|input| input.luminosity_w));
         if let Some(luminosity_w) = light_luminosity_w
             && luminosity_w > 0.0
@@ -386,9 +389,7 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 StarLight { body_id: record.id },
                 PointLight {
                     color: light_color,
-                    intensity: solar_luminous_power_lm(
-                        luminosity_w,
-                    ),
+                    intensity: solar_luminous_power_lm(luminosity_w),
                     range: STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS,
                     shadow_maps_enabled: false,
                     ..default()

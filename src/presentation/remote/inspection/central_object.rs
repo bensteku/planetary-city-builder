@@ -29,6 +29,7 @@ pub(super) fn central_object_presentation_json(
                 "not_applicable_no_photosphere"
             },
             "emitted_luminosity_w": object.emitted_luminosity_w,
+            "presentation_illumination_luminosity_w": object.presentation_illumination_luminosity_w,
             "emission_source": emission_source,
             "black_hole_accretion_disk": object.black_hole_accretion_disk
         })

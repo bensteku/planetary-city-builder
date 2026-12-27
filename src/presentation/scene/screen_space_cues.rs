@@ -3,9 +3,8 @@ use super::stellar_eclipse::{
 };
 use super::{
     appearance::{
-        SolarMappedMaterial, StarSurfaceMaterial, blackbody_color_srgb,
-        brown_dwarf_spectrum_color_srgb, central_object_presentation_input,
-        star_presentation_input,
+        SolarMappedMaterial, StarSurfaceMaterial, brown_dwarf_spectrum_color_srgb,
+        central_object_presentation_input, star_presentation_input,
     },
     navigation::vertical_fov,
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
@@ -157,11 +156,9 @@ pub(super) fn update_screen_space_cues(
             let Ok(star_record) = body_records.get(domain_entity) else {
                 continue;
             };
-            let Some((luminosity_w, emission_color_srgb)) = point_source_cue_inputs(
-                body_kind,
-                metadata.seed,
-                star_record,
-            ) else {
+            let Some((luminosity_w, emission_color_srgb)) =
+                point_source_cue_inputs(body_kind, metadata.seed, star_record)
+            else {
                 continue;
             };
             let display_distance = camera_position.distance(center);
@@ -186,8 +183,8 @@ pub(super) fn update_screen_space_cues(
             }
             presentation.bodies[body_index].stellar_camera_visibility = eclipse_visibility;
             presentation.bodies[body_index].stellar_mesh_emission_weight = visible_mesh_weight;
-            let intensity = stellar_point_cue_intensity(luminosity_w, display_distance)
-                * eclipse_visibility;
+            let intensity =
+                stellar_point_cue_intensity(luminosity_w, display_distance) * eclipse_visibility;
             presentation.bodies[body_index].stellar_point_cue_linear_intensity = intensity;
             if stellar_point_cue_weight <= 0.0 || intensity <= 0.0 {
                 continue;
@@ -276,9 +273,8 @@ fn point_source_cue_inputs(
         }
         BodyKind::WhiteDwarf | BodyKind::NeutronStar => {
             let central_object = central_object_presentation_input(system_seed, body)?;
-            let luminosity_w = central_object.emitted_luminosity_w?;
-            let temperature_k = central_object.effective_temperature_k?;
-            Some((luminosity_w, blackbody_color_srgb(temperature_k)))
+            let luminosity_w = central_object.presentation_illumination_luminosity_w?;
+            Some((luminosity_w, central_object.display_color_srgb()))
         }
         _ => None,
     }

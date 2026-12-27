@@ -315,13 +315,17 @@ pub(super) fn update_body_proxies(
                 star_mesh_emission_weight,
             );
         }
-        if body_link.kind == BodyKind::WhiteDwarf
+        if matches!(body_link.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar)
             && let Some(material_handle) = &body_link.star_surface_material
             && let Some(input) = central_object_presentation_input(metadata.seed, body)
             && let Some(mut material) = star_materials.get_mut(material_handle)
         {
             let params = &mut material.extension.params;
-            let updated = StarSurfaceUniform::from_white_dwarf(input);
+            let updated = match body_link.kind {
+                BodyKind::WhiteDwarf => StarSurfaceUniform::from_white_dwarf(input),
+                BodyKind::NeutronStar => StarSurfaceUniform::from_neutron_star(input),
+                _ => unreachable!("only compact luminous objects use this update"),
+            };
             if params.identity != updated.identity || params.color != updated.color {
                 let current_lod = params.lod;
                 *params = updated;

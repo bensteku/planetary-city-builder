@@ -1,7 +1,7 @@
 use super::central_object::CentralObjectPresentationInput;
 use super::seed::AppearanceRandom;
-use super::star::blackbody_color_srgb;
 use super::star::StarPresentationInput;
+use super::star::blackbody_color_srgb;
 use super::star_spots::{STAR_SPOT_GROUP_COUNT, star_spot_states, sunspot_region_weight};
 use bevy::material::OpaqueRendererMethod;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
@@ -105,9 +105,8 @@ impl StarSurfaceUniform {
     pub(in crate::presentation::scene) fn from_white_dwarf(
         input: CentralObjectPresentationInput,
     ) -> Self {
-        let [red, green, blue] = blackbody_color_srgb(
-            input.effective_temperature_k.unwrap_or(10_000.0),
-        );
+        let [red, green, blue] =
+            blackbody_color_srgb(input.effective_temperature_k.unwrap_or(10_000.0));
         let temperature_color = Color::srgb(red, green, blue).to_linear();
         Self {
             color: Vec4::new(
@@ -129,6 +128,30 @@ impl StarSurfaceUniform {
             ),
             active_centers: [Vec4::X; STAR_ACTIVE_REGION_COUNT],
             active_profiles: [Vec4::ZERO; STAR_ACTIVE_REGION_COUNT],
+            ..default()
+        }
+    }
+
+    pub(in crate::presentation::scene) fn from_neutron_star(
+        input: CentralObjectPresentationInput,
+    ) -> Self {
+        let [red, green, blue] = input.display_color_srgb();
+        let temperature_color = Color::srgb(red, green, blue).to_linear();
+        Self {
+            color: Vec4::new(
+                temperature_color.red,
+                temperature_color.green,
+                temperature_color.blue,
+                1.0,
+            ),
+            // Reuse the ordinary photosphere shader and granulation, with no added atmosphere,
+            // active-region, beam, or disk presentation at this stage.
+            identity: UVec4::new(
+                input.profile_seed as u32,
+                (input.profile_seed >> 32) as u32,
+                0,
+                0,
+            ),
             ..default()
         }
     }
@@ -223,6 +246,12 @@ pub(in crate::presentation::scene) fn white_dwarf_star_surface_material(
     input: CentralObjectPresentationInput,
 ) -> StarSurfaceMaterial {
     make_star_surface_material(StarSurfaceUniform::from_white_dwarf(input))
+}
+
+pub(in crate::presentation::scene) fn neutron_star_surface_material(
+    input: CentralObjectPresentationInput,
+) -> StarSurfaceMaterial {
+    make_star_surface_material(StarSurfaceUniform::from_neutron_star(input))
 }
 
 fn make_star_surface_material(params: StarSurfaceUniform) -> StarSurfaceMaterial {

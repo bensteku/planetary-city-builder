@@ -1,5 +1,7 @@
 use super::{
-    appearance::{RingLightingUniform, StellarShadowUniform},
+    appearance::{
+        RingLightingUniform, StellarShadowUniform, presentation_illumination_luminosity_w,
+    },
     state::PresentationState,
     stellar_shadow::source_center_visibility,
 };
@@ -88,7 +90,7 @@ pub(super) fn ring_lighting_uniform(
         };
         let offset_m = *star_position_m - host_position_m;
         let distance_m = offset_m.length();
-        let Some(luminosity_w) = star.emitted_luminosity_w() else {
+        let Some(luminosity_w) = presentation_illumination_luminosity_w(star) else {
             continue;
         };
         if !distance_m.is_finite()

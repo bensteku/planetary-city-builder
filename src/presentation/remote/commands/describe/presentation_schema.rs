@@ -2,8 +2,9 @@ use serde_json::{Value, json};
 
 use crate::presentation::DisplayScale;
 use crate::presentation::scene::{
-    STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_END_DIAMETER_PX,
-    STAR_POINT_FADE_START_DIAMETER_PX,
+    NEUTRON_STAR_ILLUMINATION_MAX_SOLAR_LUMINOSITIES, NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K,
+    NEUTRON_STAR_ILLUMINATION_MIN_SOLAR_LUMINOSITIES, NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K,
+    STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_END_DIAMETER_PX, STAR_POINT_FADE_START_DIAMETER_PX,
 };
 
 pub(super) fn compact_object_scale_schema() -> Value {
@@ -21,13 +22,25 @@ pub(super) fn compact_object_scale_schema() -> Value {
             }
         },
         "physical_focus_distance_floor_display_units": DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS,
+        "neutron_star_render_illumination": {
+            "temperature_anchors_k": [
+                NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K,
+                NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K
+            ],
+            "presentation_luminosity_anchors_solar": [
+                NEUTRON_STAR_ILLUMINATION_MIN_SOLAR_LUMINOSITIES,
+                NEUTRON_STAR_ILLUMINATION_MAX_SOLAR_LUMINOSITIES
+            ],
+            "mapping": "linear in log effective temperature between anchors; floor clamps outside and does not reduce higher physical luminosity",
+            "scope": "renderer illumination only; physical luminosity remains authoritative for world state"
+        },
         "resolved_to_point_handoff": {
             "fade_start_projected_diameter_px": STAR_POINT_FADE_START_DIAMETER_PX,
             "fade_end_projected_diameter_px": STAR_POINT_FADE_END_DIAMETER_PX,
             "point_cue_diameter_px": STAR_POINT_CUE_DIAMETER_PX,
             "applies_to": ["star", "brown-dwarf", "white-dwarf", "neutron-star"],
             "cue_color": "brown dwarfs use the ATMO atmosphere-spectrum color lookup; other kinds use blackbody-inspired color from effective temperature",
-            "cue_brightness": "emitted luminosity with the existing render-space distance attenuation"
+            "cue_brightness": "presentation illumination luminosity with the existing render-space distance attenuation"
         }
     })
 }

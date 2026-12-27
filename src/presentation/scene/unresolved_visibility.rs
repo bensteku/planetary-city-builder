@@ -1,4 +1,7 @@
-use super::{state::PresentationState, stellar_eclipse::stellar_source_visibility_fraction};
+use super::{
+    appearance::presentation_illumination_luminosity_w, state::PresentationState,
+    stellar_eclipse::stellar_source_visibility_fraction,
+};
 use crate::universe::{ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W};
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -130,7 +133,7 @@ pub(super) fn evaluate_unresolved_marker(
         let Ok(star) = body_records.get(star_link.domain_entity) else {
             continue;
         };
-        let Some(luminosity_w) = star.emitted_luminosity_w() else {
+        let Some(luminosity_w) = presentation_illumination_luminosity_w(star) else {
             continue;
         };
         let Some(&star_display_position) = presentation.display_positions.get(star_index) else {
@@ -234,7 +237,7 @@ fn relative_irradiance_upper_bound(
         let Ok(star) = body_records.get(star_link.domain_entity) else {
             continue;
         };
-        let Some(luminosity_w) = star.emitted_luminosity_w() else {
+        let Some(luminosity_w) = presentation_illumination_luminosity_w(star) else {
             continue;
         };
         let Some(&star_position_m) = presentation.physical_positions_m.get(star_index) else {

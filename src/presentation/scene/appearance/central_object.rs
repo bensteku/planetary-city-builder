@@ -1,11 +1,20 @@
 use super::seed::surface_seed;
 use super::star::blackbody_color_srgb;
 use crate::universe::{
-    BlackHoleAccretionDisk, BodyKind, BodyRecord, effective_temperature_k,
+    BlackHoleAccretionDisk, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W, effective_temperature_k,
 };
 use bevy::prelude::Color;
 
 pub(in crate::presentation) const CENTRAL_OBJECT_PRESENTATION_VERSION: u32 = 1;
+
+const NEUTRON_STAR_COLOR_MIN_TEMPERATURE_K: f64 = 100_000.0;
+const NEUTRON_STAR_COLOR_MAX_TEMPERATURE_K: f64 = 2_000_000.0;
+const NEUTRON_STAR_BLUE_WHITE_SRGB: [f32; 3] = [0.72, 0.84, 1.0];
+pub(in crate::presentation) const NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K: f64 = 300_000.0;
+pub(in crate::presentation) const NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K: f64 = 500_000.0;
+// Render-only floor anchors expressed as dimensionless multiples of SOLAR_LUMINOSITY_W.
+pub(in crate::presentation) const NEUTRON_STAR_ILLUMINATION_MIN_SOLAR_LUMINOSITIES: f64 = 0.5;
+pub(in crate::presentation) const NEUTRON_STAR_ILLUMINATION_MAX_SOLAR_LUMINOSITIES: f64 = 1.0;
 
 /// Renderer-facing contract for every system-center object, derived from its authoritative record.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,16 +27,72 @@ pub(in crate::presentation) struct CentralObjectPresentationInput {
     pub(in crate::presentation) intrinsic_luminosity_w: Option<f64>,
     pub(in crate::presentation) effective_temperature_k: Option<f64>,
     pub(in crate::presentation) emitted_luminosity_w: Option<f64>,
+    pub(in crate::presentation) presentation_illumination_luminosity_w: Option<f64>,
     pub(in crate::presentation) black_hole_accretion_disk: Option<BlackHoleAccretionDisk>,
 }
 
 impl CentralObjectPresentationInput {
-    pub(in crate::presentation::scene) fn scene_light_color(self) -> Color {
-        self.effective_temperature_k.map_or(Color::WHITE, |temperature_k| {
-            let [red, green, blue] = blackbody_color_srgb(temperature_k);
-            Color::srgb(red, green, blue)
-        })
+    pub(in crate::presentation::scene) fn display_color_srgb(self) -> [f32; 3] {
+        match self.kind {
+            BodyKind::NeutronStar => neutron_star_display_color_srgb(
+                self.effective_temperature_k
+                    .unwrap_or(NEUTRON_STAR_COLOR_MIN_TEMPERATURE_K),
+            ),
+            _ => self
+                .effective_temperature_k
+                .map_or([1.0; 3], blackbody_color_srgb),
+        }
     }
+
+    pub(in crate::presentation::scene) fn scene_light_color(self) -> Color {
+        let [red, green, blue] = self.display_color_srgb();
+        Color::srgb(red, green, blue)
+    }
+}
+
+/// Renderer-facing emitted power in watts. Neutron stars receive a temperature-conditioned
+/// minimum for visual illumination; authoritative physical luminosity is left unchanged.
+pub(in crate::presentation::scene) fn presentation_illumination_luminosity_w(
+    body: &BodyRecord,
+) -> Option<f64> {
+    let emitted_luminosity_w = body.emitted_luminosity_w()?;
+    if body.kind != BodyKind::NeutronStar {
+        return Some(emitted_luminosity_w);
+    }
+    let temperature_k = effective_temperature_k(emitted_luminosity_w, body.radius_m)?;
+    Some(emitted_luminosity_w.max(neutron_star_illumination_floor_luminosity_w(temperature_k)))
+}
+
+fn neutron_star_illumination_floor_luminosity_w(temperature_k: f64) -> f64 {
+    let temperature_k = temperature_k.clamp(
+        NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K,
+        NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K,
+    );
+    let temperature_fraction = ((temperature_k.ln()
+        - NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K.ln())
+        / (NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K.ln()
+            - NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K.ln()))
+    .clamp(0.0, 1.0);
+    let solar_luminosities = NEUTRON_STAR_ILLUMINATION_MIN_SOLAR_LUMINOSITIES
+        + (NEUTRON_STAR_ILLUMINATION_MAX_SOLAR_LUMINOSITIES
+            - NEUTRON_STAR_ILLUMINATION_MIN_SOLAR_LUMINOSITIES)
+            * temperature_fraction;
+    solar_luminosities * SOLAR_LUMINOSITY_W
+}
+
+fn neutron_star_display_color_srgb(temperature_k: f64) -> [f32; 3] {
+    let temperature_k = temperature_k.clamp(
+        NEUTRON_STAR_COLOR_MIN_TEMPERATURE_K,
+        NEUTRON_STAR_COLOR_MAX_TEMPERATURE_K,
+    );
+    let blue_fraction = ((temperature_k.ln() - NEUTRON_STAR_COLOR_MIN_TEMPERATURE_K.ln())
+        / (NEUTRON_STAR_COLOR_MAX_TEMPERATURE_K.ln() - NEUTRON_STAR_COLOR_MIN_TEMPERATURE_K.ln()))
+        as f32;
+    [
+        1.0 + (NEUTRON_STAR_BLUE_WHITE_SRGB[0] - 1.0) * blue_fraction,
+        1.0 + (NEUTRON_STAR_BLUE_WHITE_SRGB[1] - 1.0) * blue_fraction,
+        1.0,
+    ]
 }
 
 pub(in crate::presentation) fn central_object_presentation_input(
@@ -81,6 +146,7 @@ pub(in crate::presentation) fn central_object_presentation_input(
         intrinsic_luminosity_w,
         effective_temperature_k,
         emitted_luminosity_w: body.emitted_luminosity_w(),
+        presentation_illumination_luminosity_w: presentation_illumination_luminosity_w(body),
         black_hole_accretion_disk,
     })
 }

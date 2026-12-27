@@ -50,23 +50,22 @@ use bevy::prelude::*;
 use state::PendingSystemReplacement;
 use stellar_shadow::StellarShadowIndex;
 
+#[cfg(feature = "dev-control")]
+pub(super) use appearance::CentralObjectPresentationInput;
 pub(super) use appearance::CloudWindSpeedMultiplier;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::RING_MOON_WAKE_SHADER_SLOTS;
 #[cfg(feature = "dev-control")]
-pub(super) use appearance::CentralObjectPresentationInput;
+pub(super) use appearance::StarPresentationInput;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::central_object_presentation_input;
 #[cfg(feature = "dev-control")]
-pub(super) use appearance::StarPresentationInput;
-#[cfg(feature = "dev-control")]
 pub(super) use appearance::star_presentation_input;
 #[cfg(feature = "dev-control")]
-pub(super) use screen_space_cues::{
-    STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_END_DIAMETER_PX,
+pub(super) use appearance::{
+    NEUTRON_STAR_ILLUMINATION_MAX_SOLAR_LUMINOSITIES, NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K,
+    NEUTRON_STAR_ILLUMINATION_MIN_SOLAR_LUMINOSITIES, NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K,
 };
-#[cfg(feature = "dev-control")]
-pub(super) use stellar_eclipse::STAR_POINT_FADE_START_DIAMETER_PX;
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{
     STAR_CORONA_VISIBLE_STRENGTH_THRESHOLD, STAR_CORONAL_HOLE_CAPACITY,
@@ -131,10 +130,14 @@ pub(super) use ring_wakes::{
     RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION, SCALE_MEASUREMENT_ROUNDOFF,
 };
 #[cfg(feature = "dev-control")]
+pub(super) use screen_space_cues::{STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_END_DIAMETER_PX};
+#[cfg(feature = "dev-control")]
 pub(super) use state::RingPresentationTelemetry;
 #[cfg(feature = "dev-control")]
 pub(super) use state::SystemCamera;
 pub(super) use state::{PresentationState, RegenerationDiagnostics, UiOverlayState};
+#[cfg(feature = "dev-control")]
+pub(super) use stellar_eclipse::STAR_POINT_FADE_START_DIAMETER_PX;
 #[cfg(feature = "dev-control")]
 pub(super) use unresolved_visibility::{
     FULL_MARKER_BODY_DIAMETER_PX, FULL_MARKER_PIXEL_FLUX, MAX_UNRESOLVED_BODY_DIAMETER_PX,

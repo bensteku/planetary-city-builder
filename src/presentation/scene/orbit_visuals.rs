@@ -288,7 +288,7 @@ pub(super) fn update_orbit_visuals(
             } else {
                 central_object_presentation_input(metadata.seed, record).and_then(|input| {
                     input
-                        .emitted_luminosity_w
+                        .presentation_illumination_luminosity_w
                         .map(|luminosity_w| (luminosity_w, input.scene_light_color()))
                 })
             };
