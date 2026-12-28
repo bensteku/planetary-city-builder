@@ -11,7 +11,7 @@ use super::{
 
 mod habitability;
 
-pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 7;
+pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 8;
 
 /// A durable, presentation-independent snapshot of one generated system.
 ///
@@ -229,14 +229,16 @@ fn valid_body(body: &BodyRecord) -> bool {
     } else {
         body.luminosity_w.is_none()
     };
-    let black_hole_accretion_valid = if body.kind == BodyKind::BlackHole {
-        body.black_hole_accretion_disk
-            .is_none_or(|disk| disk.is_valid())
-            && (body.radius_m - super::model::black_hole_event_horizon_radius_m(body.mass_kg)).abs()
-                <= body.radius_m.abs().max(1.0) * 1.0e-12
-            && body.spin.angular_speed_rad_s == 0.0
+    let accretion_valid = if matches!(body.kind, BodyKind::NeutronStar | BodyKind::BlackHole) {
+        body.accretion_disk.is_none_or(|disk| disk.is_valid())
+            && (body.kind != BodyKind::BlackHole
+                || ((body.radius_m
+                    - super::model::black_hole_event_horizon_radius_m(body.mass_kg))
+                .abs()
+                    <= body.radius_m.abs().max(1.0) * 1.0e-12
+                    && body.spin.angular_speed_rad_s == 0.0))
     } else {
-        body.black_hole_accretion_disk.is_none()
+        body.accretion_disk.is_none()
     };
     let ring_record_valid = if body.kind == BodyKind::GasGiant {
         body.ring_generation.is_some()
@@ -259,7 +261,7 @@ fn valid_body(body: &BodyRecord) -> bool {
         && minor_moon_properties_valid
         && major_moon_population_valid
         && luminosity_valid
-        && black_hole_accretion_valid
+        && accretion_valid
         && ring_record_valid
 }
 

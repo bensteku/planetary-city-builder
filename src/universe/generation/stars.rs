@@ -40,7 +40,23 @@ pub(super) fn generate_stars(
     settings: &ResolvedGenerationConfig,
 ) -> Result<StarGeneration, GenerationError> {
     if let Some(fixture) = settings.star_like_object_fixture {
-        let body = super::star_like_fixture::generate_fixture_body(seed, system_id, fixture)?;
+        let body = super::star_like_objects::generate_fixture_body(seed, system_id, fixture)?;
+        return Ok((Vec::new(), vec![body], None));
+    }
+
+    let selected_kind = if star_count == 1 {
+        let mut kind_rng = rng_for(seed, BodyPath::Star, GenerationStage::StarLikeObjectKind);
+        select_single_center_kind(settings.star_like_object_weights, kind_rng.random())
+    } else {
+        BodyKind::Star
+    };
+    if selected_kind != BodyKind::Star {
+        let body = super::star_like_objects::generate_population_body(
+            seed,
+            system_id,
+            selected_kind,
+            settings,
+        )?;
         return Ok((Vec::new(), vec![body], None));
     }
 
@@ -106,7 +122,7 @@ pub(super) fn generate_stars(
             mass_is_override: false,
             spin,
             spin_is_override: false,
-            black_hole_accretion_disk: None,
+            accretion_disk: None,
             orbit: None,
             orbit_is_override: false,
             minor_body_shape: None,
@@ -183,6 +199,33 @@ pub(super) fn generate_stars(
     assign_pair_components(&mut first[0], &mut remainder[0], inner_id, inner_relative)?;
     frames[1].relative_orbit = Some(inner_relative);
     Ok((frames, stars, Some(inner_id)))
+}
+
+fn select_single_center_kind(
+    weights: super::super::model::StarLikeObjectWeights,
+    quantile: f64,
+) -> BodyKind {
+    let draw = quantile.clamp(0.0, 1.0);
+    let cumulative = [
+        (weights.star, BodyKind::Star),
+        (weights.brown_dwarf, BodyKind::BrownDwarf),
+        (weights.white_dwarf, BodyKind::WhiteDwarf),
+        (weights.neutron_star, BodyKind::NeutronStar),
+        (weights.black_hole, BodyKind::BlackHole),
+    ];
+    let mut boundary = 0.0;
+    let mut fallback = BodyKind::Star;
+    for (weight, kind) in cumulative {
+        if weight <= 0.0 {
+            continue;
+        }
+        fallback = kind;
+        boundary += weight;
+        if draw < boundary {
+            return kind;
+        }
+    }
+    fallback
 }
 
 fn assign_pair_components(

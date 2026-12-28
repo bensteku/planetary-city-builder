@@ -33,7 +33,16 @@ pub(super) fn central_object_presentation_json(
                     "outer_color_srgb": profile.outer_color_srgb,
                     "inner_color_srgb": profile.inner_color_srgb,
                     "eddington_fraction": profile.eddington_fraction,
-                    "physical_geometry_status": "not modeled; rendered envelope uses system-scene display units"
+                    "lensing_model": if profile.lensing_strength > 0.0 {
+                        "approximate bent-ray far-side disk sampling"
+                    } else {
+                        "none"
+                    },
+                    "lensing_strength": profile.lensing_strength,
+                    "shadow_radius_display_units": outer_radius_display_units
+                        * profile.shadow_radius_fraction,
+                    "lensing_proxy_half_height_fraction": profile.lensing_proxy_half_height_fraction,
+                    "physical_geometry_status": "physical inner/outer radii are generated separately; this display envelope uses system-scene units"
                 })
             },
         );
@@ -78,11 +87,15 @@ pub(super) fn central_object_presentation_json(
             })
         });
         let emission_source = if object.kind == crate::universe::BodyKind::BlackHole {
-            if object.black_hole_accretion_disk.is_some() {
+            if object.accretion_disk.is_some() {
                 "accretion_disk"
             } else {
                 "none"
             }
+        } else if object.kind == crate::universe::BodyKind::NeutronStar
+            && object.accretion_disk.is_some()
+        {
+            "intrinsic_plus_accretion_disk"
         } else {
             "intrinsic"
         };
@@ -102,7 +115,17 @@ pub(super) fn central_object_presentation_json(
             "emitted_luminosity_w": object.emitted_luminosity_w,
             "presentation_illumination_luminosity_w": object.presentation_illumination_luminosity_w,
             "emission_source": emission_source,
-            "black_hole_accretion_disk": object.black_hole_accretion_disk,
+            "accretion_disk": object.accretion_disk,
+            "accretion_disk_source": object.accretion_disk.map(|disk| disk.source),
+            "accretion_disk_inner_radius_m": object
+                .accretion_disk
+                .map(|disk| disk.inner_radius_m),
+            "accretion_disk_outer_radius_m": object
+                .accretion_disk
+                .map(|disk| disk.outer_radius_m),
+            "accretion_disk_luminosity_w": object
+                .accretion_disk
+                .map(|disk| disk.bolometric_luminosity_w),
             "accretion_disk_visual": accretion_disk_visual,
             "pulsar_surface": pulsar_surface
         })

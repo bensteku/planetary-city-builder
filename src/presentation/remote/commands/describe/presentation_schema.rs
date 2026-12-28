@@ -88,14 +88,17 @@ pub(super) fn compact_object_scale_schema() -> Value {
             ]
         },
         "accretion_disk_visual": {
-            "applies_to": "black holes with explicit generated accretion-disk state",
-            "geometry": "shared three-layer annulus with a denser midplane and animated radial and vertical turbulence",
-            "mesh_detail": {
-                "angular_segments": 384,
-                "radial_segments": 64,
-                "surface_layers": 3,
-                "vertex_displacement": "low-frequency flow field to keep silhouettes smooth; finer wisps stay in the fragment field"
+            "applies_to": "neutron stars and black holes with explicit accretion-disk state",
+            "geometry": "continuous ray-marched annular volume with animated radial and vertical turbulence; a closed cube is the rasterization proxy",
+            "black_hole_lensing": "approximate per-pixel ray bending through an enlarged disk-volume proxy; samples far-side disk emission above and below the central shadow; background stars and bodies are not screen-space distorted",
+            "volume_sampling": {
+                "neutron_star_outside_steps": 32,
+                "neutron_star_inside_steps": 64,
+                "black_hole_outside_steps": 128,
+                "black_hole_inside_steps": 192,
+                "black_hole_proxy_half_height_fraction": 0.34
             },
+            "black_hole_shadow_radius_fraction": "inner_radius_fraction * 0.14 * lensing_strength",
             "angular_noise_sampling": "periodic polar embedding so flow and filament fields join continuously at the annulus seam",
             "outer_radius_display_units": "clamp(max(system_pan_radius_display_units * seeded_relative_extent, source_display_radius * 64, 16), 5000); all terms are display units",
             "seeded_relative_extent": [0.17, 0.28],
@@ -105,9 +108,14 @@ pub(super) fn compact_object_scale_schema() -> Value {
             "presentation_rotation_period_simulation_s": [75.0, 165.0],
             "palette": "stylized warm red-orange outer gas and a brighter gold-white inner region; inner tint is conditioned on the disk Eddington fraction",
             "render_emission_gain": [0.58, 1.0],
-            "physical_geometry": "not modeled in this visual pass; the display envelope is not a physical disk radius",
-            "illumination": "the existing emitted disk luminosity still drives central-source lighting; the unlit shader does not modify authoritative luminosity",
+            "physical_geometry": "generated physical inner and outer disk radii are separate from the renderer's display envelope; outer radius drives planet clearance",
+            "illumination": "disk luminosity drives central-source lighting; neutron-star surface luminosity remains intrinsic, with the established render-only surface floor added separately",
             "inspection_fields": [
+                "accretion_disk",
+                "accretion_disk_source",
+                "accretion_disk_inner_radius_m",
+                "accretion_disk_outer_radius_m",
+                "accretion_disk_luminosity_w",
                 "visual_profile_seed",
                 "outer_radius_display_units",
                 "inner_radius_display_units",
@@ -115,6 +123,10 @@ pub(super) fn compact_object_scale_schema() -> Value {
                 "turbulence_strength",
                 "presentation_rotation_period_simulation_s",
                 "eddington_fraction",
+                "lensing_model",
+                "lensing_strength",
+                "shadow_radius_display_units",
+                "lensing_proxy_half_height_fraction",
                 "physical_geometry_status"
             ]
         },

@@ -2,8 +2,6 @@
   "schema_version": 5,
   "scenario_id": "star-like-black-hole-accretion-disk-no-visible-companion-physical",
   "steps": [
-    { "action": { "type": "pause_time" } },
-    { "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 } },
     {
       "action": {
         "type": "regenerate_system",
@@ -17,6 +15,8 @@
       }
     },
     { "action": { "type": "set_scale_mode", "mode": "physical" } },
+    { "action": { "type": "pause_time" } },
+    { "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 } },
     {
       "wait_frames_before": 30,
       "action": { "type": "focus_body", "body_id": "system-1/star" }

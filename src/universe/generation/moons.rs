@@ -348,7 +348,7 @@ pub(super) fn append_planets_and_moons(
                 mass_is_override: false,
                 spin,
                 spin_is_override: false,
-                black_hole_accretion_disk: None,
+                accretion_disk: None,
                 orbit: Some(orbit),
                 orbit_is_override: false,
                 minor_body_shape: None,

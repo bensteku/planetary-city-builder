@@ -39,7 +39,7 @@ fn star(
         mass_is_override: false,
         spin: crate::universe::model::SpinState::default(),
         spin_is_override: false,
-        black_hole_accretion_disk: None,
+        accretion_disk: None,
         orbit,
         orbit_is_override: false,
         minor_body_shape: None,

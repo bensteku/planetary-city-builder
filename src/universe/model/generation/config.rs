@@ -6,6 +6,7 @@ use super::super::constants::{MAX_MINOR_MOONS_PER_PLANET, SOLAR_MASS_KG};
 use super::super::habitability::{HabitabilityScreenSettings, HabitabilityScreenSettingsError};
 use super::major_moons::MajorMoonGenerationSettings;
 use super::orbit_settings::{PlanetaryOrbitGenerationSettings, StellarOrbitGenerationSettings};
+use super::star_like_settings::{AccretionDiskGenerationSettings, StarLikeObjectWeights};
 use super::stellar_population_weights::StellarPopulationSettings;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -147,6 +148,13 @@ impl GenerationConfig {
     pub fn solar_like() -> Self {
         Self {
             stellar_population: StellarPopulationSettings::solar_like(),
+            star_like_object_weights: StarLikeObjectWeights {
+                star: 1.0,
+                brown_dwarf: 0.0,
+                white_dwarf: 0.0,
+                neutron_star: 0.0,
+                black_hole: 0.0,
+            },
             overrides: GenerationOverrides {
                 star_count: Some(CountRange::new(1, 1)),
                 star_mass_kg: Some(ValueRange::new(SOLAR_MASS_KG, SOLAR_MASS_KG)),
@@ -203,6 +211,9 @@ pub struct GenerationOverrides {
 pub struct GenerationConfig {
     /// Deterministic one-center fixtures for kind-specific visual development.
     pub star_like_object_fixture: Option<StarLikeObjectFixture>,
+    /// Editorial kind weights applied to generated single-center systems.
+    pub star_like_object_weights: StarLikeObjectWeights,
+    pub accretion_disks: AccretionDiskGenerationSettings,
     pub profile_weights: GenerationProfileWeights,
     pub stellar_population: StellarPopulationSettings,
     pub overrides: GenerationOverrides,
@@ -217,6 +228,7 @@ pub enum StarLikeObjectFixture {
     BrownDwarf,
     WhiteDwarf,
     NeutronStar,
+    AccretingNeutronStar,
     IsolatedBlackHole,
     AccretingBlackHole,
 }
@@ -226,6 +238,11 @@ pub struct ResolvedGenerationConfig {
     /// Selected development fixture, if this system uses one.
     #[serde(default)]
     pub star_like_object_fixture: Option<StarLikeObjectFixture>,
+    /// Normalized kind weights applied to generated single-center systems.
+    #[serde(default)]
+    pub star_like_object_weights: StarLikeObjectWeights,
+    #[serde(default)]
+    pub accretion_disks: AccretionDiskGenerationSettings,
     /// Normalized profile weights used to blend the distributions below.
     pub profile_weights: GenerationProfileWeights,
     /// Normalized stellar population weights, independent of system-architecture profiles.
@@ -284,6 +301,11 @@ pub struct ResolvedGenerationConfig {
 pub enum GenerationConfigError {
     InvalidProfileWeights,
     InvalidStellarPopulationWeights,
+    InvalidStarLikeObjectWeights,
+    IncompatibleStarLikeObjectOverrides,
+    InvalidAccretionDiskSetting {
+        name: &'static str,
+    },
     IncompatibleStellarOverrides,
     InvalidStarLikeObjectFixture,
     InvalidCountRange {
@@ -342,6 +364,17 @@ impl fmt::Display for GenerationConfigError {
                 formatter,
                 "stellar population weights must be finite, nonnegative, and have a positive sum"
             ),
+            Self::InvalidStarLikeObjectWeights => write!(
+                formatter,
+                "star-like object weights must be finite, nonnegative, and have a positive sum"
+            ),
+            Self::IncompatibleStarLikeObjectOverrides => write!(
+                formatter,
+                "ordinary-star physical or spin overrides require ordinary-star-only single-center weights"
+            ),
+            Self::InvalidAccretionDiskSetting { name } => {
+                write!(formatter, "invalid accretion-disk setting: {name}")
+            }
             Self::IncompatibleStellarOverrides => write!(
                 formatter,
                 "stellar overrides have no compatible physical support for a positively weighted stellar class"

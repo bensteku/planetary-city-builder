@@ -1,6 +1,6 @@
 use super::central_object::CentralObjectPresentationInput;
 use super::seed::AppearanceRandom;
-use crate::universe::{BlackHoleAccretionDisk, SOLAR_MASS_KG};
+use crate::universe::{AccretionDiskState, BodyKind, SOLAR_MASS_KG};
 use bevy::material::OpaqueRendererMethod;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -35,6 +35,8 @@ pub(in crate::presentation::scene) struct AccretionDiskUniform {
     pub(in crate::presentation::scene) identity: UVec4,
     /// Camera position in the unit-volume proxy's local coordinates.
     pub(in crate::presentation::scene) camera_local: Vec4,
+    /// Black-hole lensing strength, shadow radius and proxy half-height in outer-radius units.
+    pub(in crate::presentation::scene) lensing: Vec4,
 }
 
 /// Render-only accretion-disk properties. Radius values are dimensionless fractions until mapped
@@ -52,13 +54,16 @@ pub(in crate::presentation) struct AccretionDiskVisualProfile {
     pub(in crate::presentation) outer_color_srgb: [f32; 3],
     pub(in crate::presentation) inner_color_srgb: [f32; 3],
     pub(in crate::presentation) eddington_fraction: f64,
+    pub(in crate::presentation) lensing_strength: f32,
+    pub(in crate::presentation) shadow_radius_fraction: f32,
+    pub(in crate::presentation) lensing_proxy_half_height_fraction: f32,
 }
 
 impl AccretionDiskVisualProfile {
     pub(in crate::presentation) fn from_central_object(
         object: CentralObjectPresentationInput,
     ) -> Option<Self> {
-        let disk = object.black_hole_accretion_disk?;
+        let disk = object.accretion_disk?;
         if !disk.is_valid() || !object.mass_kg.is_finite() || object.mass_kg <= 0.0 {
             return None;
         }
@@ -66,10 +71,16 @@ impl AccretionDiskVisualProfile {
             object.profile_seed,
             object.mass_kg,
             disk,
+            object.kind,
         ))
     }
 
-    fn from_seed_and_state(profile_seed: u64, mass_kg: f64, disk: BlackHoleAccretionDisk) -> Self {
+    fn from_seed_and_state(
+        profile_seed: u64,
+        mass_kg: f64,
+        disk: AccretionDiskState,
+        kind: BodyKind,
+    ) -> Self {
         let seed = super::seed::mix_seed(profile_seed ^ ACCRETION_DISK_PROFILE_SALT);
         let mut random = AppearanceRandom(seed);
         let eddington_fraction = (disk.bolometric_luminosity_w
@@ -77,19 +88,38 @@ impl AccretionDiskVisualProfile {
             .clamp(1.0e-8, 1.0);
         let heat = ((eddington_fraction.log10() + 4.0) / 3.0).clamp(0.0, 1.0) as f32;
         let inner_color_srgb = [1.0, 0.47 + 0.44 * heat, 0.20 + 0.62 * heat];
+        let relative_extent = random.range_f32(0.17, 0.28);
+        let inner_radius_fraction = random.range_f32(0.16, 0.25);
+        let thickness_fraction = random.range_f32(0.035, 0.075);
+        let turbulence_strength = random.range_f32(0.42, 0.78);
+        let rotation_period_simulation_s = random.range_f32(75.0, 165.0);
+        let phase_at_epoch_rad = random.range_f32(0.0, std::f32::consts::TAU);
+        let lensing_strength = if kind == BodyKind::BlackHole {
+            random.range_f32(0.85, 1.0)
+        } else {
+            0.0
+        };
+        let lensing_proxy_half_height_fraction = if kind == BodyKind::BlackHole {
+            0.34
+        } else {
+            thickness_fraction
+        };
 
         Self {
             seed,
-            relative_extent: random.range_f32(0.17, 0.28),
-            inner_radius_fraction: random.range_f32(0.16, 0.25),
-            thickness_fraction: random.range_f32(0.035, 0.075),
-            turbulence_strength: random.range_f32(0.42, 0.78),
-            rotation_period_simulation_s: random.range_f32(75.0, 165.0),
-            phase_at_epoch_rad: random.range_f32(0.0, std::f32::consts::TAU),
+            relative_extent,
+            inner_radius_fraction,
+            thickness_fraction,
+            turbulence_strength,
+            rotation_period_simulation_s,
+            phase_at_epoch_rad,
             emission_gain: 0.58 + 0.42 * heat,
             outer_color_srgb: [0.82, 0.075, 0.035],
             inner_color_srgb,
             eddington_fraction,
+            lensing_strength,
+            shadow_radius_fraction: inner_radius_fraction * 0.14 * lensing_strength,
+            lensing_proxy_half_height_fraction,
         }
     }
 
@@ -138,6 +168,12 @@ impl AccretionDiskVisualProfile {
             inner_color: Vec4::new(inner[0], inner[1], inner[2], 1.0),
             identity: UVec4::new(self.seed as u32, (self.seed >> 32) as u32, 0, 0),
             camera_local: camera_local.extend(0.0),
+            lensing: Vec4::new(
+                self.lensing_strength,
+                self.shadow_radius_fraction,
+                self.lensing_proxy_half_height_fraction,
+                0.0,
+            ),
         }
     }
 }

@@ -112,10 +112,11 @@ fn format_central_object(
     frames_by_id: &HashMap<OrbitalFrameId, &OrbitalFrameRecord>,
 ) -> String {
     let luminosity = body.emitted_luminosity_w().unwrap_or(0.0) / SOLAR_LUMINOSITY_W;
-    let luminosity_kind = if body.kind == BodyKind::BlackHole {
-        "accretion_disk"
-    } else {
-        "intrinsic"
+    let luminosity_kind = match (body.kind, body.accretion_disk.is_some()) {
+        (BodyKind::BlackHole, true) => "accretion_disk",
+        (BodyKind::BlackHole, false) => "none",
+        (BodyKind::NeutronStar, true) => "intrinsic+accretion_disk",
+        _ => "intrinsic",
     };
     let mut line = format!(
         "{}  {}  mass={:.4} M_sun  radius={:.4} R_sun  emitted_luminosity={:.4} L_sun  luminosity_kind={}  mass_source={}  radius_source={}  luminosity_source={}",
@@ -124,15 +125,23 @@ fn format_central_object(
         body.mass_kg / SOLAR_MASS_KG,
         body.radius_m / SOLAR_RADIUS_M,
         luminosity,
-        if body.kind == BodyKind::BlackHole && body.black_hole_accretion_disk.is_none() {
-            "none"
-        } else {
-            luminosity_kind
-        },
+        luminosity_kind,
         source_name(body.mass_is_override),
         source_name(body.radius_is_override),
         source_name(body.luminosity_is_override),
     );
+    if let Some(disk) = body.accretion_disk {
+        line.push_str(&format!(
+            "  disk_source={}  disk_inner_radius={:.3e} m  disk_outer_radius={:.3e} m  disk_luminosity={:.4} L_sun",
+            match disk.source {
+                super::model::AccretionDiskSource::FallbackDebris => "fallback_debris",
+                super::model::AccretionDiskSource::AmbientCapture => "ambient_capture",
+            },
+            disk.inner_radius_m,
+            disk.outer_radius_m,
+            disk.bolometric_luminosity_w / SOLAR_LUMINOSITY_W,
+        ));
+    }
     if let Some(orbit) = body.orbit {
         let period_s = body
             .parent_frame

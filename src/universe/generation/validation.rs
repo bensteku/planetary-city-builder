@@ -127,23 +127,22 @@ pub(super) fn validate_generated_bodies(
         } else if body.luminosity_w.is_some() {
             return Err(GenerationError::InvalidDerivedValue("non-star luminosity"));
         }
-        if body.kind == BodyKind::BlackHole {
-            if body
-                .black_hole_accretion_disk
-                .is_some_and(|disk| !disk.is_valid())
-                || (body.radius_m
-                    - super::super::model::black_hole_event_horizon_radius_m(body.mass_kg))
-                .abs()
-                    > body.radius_m.abs().max(1.0) * 1.0e-12
-                || body.spin.angular_speed_rad_s != 0.0
+        if matches!(body.kind, BodyKind::NeutronStar | BodyKind::BlackHole) {
+            if body.accretion_disk.is_some_and(|disk| !disk.is_valid())
+                || (body.kind == BodyKind::BlackHole
+                    && ((body.radius_m
+                        - super::super::model::black_hole_event_horizon_radius_m(body.mass_kg))
+                    .abs()
+                        > body.radius_m.abs().max(1.0) * 1.0e-12
+                        || body.spin.angular_speed_rad_s != 0.0))
             {
                 return Err(GenerationError::InvalidDerivedValue(
-                    "black-hole event horizon or accretion-disk state",
+                    "compact-object radius, spin, or accretion-disk state",
                 ));
             }
-        } else if body.black_hole_accretion_disk.is_some() {
+        } else if body.accretion_disk.is_some() {
             return Err(GenerationError::InvalidDerivedValue(
-                "black-hole accretion state on non-black-hole body",
+                "accretion-disk state on unsupported body kind",
             ));
         }
         if let Some(orbit) = body.orbit {

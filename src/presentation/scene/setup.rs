@@ -280,7 +280,9 @@ pub(in crate::presentation::scene) fn populate_presentation(
                     material: beam_material,
                 }
             });
-        let accretion_disk = (record.kind == BodyKind::BlackHole)
+        let accretion_disk = record
+            .accretion_disk
+            .is_some()
             .then(|| central_object_presentation_input(system_seed, record))
             .flatten()
             .and_then(AccretionDiskVisualProfile::from_central_object)

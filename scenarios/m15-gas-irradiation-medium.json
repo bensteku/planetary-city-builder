@@ -16,6 +16,13 @@
             "giant_rich": 1.0,
             "multiple_star": 0.0
           },
+          "star_like_object_weights": {
+            "star": 1.0,
+            "brown_dwarf": 0.0,
+            "white_dwarf": 0.0,
+            "neutron_star": 0.0,
+            "black_hole": 0.0
+          },
           "overrides": {
             "star_count": { "min": 1, "max": 1 },
             "planet_count": { "min": 1, "max": 1 },

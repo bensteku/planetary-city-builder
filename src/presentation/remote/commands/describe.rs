@@ -159,7 +159,7 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility and potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
+                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility and potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
             },
             "game.habitability": {
                 "params": {
@@ -338,6 +338,8 @@ pub(in crate::presentation::remote) fn describe(
         "brown_dwarf_presentation_schema": presentation_schema::brown_dwarf_presentation_schema(),
         "stellar_inspection_schema": {
             "system.stellar_population": "normalized population weights used for the current generated system",
+            "system.star_like_object_weights": "normalized game-population weights used for single-center kind selection",
+            "system.accretion_disks": "resolved physical disk-generation settings, including presence, source, luminosity, extent and planet-clearance priors",
             "system.stellar_reference_data_version": "version of embedded stellar reference data and interpolation rules",
             "system.generator_version": "version of deterministic system-generation behavior, including the population-selection algorithm"
         },
@@ -419,7 +421,7 @@ pub(in crate::presentation::remote) fn describe(
         },
         "regenerate_system": {
             "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with an optional star_like_object_fixture (brown_dwarf, white_dwarf, neutron_star, isolated_black_hole, or accreting_black_hole) for deterministic one-center visual-development fixtures; otherwise profile_weights for system and planet architecture, an independent stellar_population.weights prior for ordinary MK stars, optional class-conditioned stellar physical constraints, physical overrides, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
+            "config": "GenerationConfig with an optional star_like_object_fixture (brown_dwarf, white_dwarf, neutron_star, accreting_neutron_star, isolated_black_hole, or accreting_black_hole) for deterministic one-center visual-development fixtures; otherwise star_like_object_weights for single-center kind selection, accretion_disks for disk priors and physical clearance, profile_weights for system and planet architecture, an independent stellar_population.weights prior for ordinary MK stars, optional class-conditioned stellar physical constraints, physical overrides, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
         },
         "major_moon_population_schema": {
             "body_field": "bodies[].major_moon_population; present on generated rocky planets and gas giants",

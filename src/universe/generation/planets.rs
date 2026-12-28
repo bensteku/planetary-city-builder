@@ -112,7 +112,7 @@ pub(super) fn generate_planets(
             mass_is_override: false,
             spin,
             spin_is_override: false,
-            black_hole_accretion_disk: None,
+            accretion_disk: None,
             orbit: Some(orbit_elements(
                 orbit_radius_m,
                 eccentricity,

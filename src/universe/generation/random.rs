@@ -61,6 +61,12 @@ pub(super) enum GenerationStage {
     StarLikeFixturePhysical = 63,
     StarLikeFixtureSpin = 64,
     StarLikeFixtureAccretion = 65,
+    StarLikeObjectKind = 66,
+    StarLikeObjectPhysical = 67,
+    StarLikeObjectSpin = 68,
+    StarLikeObjectDiskPresence = 69,
+    StarLikeObjectDiskProperties = 70,
+    StarLikeObjectDiskSource = 71,
 }
 
 pub(super) fn sample_profiled_count(

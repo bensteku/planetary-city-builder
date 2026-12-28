@@ -52,17 +52,34 @@ impl BodyKind {
     }
 }
 
-/// Explicit emitted power from accreting material around a black hole.
+/// Explicit emitted power from accreting material around a compact object.
 /// The disk's shape and color remain presentation inputs derived separately.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct BlackHoleAccretionDisk {
+pub struct AccretionDiskState {
+    pub source: AccretionDiskSource,
+    /// Physical inner edge in meters. This is separate from the rendered disk envelope.
+    pub inner_radius_m: f64,
+    /// Physical outer edge in meters. This defines the disk's planetary interaction zone.
+    pub outer_radius_m: f64,
     pub bolometric_luminosity_w: f64,
 }
 
-impl BlackHoleAccretionDisk {
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccretionDiskSource {
+    FallbackDebris,
+    AmbientCapture,
+}
+
+impl AccretionDiskState {
     pub fn is_valid(self) -> bool {
-        self.bolometric_luminosity_w.is_finite() && self.bolometric_luminosity_w > 0.0
+        self.inner_radius_m.is_finite()
+            && self.inner_radius_m > 0.0
+            && self.outer_radius_m.is_finite()
+            && self.outer_radius_m > self.inner_radius_m
+            && self.bolometric_luminosity_w.is_finite()
+            && self.bolometric_luminosity_w > 0.0
     }
 }
 
@@ -214,9 +231,10 @@ pub struct BodyRecord {
     pub mass_is_override: bool,
     pub spin: SpinState,
     pub spin_is_override: bool,
-    /// Present only when a black hole has explicitly represented accreting material.
+    /// Present only when a neutron star or black hole has explicitly represented accreting material.
     #[serde(default)]
-    pub black_hole_accretion_disk: Option<BlackHoleAccretionDisk>,
+    #[serde(alias = "black_hole_accretion_disk")]
+    pub accretion_disk: Option<AccretionDiskState>,
     pub orbit: Option<OrbitElements>,
     pub orbit_is_override: bool,
     /// Present only for minor moons; the generated mesh is rebuilt from this descriptor.
@@ -235,12 +253,17 @@ pub struct BodyRecord {
 impl BodyRecord {
     pub fn emitted_luminosity_w(&self) -> Option<f64> {
         if self.kind == BodyKind::BlackHole {
-            return self
-                .black_hole_accretion_disk
-                .map(|disk| disk.bolometric_luminosity_w);
+            return self.accretion_disk.map(|disk| disk.bolometric_luminosity_w);
         }
         if self.kind.has_intrinsic_luminosity() {
-            self.luminosity_w
+            let intrinsic = self.luminosity_w?;
+            let accretion = if self.kind == BodyKind::NeutronStar {
+                self.accretion_disk
+                    .map_or(0.0, |disk| disk.bolometric_luminosity_w)
+            } else {
+                0.0
+            };
+            Some(intrinsic + accretion)
         } else {
             None
         }

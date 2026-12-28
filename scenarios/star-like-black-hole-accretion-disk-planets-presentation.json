@@ -1,0 +1,32 @@
+{
+  "schema_version": 5,
+  "scenario_id": "star-like-black-hole-accretion-disk-planets-presentation",
+  "steps": [
+    {
+      "action": {
+        "type": "regenerate_system",
+        "seed": 2026122814,
+        "config": {
+          "star_like_object_fixture": "accreting_black_hole",
+          "minor_moons": {
+            "count_per_planet": { "min": 0, "max": 0 }
+          },
+          "overrides": {
+            "planet_count": { "min": 3, "max": 3 },
+            "planet_orbit_radius_m": { "min": 3739946767500.0, "max": 16455765777000.0 },
+            "planet_eccentricity": { "min": 0.005, "max": 0.01 },
+            "planet_inclination_rad": { "min": 0.0, "max": 0.05235987755982989 },
+            "gas_giant_probability": 0.45
+          }
+        }
+      }
+    },
+    { "action": { "type": "set_scale_mode", "mode": "presentation" } },
+    { "action": { "type": "pause_time" } },
+    { "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 } },
+    {
+      "wait_frames_before": 30,
+      "action": { "type": "return_to_overview" }
+    }
+  ]
+}

@@ -42,12 +42,12 @@ pub(super) fn update_accretion_disks(
             orientation.z as f32,
             orientation.w as f32,
         );
-        // The proxy cube spans [-1, 1] on each axis. These display-unit scales make the
-        // volume a thin annular disk while keeping its shader coordinates dimensionless.
+        // The proxy cube spans [-1, 1] on each axis. Black-hole lensing needs extra vertical
+        // raster coverage for rays that sample the far side of the disk above and below its plane.
         let volume_scale = Vec3::new(
             outer_radius,
             outer_radius,
-            outer_radius * disk.profile.thickness_fraction,
+            outer_radius * disk.profile.lensing_proxy_half_height_fraction,
         );
         let camera_local = rotation.inverse()
             * (presentation.render_frame.camera_local_transform.translation - display_position)

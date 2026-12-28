@@ -1,7 +1,7 @@
 use super::seed::surface_seed;
 use super::star::blackbody_color_srgb;
 use crate::universe::{
-    BlackHoleAccretionDisk, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W, effective_temperature_k,
+    AccretionDiskState, BodyKind, BodyRecord, SOLAR_LUMINOSITY_W, effective_temperature_k,
 };
 use bevy::prelude::Color;
 
@@ -28,7 +28,7 @@ pub(in crate::presentation) struct CentralObjectPresentationInput {
     pub(in crate::presentation) effective_temperature_k: Option<f64>,
     pub(in crate::presentation) emitted_luminosity_w: Option<f64>,
     pub(in crate::presentation) presentation_illumination_luminosity_w: Option<f64>,
-    pub(in crate::presentation) black_hole_accretion_disk: Option<BlackHoleAccretionDisk>,
+    pub(in crate::presentation) accretion_disk: Option<AccretionDiskState>,
 }
 
 impl CentralObjectPresentationInput {
@@ -59,8 +59,15 @@ pub(in crate::presentation::scene) fn presentation_illumination_luminosity_w(
     if body.kind != BodyKind::NeutronStar {
         return Some(emitted_luminosity_w);
     }
-    let temperature_k = effective_temperature_k(emitted_luminosity_w, body.radius_m)?;
-    Some(emitted_luminosity_w.max(neutron_star_illumination_floor_luminosity_w(temperature_k)))
+    let intrinsic_luminosity_w = body.luminosity_w?;
+    let temperature_k = effective_temperature_k(intrinsic_luminosity_w, body.radius_m)?;
+    let surface_luminosity_w =
+        intrinsic_luminosity_w.max(neutron_star_illumination_floor_luminosity_w(temperature_k));
+    let disk_luminosity_w = body
+        .accretion_disk
+        .map_or(0.0, |disk| disk.bolometric_luminosity_w);
+    let total_luminosity_w = surface_luminosity_w + disk_luminosity_w;
+    total_luminosity_w.is_finite().then_some(total_luminosity_w)
 }
 
 fn neutron_star_illumination_floor_luminosity_w(temperature_k: f64) -> f64 {
@@ -117,16 +124,14 @@ pub(in crate::presentation) fn central_object_presentation_input(
     } else {
         None
     };
-    let black_hole_accretion_disk = if body.kind == BodyKind::BlackHole {
-        if body
-            .black_hole_accretion_disk
-            .is_some_and(|disk| !disk.is_valid())
-        {
+    let supports_accretion_disk = matches!(body.kind, BodyKind::NeutronStar | BodyKind::BlackHole);
+    let accretion_disk = if supports_accretion_disk {
+        if body.accretion_disk.is_some_and(|disk| !disk.is_valid()) {
             return None;
         }
-        body.black_hole_accretion_disk
+        body.accretion_disk
     } else {
-        if body.black_hole_accretion_disk.is_some() {
+        if body.accretion_disk.is_some() {
             return None;
         }
         None
@@ -147,6 +152,6 @@ pub(in crate::presentation) fn central_object_presentation_input(
         effective_temperature_k,
         emitted_luminosity_w: body.emitted_luminosity_w(),
         presentation_illumination_luminosity_w: presentation_illumination_luminosity_w(body),
-        black_hole_accretion_disk,
+        accretion_disk,
     })
 }

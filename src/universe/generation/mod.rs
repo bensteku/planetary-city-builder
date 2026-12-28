@@ -20,7 +20,7 @@ mod random;
 mod ring_validation;
 mod rings;
 mod spin;
-mod star_like_fixture;
+mod star_like_objects;
 mod stars;
 mod stellar_orbits;
 mod validation;

@@ -16,14 +16,25 @@ pub(in crate::universe::generation) fn enumerate_orbit_families(
     let mut candidates = Vec::with_capacity(stars.len() + frames.len());
     if star_count == 1 {
         if let Some(star) = stars.first() {
-            // Preserve the established single-star configured range and planet-count cap.
+            let mut radius_range_m = settings.planet_orbit_radius_m;
+            let mut maximum_planet_count = settings.planet_count.max;
+            if let Some(disk) = star.accretion_disk {
+                let clearance_radius_m =
+                    disk.outer_radius_m * settings.accretion_disks.planet_clearance_multiplier;
+                let minimum_axis_m = clearance_radius_m / (1.0 - settings.planet_eccentricity.max);
+                if !minimum_axis_m.is_finite() || minimum_axis_m > radius_range_m.max {
+                    return candidates;
+                }
+                radius_range_m.min = radius_range_m.min.max(minimum_axis_m);
+                maximum_planet_count = super::planet_capacity(radius_range_m, settings);
+            }
             candidates.push(PlanetOrbitParent {
                 family_id: OrbitalFamilyId::Circumstellar { host: star.id },
                 body: Some(star.id),
                 frame: None,
-                radius_range_m: settings.planet_orbit_radius_m,
+                radius_range_m,
                 plane_reference: None,
-                maximum_planet_count: settings.planet_count.max,
+                maximum_planet_count,
             });
         }
         return candidates;

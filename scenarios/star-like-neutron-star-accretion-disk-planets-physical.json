@@ -1,0 +1,33 @@
+{
+  "schema_version": 5,
+  "scenario_id": "star-like-neutron-star-accretion-disk-planets-physical",
+  "steps": [
+    {
+      "action": {
+        "type": "regenerate_system",
+        "seed": 2026122811,
+        "config": {
+          "star_like_object_fixture": "accreting_neutron_star",
+          "minor_moons": {
+            "count_per_planet": { "min": 0, "max": 0 }
+          },
+          "overrides": {
+            "planet_count": { "min": 2, "max": 2 },
+            "planet_orbit_radius_m": { "min": 523592547450.0, "max": 1795174448400.0 },
+            "planet_eccentricity": { "min": 0.005, "max": 0.01 },
+            "planet_inclination_rad": { "min": 0.0, "max": 0.05235987755982989 },
+            "gas_giant_probability": 0.45
+          }
+        }
+      }
+    },
+    { "action": { "type": "set_scale_mode", "mode": "physical" } },
+    { "action": { "type": "pause_time" } },
+    { "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 } },
+    {
+      "wait_frames_before": 30,
+      "action": { "type": "focus_body", "body_id": "system-1/star" }
+    },
+    { "action": { "type": "zoom_camera", "wheel_steps": -4.0 } }
+  ]
+}

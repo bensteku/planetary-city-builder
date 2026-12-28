@@ -41,6 +41,8 @@ impl GenerationConfig {
         };
         let overrides = &self.overrides;
         let stellar_population = resolve_stellar_population(self.stellar_population, overrides)?;
+        let star_like_object_weights = self.star_like_object_weights.normalized()?;
+        self.accretion_disks.validate()?;
         validate_gas_giant_appearance(self.gas_giant_appearance)?;
         self.habitability_screen
             .validate()
@@ -120,6 +122,8 @@ impl GenerationConfig {
             .unwrap_or_else(|| blend_planetary_orbit_settings(profiles, weights));
         let resolved = ResolvedGenerationConfig {
             star_like_object_fixture: self.star_like_object_fixture,
+            star_like_object_weights,
+            accretion_disks: self.accretion_disks,
             profile_weights: normalized_profile_weights,
             stellar_population,
             gas_giant_appearance: self.gas_giant_appearance,
@@ -199,6 +203,20 @@ impl GenerationConfig {
             force_innermost_gas_giant_ring: overrides.force_innermost_gas_giant_ring,
             star_count_probabilities,
         };
+
+        if resolved.star_like_object_fixture.is_none()
+            && resolved.star_count.min == 1
+            && (overrides.star_mass_kg.is_some()
+                || overrides.star_radius_multiplier.is_some()
+                || overrides.star_luminosity_multiplier.is_some()
+                || overrides.star_spin_period_s.is_some())
+            && (star_like_object_weights.brown_dwarf > 0.0
+                || star_like_object_weights.white_dwarf > 0.0
+                || star_like_object_weights.neutron_star > 0.0
+                || star_like_object_weights.black_hole > 0.0)
+        {
+            return Err(GenerationConfigError::IncompatibleStarLikeObjectOverrides);
+        }
 
         validate_count("star", resolved.star_count, MAX_STARS)?;
         if resolved.star_count.min == 0 {
