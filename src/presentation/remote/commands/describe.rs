@@ -159,7 +159,7 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; overlay visibility and potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
+                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; UI-overlay mode and visibility, potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
             },
             "game.habitability": {
                 "params": {
@@ -193,8 +193,8 @@ pub(in crate::presentation::remote) fn describe(
         "keyboard_shortcuts": {
             "Escape": "in overview, clear the selection; outside overview, return to overview",
             "S": "cycle active visual scale mode: adaptive -> presentation -> physical -> adaptive; while focused on a minor moon, apply the mode immediately and smoothly retarget the camera",
-            "U": "toggle selection and orbit indicators",
-            "H": "toggle the potential-habitability overlay; it is drawn in overview while UI overlays are shown",
+            "U": "cycle selection and orbit indicators through all, without minor-moon orbits, and hidden; starts without minor-moon orbits",
+            "H": "toggle the potential-habitability overlay independently of U and camera focus; visible while its screen data is current",
             "I": "aim the camera at the next star or major planet ordered by orbit extent, wrapping to the first; minor moons are skipped",
             "T": "cycle simulation speed: 1, 3, 60, 3600, 21600, 43200, 86400, 604800 simulated seconds per real second; does not resume a paused clock",
             "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",

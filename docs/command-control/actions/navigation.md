@@ -15,6 +15,6 @@ This page covers `orbit_camera`, `pan_camera`, `zoom_camera`, `focus_body`, `loo
 
 `cycle_scale_mode` advances through `adaptive`, `presentation` and `physical`. `set_scale_mode` selects one directly. Changing the mode while a minor moon is focused applies the mode and retargets the camera smoothly; focusing a minor moon by itself preserves the current mode.
 
-`toggle_ui_overlays` shows or hides selection and orbit indicators. It does not hide body presentation cues such as the unresolved-body marker.
+`toggle_ui_overlays` cycles through `all_indicators`, `without_minor_moon_orbits` and `hidden`. The first mode shows selection and every body and frame orbit indicator. The second keeps the selection indicator and all other orbit indicators, while hiding only `MinorMoon` body orbits. The third hides selection and orbit indicators. The game starts in `without_minor_moon_orbits`. This action does not hide body presentation cues such as unresolved-body markers or the independently controlled habitability overlay. `game.inspect` returns the current `ui_overlay_mode`; its existing `ui_overlays_visible` field remains true for the first two modes and false for `hidden`.
 
 Keyboard bindings that submit these actions are listed in the [development key toggles reference](../../dev-key-toggles.md).

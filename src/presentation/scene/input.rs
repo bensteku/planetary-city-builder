@@ -75,7 +75,7 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
     }
 
     if keyboard.just_pressed(KeyCode::KeyU) {
-        actions.push_local(GameAction::ToggleUiOverlays);
+        actions.push_local(GameAction::CycleUiOverlayMode);
     }
 
     if keyboard.just_pressed(KeyCode::KeyH) {

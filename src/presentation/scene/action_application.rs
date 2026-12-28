@@ -214,16 +214,8 @@ pub(in crate::presentation::scene) fn apply_game_action(
         }
         GameAction::ReturnToOverview => navigation.return_to_overview(),
         GameAction::ClearSelection => navigation.clear_selection(),
-        GameAction::ToggleUiOverlays => {
-            ui_overlays.visible = !ui_overlays.visible;
-            info!(
-                "UI overlays: {}",
-                if ui_overlays.visible {
-                    "shown"
-                } else {
-                    "hidden"
-                }
-            );
+        GameAction::CycleUiOverlayMode => {
+            info!("UI overlay mode: {}", ui_overlays.cycle().as_str());
         }
         GameAction::ToggleHabitabilityOverlay => {
             let enabled = habitability_overlay.toggle();

@@ -67,13 +67,16 @@ pub(super) fn update_orbit_visuals(
         .filter(|focused| matches!(focused.kind, BodyKind::RockyMoon | BodyKind::IcyMoon))
         .map(|focused| focused.presentation_orbit_scale_factor)
         .filter(|scale| scale.is_finite() && *scale > 0.0);
-    let visible_body_count = if ui_overlays.visible {
+    let visible_body_count = if ui_overlays.mode.shows_orbit_indicators() {
         presentation.bodies.len()
     } else {
         0
     };
     for index in 0..visible_body_count {
         let body_link = &presentation.bodies[index];
+        if body_link.kind == BodyKind::MinorMoon && !ui_overlays.mode.shows_minor_moon_orbits() {
+            continue;
+        }
         let Ok(body) = body_records.get(body_link.domain_entity) else {
             continue;
         };
@@ -219,7 +222,7 @@ pub(super) fn update_orbit_visuals(
         gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));
     }
 
-    let visible_frame_count = if ui_overlays.visible {
+    let visible_frame_count = if ui_overlays.mode.shows_orbit_indicators() {
         presentation.frames.len()
     } else {
         0

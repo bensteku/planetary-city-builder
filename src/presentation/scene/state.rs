@@ -21,14 +21,49 @@ pub(in crate::presentation::scene) struct SelectionIndicator {
     pub(in crate::presentation::scene) hidden_handle: Handle<GizmoAsset>,
 }
 
-#[derive(Resource)]
-pub(in crate::presentation) struct UiOverlayState {
-    pub(in crate::presentation) visible: bool,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::presentation) enum UiOverlayMode {
+    AllIndicators,
+    #[default]
+    WithoutMinorMoonOrbits,
+    Hidden,
 }
 
-impl Default for UiOverlayState {
-    fn default() -> Self {
-        Self { visible: true }
+impl UiOverlayMode {
+    pub(in crate::presentation) fn as_str(self) -> &'static str {
+        match self {
+            Self::AllIndicators => "all_indicators",
+            Self::WithoutMinorMoonOrbits => "without_minor_moon_orbits",
+            Self::Hidden => "hidden",
+        }
+    }
+
+    pub(in crate::presentation) fn shows_selection_indicator(self) -> bool {
+        self != Self::Hidden
+    }
+
+    pub(in crate::presentation) fn shows_orbit_indicators(self) -> bool {
+        self != Self::Hidden
+    }
+
+    pub(in crate::presentation) fn shows_minor_moon_orbits(self) -> bool {
+        self == Self::AllIndicators
+    }
+}
+
+#[derive(Resource, Default)]
+pub(in crate::presentation) struct UiOverlayState {
+    pub(in crate::presentation) mode: UiOverlayMode,
+}
+
+impl UiOverlayState {
+    pub(in crate::presentation) fn cycle(&mut self) -> UiOverlayMode {
+        self.mode = match self.mode {
+            UiOverlayMode::AllIndicators => UiOverlayMode::WithoutMinorMoonOrbits,
+            UiOverlayMode::WithoutMinorMoonOrbits => UiOverlayMode::Hidden,
+            UiOverlayMode::Hidden => UiOverlayMode::AllIndicators,
+        };
+        self.mode
     }
 }
 

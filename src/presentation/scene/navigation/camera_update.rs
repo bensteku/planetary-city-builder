@@ -68,7 +68,7 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
 
     let (indicator_transform, indicator_visibility, indicator_gizmo, indicator) =
         &mut *selection_indicator;
-    if !ui_overlays.visible {
+    if !ui_overlays.mode.shows_selection_indicator() {
         set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
         return;
     }

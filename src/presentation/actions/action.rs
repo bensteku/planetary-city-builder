@@ -64,7 +64,8 @@ pub(crate) enum GameAction {
     },
     ReturnToOverview,
     ClearSelection,
-    ToggleUiOverlays,
+    #[serde(rename = "toggle_ui_overlays")]
+    CycleUiOverlayMode,
     ToggleHabitabilityOverlay,
     CycleScaleMode,
     CycleSimulationSpeed,
@@ -144,7 +145,7 @@ impl GameAction {
             | Self::RegenerateMinorBodyAppearance { .. }
             | Self::ReturnToOverview
             | Self::ClearSelection
-            | Self::ToggleUiOverlays
+            | Self::CycleUiOverlayMode
             | Self::ToggleHabitabilityOverlay
             | Self::CycleScaleMode
             | Self::CycleSimulationSpeed

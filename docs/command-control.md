@@ -28,7 +28,7 @@ Every request uses an outer envelope like this example:
 | Method | `params` shape | Purpose |
 |---|---|---|
 | `game.describe` | `{}` | Runtime method, unit, setting and inspection metadata. |
-| `game.inspect` | `{"schema_version":5}` | Read-only current scene and simulation state, including habitability overlay state and bounded summaries. |
+| `game.inspect` | `{"schema_version":5}` | Read-only current scene and simulation state, including UI-overlay mode, habitability overlay state and bounded summaries. |
 | `game.habitability` | `{"schema_version":5,"family_id":{...},"cell_start":0,"cell_count":256}` | Read a bounded row-major slice of one family grid. `cell_count` must be 1–1,024. |
 | `game.action` | `{"schema_version":5,"request_id":"unique-id","action":{...}}` | Submit one typed action. |
 | `game.command_status` | `{"schema_version":5,"request_id":"id"}` or `{"schema_version":5,"request_ids":["id",...]}` | Read queued, completed, rejected or unknown results. Batch requests accept 1–128 IDs. |

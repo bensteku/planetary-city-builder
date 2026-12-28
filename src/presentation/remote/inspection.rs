@@ -457,7 +457,8 @@ pub(super) fn inspect_scene(
             "brightness": ambient_light.brightness
         },
         "commands": {"pending": queue.pending_count()},
-        "ui_overlays_visible": ui_overlays.visible,
+        "ui_overlay_mode": ui_overlays.mode.as_str(),
+        "ui_overlays_visible": ui_overlays.mode.shows_selection_indicator(),
         "habitability": habitability_inspection_json(habitability_screen, habitability_overlay),
         "system": {
             "id": metadata.id,
