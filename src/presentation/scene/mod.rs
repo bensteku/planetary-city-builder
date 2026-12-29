@@ -19,6 +19,7 @@ mod input;
 mod milky_way;
 mod minor_body_regeneration;
 mod navigation;
+mod nebulae;
 mod orbit_visuals;
 mod other_galaxies;
 mod physical_record_edits;
@@ -259,6 +260,7 @@ impl Plugin for SystemScenePlugin {
                     milky_way::update_milky_way_layer_transform,
                     andromeda::update_andromeda_layer_transform,
                     other_galaxies::update_other_galaxy_layer_transforms,
+                    nebulae::update_nebula_layer_transforms,
                 )
                     .after(navigation::update_navigation_camera),
             );

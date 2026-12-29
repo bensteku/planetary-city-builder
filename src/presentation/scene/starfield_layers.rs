@@ -1,4 +1,4 @@
-use super::{andromeda, milky_way, other_galaxies, starfield_view::StarfieldViewConfig};
+use super::{andromeda, milky_way, nebulae, other_galaxies, starfield_view::StarfieldViewConfig};
 use bevy::prelude::*;
 
 pub(super) fn spawn_starfield_layers(
@@ -21,4 +21,5 @@ pub(super) fn spawn_starfield_layers(
     );
     andromeda::spawn_andromeda_layer(commands, meshes, materials, camera_entity);
     other_galaxies::spawn_other_galaxy_layers(commands, meshes, materials, camera_entity);
+    nebulae::spawn_nebula_layers(commands, meshes, materials, camera_entity);
 }

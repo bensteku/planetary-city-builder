@@ -12,6 +12,9 @@ pub enum StarfieldFixtureId {
     M32,
     M110,
     Triangulum,
+    M42,
+    M8,
+    CarinaNebula,
 }
 
 impl StarfieldFixtureId {
@@ -25,6 +28,9 @@ impl StarfieldFixtureId {
             Self::M32 => "M32",
             Self::M110 => "M110",
             Self::Triangulum => "Triangulum Galaxy",
+            Self::M42 => "Orion Nebula (M42)",
+            Self::M8 => "Lagoon Nebula (M8)",
+            Self::CarinaNebula => "Carina Nebula",
         }
     }
 }
@@ -56,7 +62,7 @@ struct FixtureDefinition {
 
 // Position values are fixed fixture data only. Synthetic population sampling stores no catalog
 // positions. Galactic coordinates use the frame convention documented by StarfieldPositionM.
-const FIXTURE_DEFINITIONS: [FixtureDefinition; 8] = [
+const FIXTURE_DEFINITIONS: [FixtureDefinition; 11] = [
     FixtureDefinition {
         id: StarfieldFixtureId::Sol,
         galactic_longitude_deg: 0.0,
@@ -111,6 +117,27 @@ const FIXTURE_DEFINITIONS: [FixtureDefinition; 8] = [
         galactic_longitude_deg: 133.6102,
         galactic_latitude_deg: -31.3307,
         distance_from_sol_pc: 809_000.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::M42,
+        galactic_longitude_deg: 209.01,
+        galactic_latitude_deg: -19.4,
+        distance_from_sol_pc: 460.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::M8,
+        galactic_longitude_deg: 5.9575,
+        galactic_latitude_deg: -1.1667,
+        distance_from_sol_pc: 1_595.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::CarinaNebula,
+        galactic_longitude_deg: 287.60158,
+        galactic_latitude_deg: -0.64452,
+        distance_from_sol_pc: 2_300.0,
         representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
     },
 ];
