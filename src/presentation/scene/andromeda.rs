@@ -65,7 +65,12 @@ pub(super) fn update_andromeda_layer_transform(
         return;
     }
 
-    let (view_input, fixture) = starfield_view.andromeda_fixture_input();
+    let Some((view_input, fixture)) =
+        starfield_view.fixture_for_view(crate::starfield::StarfieldFixtureId::Andromeda)
+    else {
+        *layer.1 = Visibility::Hidden;
+        return;
+    };
     let Some(offset) = fixture
         .position_m
         .offset_from(view_input.observer_position_m)

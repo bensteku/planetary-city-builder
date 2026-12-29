@@ -113,7 +113,13 @@ pub(super) fn andromeda_profile_mesh() -> Mesh {
             positions.push(point.extend(0.0).to_array());
             normals.push([0.0, 0.0, 1.0]);
             uvs.push((point * 0.5 + Vec2::splat(0.5)).to_array());
-            colors.push(surface_emission(point).extend(1.0).to_array());
+            let edge_variation = 0.18 * (outer_edge_radius(angle) - 1.0);
+            let opacity = 1.0 - smootherstep(0.64 + edge_variation, 1.0, radius);
+            colors.push(
+                (surface_emission(point) * opacity)
+                    .extend(opacity)
+                    .to_array(),
+            );
         }
     }
 
@@ -212,4 +218,9 @@ fn gas_region_emission(point: Vec2) -> Vec3 {
 fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
     let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+fn smootherstep(edge0: f32, edge1: f32, value: f32) -> f32 {
+    let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }

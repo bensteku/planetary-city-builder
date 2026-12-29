@@ -20,6 +20,7 @@ mod milky_way;
 mod minor_body_regeneration;
 mod navigation;
 mod orbit_visuals;
+mod other_galaxies;
 mod physical_record_edits;
 mod position_update;
 mod presentation_layout;
@@ -36,6 +37,7 @@ mod ring_wake_field;
 mod ring_wakes;
 mod screen_space_cues;
 mod setup;
+mod starfield_layers;
 mod starfield_view;
 mod state;
 mod stellar_eclipse;
@@ -256,6 +258,7 @@ impl Plugin for SystemScenePlugin {
                 (
                     milky_way::update_milky_way_layer_transform,
                     andromeda::update_andromeda_layer_transform,
+                    other_galaxies::update_other_galaxy_layer_transforms,
                 )
                     .after(navigation::update_navigation_camera),
             );

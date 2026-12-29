@@ -78,7 +78,7 @@ impl StarfieldPresentationSettings {
 pub struct StarfieldViewConfig {
     synthetic_stars: Arc<[SyntheticBackgroundStar]>,
     sol_fixture: StarfieldFixture,
-    andromeda_fixture: StarfieldFixture,
+    fixtures: Arc<[StarfieldFixture]>,
     view_input: StarfieldViewInput,
     direction_index: Arc<StarfieldDirectionIndex>,
     settings: StarfieldPresentationSettings,
@@ -105,12 +105,7 @@ impl StarfieldViewConfig {
             .copied()
             .find(|fixture| fixture.id == StarfieldFixtureId::Sol)
             .expect("a valid generated starfield contains its Sol fixture");
-        let andromeda_fixture = generated
-            .fixtures
-            .iter()
-            .copied()
-            .find(|fixture| fixture.id == StarfieldFixtureId::Andromeda)
-            .expect("a valid generated starfield contains its Andromeda fixture");
+        let fixtures: Arc<[StarfieldFixture]> = generated.fixtures.into();
         let mapping = settings.point_mapping();
         let synthetic_stars: Arc<[SyntheticBackgroundStar]> = generated
             .synthetic_stars
@@ -126,7 +121,7 @@ impl StarfieldViewConfig {
         Ok(Self {
             synthetic_stars,
             sol_fixture,
-            andromeda_fixture,
+            fixtures,
             view_input,
             direction_index,
             settings,
@@ -156,8 +151,15 @@ impl StarfieldViewConfig {
         (self.view_input, self.settings.milky_way_intensity_scale)
     }
 
-    pub(super) fn andromeda_fixture_input(&self) -> (StarfieldViewInput, StarfieldFixture) {
-        (self.view_input, self.andromeda_fixture)
+    pub(super) fn fixture_for_view(
+        &self,
+        fixture_id: StarfieldFixtureId,
+    ) -> Option<(StarfieldViewInput, StarfieldFixture)> {
+        self.fixtures
+            .iter()
+            .copied()
+            .find(|fixture| fixture.id == fixture_id)
+            .map(|fixture| (self.view_input, fixture))
     }
 }
 

@@ -1,7 +1,6 @@
 use super::accretion_disk_setup::spawn_accretion_disk_proxy;
 use super::regeneration::StarPresentationAssets;
 use super::{
-    andromeda,
     appearance::{
         AccretionDiskMaterial, AccretionDiskVisualProfile, NeutronStarPulsarProfile,
         PulsarBeamMaterial, RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
@@ -18,8 +17,8 @@ use super::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
         STAR_STREAMER_FAN_COUNT, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
-    milky_way,
     screen_space_cues::spawn_screen_space_cue_mesh,
+    starfield_layers,
     starfield_view::StarfieldViewConfig,
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState,
@@ -131,21 +130,13 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         ))
         .id();
     if let Some(starfield_view) = starfield_view.as_deref() {
-        let (view_input, intensity_scale) = starfield_view.milky_way_layer_input();
-        milky_way::spawn_milky_way_layer(
+        starfield_layers::spawn_starfield_layers(
             &mut commands,
             &mut meshes,
             &mut standard_materials,
             camera_entity,
             camera_transform,
-            view_input,
-            intensity_scale,
-        );
-        andromeda::spawn_andromeda_layer(
-            &mut commands,
-            &mut meshes,
-            &mut standard_materials,
-            camera_entity,
+            starfield_view,
         );
     }
 }
