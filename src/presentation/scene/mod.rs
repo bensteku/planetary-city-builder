@@ -34,6 +34,7 @@ mod ring_wake_field;
 mod ring_wakes;
 mod screen_space_cues;
 mod setup;
+mod starfield_view;
 mod state;
 mod stellar_eclipse;
 mod stellar_shadow;
@@ -42,6 +43,10 @@ mod system_generation;
 #[cfg(test)]
 mod tests;
 mod unresolved_visibility;
+
+pub use starfield_view::{
+    StarfieldPresentationSettings, StarfieldViewConfig, StarfieldViewConfigError,
+};
 
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
 use crate::universe::SandboxClock;
@@ -152,6 +157,7 @@ pub(super) use unresolved_visibility::{
 #[derive(Default)]
 pub struct SystemScenePlugin {
     debug_ring_plane_moon_startup: bool,
+    starfield_view: Option<starfield_view::StarfieldViewConfig>,
 }
 
 impl SystemScenePlugin {
@@ -159,10 +165,21 @@ impl SystemScenePlugin {
         self.debug_ring_plane_moon_startup = true;
         self
     }
+
+    pub fn with_starfield_view(
+        mut self,
+        starfield_view: starfield_view::StarfieldViewConfig,
+    ) -> Self {
+        self.starfield_view = Some(starfield_view);
+        self
+    }
 }
 
 impl Plugin for SystemScenePlugin {
     fn build(&self, app: &mut App) {
+        if let Some(starfield_view) = &self.starfield_view {
+            app.insert_resource(starfield_view.clone());
+        }
         app.insert_resource(GlobalAmbientLight {
             color: Color::srgb(
                 DEFAULT_AMBIENT_COLOR_SRGB[0],
@@ -185,6 +202,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<StellarShadowIndex>()
         .init_resource::<PendingSystemReplacement>()
         .init_resource::<RegenerationDiagnostics>()
+        .init_resource::<screen_space_cues::DistantCueInputs>()
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
         .add_plugins(MaterialPlugin::<StarSurfaceMaterial>::default())
         .add_plugins(MaterialPlugin::<StarAtmosphereMaterial>::default())
@@ -222,7 +240,12 @@ impl Plugin for SystemScenePlugin {
         )
         .add_systems(
             PostUpdate,
-            screen_space_cues::update_screen_space_cues.after(TransformSystems::Propagate),
+            (
+                starfield_view::update_distant_starfield_candidates,
+                screen_space_cues::update_screen_space_cues,
+            )
+                .chain()
+                .after(TransformSystems::Propagate),
         );
 
         if self.debug_ring_plane_moon_startup {

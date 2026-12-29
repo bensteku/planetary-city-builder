@@ -3,7 +3,11 @@ use bevy::{
     prelude::*,
 };
 use planetary_city_builder::{
-    presentation::SystemScenePlugin,
+    presentation::{StarfieldPresentationSettings, StarfieldViewConfig, SystemScenePlugin},
+    starfield::{
+        STARFIELD_POPULATION_FIT_VERSION, STARFIELD_PROTOTYPE_VIEW_INPUT, SphericalStarfieldBounds,
+        StarfieldDistanceRangeM, StarfieldGenerationSettings, generate_starfield,
+    },
     universe::{
         ASTRONOMICAL_UNIT_M, CountRange, DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig,
         SystemId, ValueRange, generate_system, install_generated_system,
@@ -13,6 +17,36 @@ use planetary_city_builder::{
 const STARTUP_SYSTEM_SEED: u64 = 1225;
 // Seed 453 gives a 4.50 AU S-type binary for close companion viewing.
 const BINARY_EVALUATION_SEED: u64 = 453;
+const STARTUP_STARFIELD_SEED_DOMAIN: u64 = 0x5354_4152_4649_454c;
+/// Physical meters per parsec, used to express provisional generation distances in starfield meters.
+const METERS_PER_PARSEC: f64 = 3.085_677_581_491_367e16;
+
+// Prototype-only global-generation inputs. These are tuning starting points, not world limits.
+const PROVISIONAL_STARFIELD_GENERATION_SETTINGS: StarfieldGenerationSettings =
+    StarfieldGenerationSettings {
+        bounds: SphericalStarfieldBounds {
+            playable_radius_m: 10.0 * METERS_PER_PARSEC,
+            background_gap_m: 5.0 * METERS_PER_PARSEC,
+        },
+        source_count: 24_000,
+        population_fit_version: STARFIELD_POPULATION_FIT_VERSION,
+        origin_distance_from_sol_m: StarfieldDistanceRangeM::new(0.0, 10.0 * METERS_PER_PARSEC),
+        background_distance_from_origin_m: StarfieldDistanceRangeM::new(
+            15.0 * METERS_PER_PARSEC,
+            100_000.0 * METERS_PER_PARSEC,
+        ),
+    };
+
+const PROVISIONAL_STARFIELD_PRESENTATION_SETTINGS: StarfieldPresentationSettings =
+    StarfieldPresentationSettings {
+        reference_magnitude_g: 10.0,
+        intensity_at_reference: 100.0,
+        maximum_intensity: 800.0,
+        minimum_visible_intensity: 0.01,
+        point_diameter_px: 1.0,
+        maximum_candidates_examined: 24_000,
+        maximum_rendered_cues: 12_000,
+    };
 
 fn main() {
     let options = match parse_args() {
@@ -29,6 +63,17 @@ fn main() {
     };
     let generated_system = generate_system(SystemId(1), seed, &generation_config)
         .expect("the default system configuration is valid");
+    let generated_starfield = generate_starfield(
+        seed ^ STARTUP_STARFIELD_SEED_DOMAIN,
+        PROVISIONAL_STARFIELD_GENERATION_SETTINGS,
+    )
+    .expect("the provisional starfield generation settings are valid");
+    let starfield_view = StarfieldViewConfig::new(
+        generated_starfield,
+        STARFIELD_PROTOTYPE_VIEW_INPUT,
+        PROVISIONAL_STARFIELD_PRESENTATION_SETTINGS,
+    )
+    .expect("the generated starfield and prototype view are valid");
     let window_title = match options.evaluation_system {
         Some(EvaluationSystem::Binary) => "Planetary City-Builder | Binary Evaluation",
         Some(EvaluationSystem::Ternary) => "Planetary City-Builder | Ternary Evaluation",
@@ -52,7 +97,7 @@ fn main() {
 
     install_generated_system(app.world_mut(), generated_system)
         .expect("install the generated system into the app world");
-    let mut scene_plugin = SystemScenePlugin::default();
+    let mut scene_plugin = SystemScenePlugin::default().with_starfield_view(starfield_view);
     if options.debug_ring_plane_moon {
         scene_plugin = scene_plugin.with_debug_ring_plane_moon_startup();
     }

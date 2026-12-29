@@ -1,3 +1,13 @@
+mod mesh;
+mod point_source;
+
+use self::mesh::{
+    CueRenderView, append_point_source_cue, clear_point_source_cues, clip_to_screen,
+    finish_point_source_cues, reset_point_source_cues,
+};
+use self::point_source::{
+    DistantPointSourceRenderInputs, PointSourceIdentity, PointSourceRenderInput,
+};
 use super::stellar_eclipse::{
     CameraEclipseView, STAR_POINT_FADE_START_DIAMETER_PX, stellar_point_visibility_from_camera,
 };
@@ -14,10 +24,15 @@ use crate::presentation::DisplayScale;
 use crate::universe::{
     ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, GeneratedSystemMetadata, SOLAR_LUMINOSITY_W,
 };
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::NoFrustumCulling;
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
+
+pub(super) use mesh::{ScreenSpaceCueMesh, ScreenSpaceCueScratch, spawn_screen_space_cue_mesh};
+#[allow(unused_imports)]
+pub(in crate::presentation) use point_source::{
+    DistantPointSourceRenderInputs as DistantCueInputs, PointSourceIdentity as CueSourceIdentity,
+    PointSourceRenderInput as CueRenderInput, SyntheticStarPointMapping, actual_system_point_input,
+    synthetic_star_linear_intensity, synthetic_star_point_input,
+};
 
 pub(in crate::presentation) const STAR_POINT_FADE_END_DIAMETER_PX: f32 = 1.5;
 const STAR_POINT_DISTANCE_ATTENUATION_EXPONENT: f64 = 0.125;
@@ -30,55 +45,13 @@ const STAR_POINT_REFERENCE_DISTANCE_DISPLAY_UNITS: f64 =
     ASTRONOMICAL_UNIT_M / DisplayScale::METERS_PER_DISPLAY_UNIT;
 pub(in crate::presentation) const STAR_POINT_CUE_DIAMETER_PX: f32 = 1.0;
 
-#[derive(Component)]
-pub(super) struct ScreenSpaceCueMesh;
-
-#[derive(Clone, Copy)]
-struct ScreenSpaceCue {
-    corners: [Vec3; 4],
-    screen_center: Vec2,
-    depth: f32,
-    body_index: usize,
-    linear_color: Vec3,
-}
-
-#[derive(Default)]
-pub(super) struct ScreenSpaceCueScratch {
-    cues: Vec<ScreenSpaceCue>,
-    mesh_has_renderable_cues: bool,
-}
-
-pub(super) fn spawn_screen_space_cue_mesh(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let mesh = meshes.add(empty_cue_mesh());
-    let material = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        alpha_mode: AlphaMode::Add,
-        cull_mode: None,
-        unlit: true,
-        fog_enabled: false,
-        ..default()
-    });
-    commands.spawn((
-        Name::new("screen-space stellar and reflected cues"),
-        ScreenSpaceCueMesh,
-        Mesh3d(mesh),
-        MeshMaterial3d(material),
-        Transform::IDENTITY,
-        Visibility::Visible,
-        NoFrustumCulling,
-    ));
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_screen_space_cues(
     camera: SceneCameraSingle,
     window: PrimaryWindowSingle,
     cue_mesh: Single<&Mesh3d, With<ScreenSpaceCueMesh>>,
     metadata: Res<GeneratedSystemMetadata>,
+    distant_sources: Res<DistantPointSourceRenderInputs>,
     body_records: Query<&BodyRecord>,
     mut presentation: ResMut<PresentationState>,
     mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
@@ -90,14 +63,13 @@ pub(super) fn update_screen_space_cues(
     let viewport = camera
         .physical_viewport_size()
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
-    let viewport_height = viewport.y as f32;
-    scratch.cues.clear();
+    reset_point_source_cues(&mut scratch);
     for body in &mut presentation.bodies {
         body.stellar_point_cue_linear_intensity = 0.0;
         body.stellar_camera_visibility = 1.0;
     }
     if viewport.x == 0 || viewport.y == 0 {
-        clear_mesh_if_cues_were_present(&cue_mesh.0, &mut meshes, &mut scratch);
+        clear_point_source_cues(&cue_mesh, &mut meshes, &mut scratch);
         return;
     }
 
@@ -116,12 +88,22 @@ pub(super) fn update_screen_space_cues(
     };
     let tangent_half_fov = (vertical_fov(projection) * 0.5).tan();
     if !tangent_half_fov.is_finite() || tangent_half_fov <= 0.0 {
-        clear_mesh_if_cues_were_present(&cue_mesh.0, &mut meshes, &mut scratch);
+        clear_point_source_cues(&cue_mesh, &mut meshes, &mut scratch);
         return;
     }
+    let cue_view = CueRenderView {
+        camera_position,
+        camera_forward,
+        camera_right,
+        camera_up,
+        clip_from_world,
+        viewport,
+        tangent_half_fov,
+    };
 
     for body_index in 0..presentation.bodies.len() {
         let body = &presentation.bodies[body_index];
+        let body_id = body.body_id;
         let body_kind = body.kind;
         let domain_entity = body.domain_entity;
         let marker_alpha = body.unresolved_marker_alpha;
@@ -211,48 +193,33 @@ pub(super) fn update_screen_space_cues(
             continue;
         };
         let marker_center = center + to_camera * (body_radius * 1.05 + depth * 1.0e-5);
-        let half_size_world =
-            world_half_size_for_pixels(depth, tangent_half_fov, cue_diameter_px, viewport_height);
-        if !half_size_world.is_finite() || half_size_world <= 0.0 {
+        let Some(input) = PointSourceRenderInput::new(
+            PointSourceIdentity::SystemBody(body_id),
+            marker_center,
+            cue_color,
+            cue_weight * cue_intensity,
+            cue_diameter_px,
+        ) else {
             continue;
-        }
-        let screen_center = clip_to_screen(clip_center, viewport);
-        let color = cue_color * (cue_weight * cue_intensity);
-        if !screen_center.is_finite() || !color.is_finite() {
-            continue;
-        }
-        scratch.cues.push(ScreenSpaceCue {
-            corners: [
-                marker_center - camera_right * half_size_world - camera_up * half_size_world,
-                marker_center + camera_right * half_size_world - camera_up * half_size_world,
-                marker_center + camera_right * half_size_world + camera_up * half_size_world,
-                marker_center - camera_right * half_size_world + camera_up * half_size_world,
-            ],
-            screen_center,
-            depth,
-            body_index,
-            linear_color: color,
-        });
+        };
+        append_point_source_cue(input, cue_view, &mut scratch);
     }
 
-    scratch.cues.sort_unstable_by(|left, right| {
-        left.screen_center
-            .x
-            .total_cmp(&right.screen_center.x)
-            .then_with(|| left.screen_center.y.total_cmp(&right.screen_center.y))
-            .then_with(|| left.depth.total_cmp(&right.depth))
-            .then_with(|| left.body_index.cmp(&right.body_index))
-    });
-    if scratch.cues.is_empty() {
-        clear_mesh_if_cues_were_present(&cue_mesh.0, &mut meshes, &mut scratch);
-        return;
+    let mut rendered_distant_cues = 0;
+    for input in distant_sources
+        .inputs
+        .iter()
+        .copied()
+        .take(distant_sources.maximum_candidates_examined)
+    {
+        if rendered_distant_cues >= distant_sources.maximum_rendered_cues {
+            break;
+        }
+        rendered_distant_cues +=
+            usize::from(append_point_source_cue(input, cue_view, &mut scratch));
     }
-    let Some(mut mesh) = meshes.get_mut(&cue_mesh.0) else {
-        scratch.mesh_has_renderable_cues = false;
-        return;
-    };
-    write_mesh(&mut mesh, &scratch.cues, -camera_forward);
-    scratch.mesh_has_renderable_cues = true;
+
+    finish_point_source_cues(&cue_mesh, &mut meshes, &mut scratch, camera_forward);
 }
 
 fn point_source_cue_inputs(
@@ -311,23 +278,6 @@ fn stellar_point_cue_intensity(luminosity_w: f64, view_distance_display_units: f
         .exp() as f32
 }
 
-fn world_half_size_for_pixels(
-    depth: f32,
-    tangent_half_fov: f32,
-    diameter_px: f32,
-    viewport_height: f32,
-) -> f32 {
-    depth * tangent_half_fov * diameter_px / viewport_height
-}
-
-fn clip_to_screen(clip_position: Vec4, viewport: UVec2) -> Vec2 {
-    let ndc = clip_position.truncate().truncate() / clip_position.w;
-    Vec2::new(
-        (ndc.x * 0.5 + 0.5) * viewport.x as f32,
-        (0.5 - ndc.y * 0.5) * viewport.y as f32,
-    )
-}
-
 fn linear_color(color_srgb: [f32; 3]) -> Vec3 {
     let color = Color::srgb(color_srgb[0], color_srgb[1], color_srgb[2]).to_linear();
     Vec3::new(color.red, color.green, color.blue)
@@ -338,101 +288,10 @@ fn smoothstep01(value: f32) -> f32 {
     amount * amount * (3.0 - 2.0 * amount)
 }
 
-fn empty_cue_mesh() -> Mesh {
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    );
-    set_empty_cue_geometry(&mut mesh);
-    mesh
-}
-
-fn set_empty_cue_geometry(mesh: &mut Mesh) {
-    // Keep a valid mesh asset while no cues are visible; degenerate triangles emit no fragments.
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0; 3]; 4]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4]);
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_UV_0,
-        vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0; 4]; 4]);
-    mesh.insert_indices(Indices::U32(vec![0, 1, 2, 0, 2, 3]));
-}
-
-fn clear_mesh_if_cues_were_present(
-    mesh_handle: &Handle<Mesh>,
-    meshes: &mut Assets<Mesh>,
-    scratch: &mut ScreenSpaceCueScratch,
-) {
-    if !scratch.mesh_has_renderable_cues {
-        return;
-    }
-    if let Some(mut mesh) = meshes.get_mut(mesh_handle) {
-        set_empty_cue_geometry(&mut mesh);
-    }
-    scratch.mesh_has_renderable_cues = false;
-}
-
-fn write_mesh(mesh: &mut Mesh, cues: &[ScreenSpaceCue], normal: Vec3) {
-    // Attribute edits do not refresh Bevy's mesh AABB; the entity opts out of frustum culling.
-    let vertex_count = cues.len() * 4;
-    let Some(VertexAttributeValues::Float32x3(positions)) =
-        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
-    else {
-        return;
-    };
-    positions.clear();
-    positions.reserve(vertex_count);
-    for cue in cues {
-        positions.extend(cue.corners.iter().map(|corner| corner.to_array()));
-    }
-
-    let Some(VertexAttributeValues::Float32x3(normals)) =
-        mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL)
-    else {
-        return;
-    };
-    normals.clear();
-    normals.reserve(vertex_count);
-    normals.extend(std::iter::repeat_n(normal.to_array(), vertex_count));
-
-    let Some(VertexAttributeValues::Float32x2(uvs)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
-    else {
-        return;
-    };
-    uvs.clear();
-    uvs.reserve(vertex_count);
-    for _ in cues {
-        uvs.extend([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
-    }
-
-    let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
-    else {
-        return;
-    };
-    colors.clear();
-    colors.reserve(vertex_count);
-    for cue in cues {
-        let color = cue.linear_color.extend(1.0).to_array();
-        colors.extend([color; 4]);
-    }
-
-    let Some(Indices::U32(indices)) = mesh.indices_mut() else {
-        return;
-    };
-    indices.clear();
-    indices.reserve(cues.len().saturating_mul(6));
-    for cue_index in 0..cues.len() {
-        let base = (cue_index * 4) as u32;
-        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        stellar_emission_weights, stellar_point_cue_intensity, world_half_size_for_pixels,
-    };
+    use super::mesh::{empty_cue_mesh, world_half_size_for_pixels};
+    use super::{stellar_emission_weights, stellar_point_cue_intensity};
     use crate::universe::SOLAR_LUMINOSITY_W;
     use bevy::{mesh::VertexAttributeValues, prelude::Mesh};
 
@@ -464,7 +323,7 @@ mod tests {
 
     #[test]
     fn empty_cue_mesh_has_vertices_but_only_degenerate_triangles() {
-        let mesh = super::empty_cue_mesh();
+        let mesh = empty_cue_mesh();
         let Some(VertexAttributeValues::Float32x3(positions)) =
             mesh.attribute(Mesh::ATTRIBUTE_POSITION)
         else {

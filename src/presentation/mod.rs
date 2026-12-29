@@ -6,7 +6,9 @@ mod remote;
 mod scene;
 
 pub use display_scale::{DisplayScale, ScaleMode};
-pub use scene::SystemScenePlugin;
+pub use scene::{
+    StarfieldPresentationSettings, StarfieldViewConfig, StarfieldViewConfigError, SystemScenePlugin,
+};
 
 #[cfg(feature = "dev-control")]
 pub use remote::install_http_control;
