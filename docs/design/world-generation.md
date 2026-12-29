@@ -4,7 +4,7 @@
 
 ### 5.1 Global hierarchy and identity
 
-Conceptual hierarchy: universe → stellar systems → celestial bodies → surface addresses / regions. Settlements and infrastructure are persistent geographic and economic objects, not children whose lifetime depends on the current render scene.
+Conceptual hierarchy: global universe state → stellar systems → celestial bodies → surface addresses / regions. The global state is the primary owner of generated systems. Each system carries a stable identity and localization in the global/interstellar game-space frame; its internal physical positions remain system-local. M2 establishes this ownership and localization model. Settlements and infrastructure are persistent geographic and economic objects, not children whose lifetime depends on the current render scene.
 
 Use stable domain identifiers for systems, planets, moons, chunks, buildings and tracked transports. Runtime ECS entity handles are not durable save-game IDs. Maintain parent relationships for orbital evaluation and geographic anchoring. Different systems need not be loaded at high detail concurrently.
 
@@ -36,7 +36,7 @@ Keep mass, radius, luminosity and spin as the authoritative physical body values
 
 **DECIDED.** Stellar population priors are independent of system-architecture profile weights. Solar-like, compact-rocky, giant-rich and multiple-star tendencies continue to control their system and planet distributions; enabling a planetary architecture profile must not be the only way to widen the stellar population. A separate normalized stellar population setting samples class-conditioned stellar properties. Its ordinary default favors low-mass main-sequence stars, includes solar-type and hotter main-sequence stars at lower weights, and allows a smaller evolved-star population. Exact weights remain **PROVISIONAL** until visual review.
 
-The current implementation supports all 35 ordinary O–M MK groups across luminosity classes I–V. Generation draws a class target, then samples a coherent mass, radius and luminosity tuple within class-conditioned support. Main-sequence relations are not extrapolated to giants. Effective temperature, display color and the shared property-derived surface profile follow from the resulting physical tuple. Existing population weights remain unchanged and new groups currently have zero default weight; default tuning is a later review. White dwarfs, brown dwarfs, neutron stars, black holes and other peculiar/compact classes remain separate work; a white dwarf is not a low-mass main-sequence dwarf.
+The current implementation supports all 35 ordinary O–M MK groups across luminosity classes I–V. Generation draws a class target, then samples a coherent mass, radius and luminosity tuple within class-conditioned support. Main-sequence relations are not extrapolated to giants. Effective temperature, display color and the shared property-derived surface profile follow from the resulting physical tuple. Existing population weights remain unchanged and new groups currently have zero default weight; default tuning is a later review. Brown dwarfs, white dwarfs, neutron stars and black holes are separate body kinds, not ordinary MK groups; their accepted M1 generation and visual state is summarized in the [M1 final report](../milestones/M1-final.md).
 
 Draw class and within-class physical parameters from stable per-system, per-star, per-stage random streams. Profile changes and unrelated generation stages must not perturb existing draws. Preserve deterministic generation and provenance as required by [§5.5](#55-determinism-and-evolution). The generated class prior is a population preference, not a promise that every system contains one of each class.
 
@@ -46,7 +46,7 @@ Black holes always receive an accretion disk in normal generation; neutron stars
 
 The current habitability screen uses bolometric flux and orbital stability only. Compact-object disk luminosity contributes to flux, but the screen does not model X-ray or particle radiation, transient accretion states or other disk-related surface hazards. A compact-object "habitable" result therefore remains a heuristic candidate, not an assessment of safe surface habitability.
 
-Renderer-facing behavior for ordinary stars is summarized in [stellar appearance](stellar-appearance.md). Accepted visuals and generator integration for brown dwarfs and compact remnants are tracked in the [star-like object visuals guide](../implementation/star-like-object-visuals.md).
+Renderer-facing behavior for ordinary stars is summarized in [stellar appearance](stellar-appearance.md). Accepted visuals and generator integration for brown dwarfs and compact remnants are summarized in the [M1 final report](../milestones/M1-final.md).
 
 ### 5.3 Cinematic generation and highlight systems
 

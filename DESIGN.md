@@ -4,11 +4,11 @@
 
 - **Original design version:** 0.2 (initial development handoff)
 - **Original design date:** 2026-11-24
-- **Status:** Pre-production; the M1.5 planetary-appearance review remains open for rocky-planet visuals. Gas-giant appearance and moon generation/presentation are accepted and complete for current scope, including major-moon budgets, minor-moon populations and surfaces, continuous zoom, ring-plane moonlets and ring wakes. The owner reports smooth playback in the default 164-minor-moon system; quantified release performance is unmeasured. System-view GPU profiling is deferred unless a slowdown appears.
+- **Status:** M1 is closed. Its accepted deliverable is a seeded, editable single-system sandbox with hierarchical systems of up to three ordinary stars, compact-object centers, procedural rocky and gas-giant appearances, moon and ring interactions, three display-scale modes, a potential-habitability overlay, and a provisional starfield background. Rocky appearance, generation priors, display tuning, starfield extent and habitability thresholds are accepted provisional results for later playtesting. M2 is interstellar state and navigation; the global state will own generated systems, and each system will carry a localization in the global game-space frame. Release-mode GPU performance has not been quantified. See the [M1 final report](docs/milestones/M1-final.md).
 - **Audience:** Project owner and Codex (AI-assisted engineering)
 - **Working title:** Planetary City-Builder (placeholder, not a branding decision)
 
-This file is the entry point to the project design. The game vision and core experience are summarized here; project-wide design specifications live under `docs/design/`, and concrete feature implementation guides live under `docs/implementation/`. Design documents define what should be preserved as the project evolves, not a complete implementation specification. The initial work is a visual and technical prototype, not an attempt to build the entire game.
+This file is the entry point to the project design. The game vision and core experience are summarized here; project-wide design specifications live under `docs/design/`, while the M1 final report records completed system-view behavior and the implementation notes retain the interstellar foundation for M2. Design documents define what should be preserved as the project evolves, not a complete implementation specification. The project is moving from its visual and technical prototype into the interstellar milestone; it is not yet a playable economic slice.
 
 ### Reading conventions
 
@@ -31,7 +31,7 @@ The game is not a spaceflight simulator, an agent-based city simulator or a fact
 
 **Engineering direction:** Rust, with Bevy as the modular engine foundation. ECS-first and data-oriented design, a bespoke statistical simulation, specialized planetary terrain and rendering systems as needed, deterministic procedural generation, aggressive spatial/temporal abstraction, and measured performance on ordinary consumer PCs. Preserve Bevy's useful infrastructure; replace or extend subsystems when justified, not as a matter of ideology.
 
-**Immediate deliverable:** A configurable seeded stellar-system sandbox, with visually credible rocky bodies and gas giants, analytical orbits, and Mass Effect-inspired system navigation and planet close-ups. No city building, surface landing, atmospheric simulation or economic gameplay is needed for this first milestone.
+**Current next deliverable:** M2 adds a global interstellar state that owns generated systems and localizes each system in a shared global frame, then supports interstellar navigation and smooth transitions between systems. No city building, surface landing, atmospheric simulation or economic gameplay is required for M2.
 
 ## 2. Core game experience
 
@@ -91,9 +91,9 @@ Use original assets, code and visual designs. References describe desired qualit
 | Rendering, navigation and spatial precision | [Rendering and navigation](docs/design/rendering-and-navigation.md) |
 | Technical architecture, performance and verification | [Technical architecture](docs/design/technical-architecture.md) |
 | Milestone roadmap and open decisions | [Roadmap and open decisions](docs/design/roadmap-and-open-decisions.md) |
-| M1 demo scope, sequence and acceptance criteria | [M1 scope and sequence](docs/design/m1-scope-and-sequence.md) |
-| Feature-level technical implementation and accepted subsystem state | [Implementation guides](docs/implementation/README.md) |
+| Closed M1 deliverable and source map | [M1 final report](docs/milestones/M1-final.md) |
+| Interstellar data model and M2 starfield foundation | [Starfield and interstellar space](docs/implementation/starfield.md) |
 
-For an implementation task, read this overview, the topic pages governing the code or behavior being changed, and the applicable milestone scope and acceptance criteria. Read multiple topic pages when the change crosses subsystem boundaries. The roadmap describes future intent; it does not authorize work beyond the active, owner-approved scope.
+For an implementation task, read this overview, the topic pages governing the code or behavior being changed, and the current roadmap. Read multiple topic pages when the change crosses subsystem boundaries. The roadmap describes future intent; it does not authorize work beyond the active, owner-approved scope.
 
 ---

@@ -2,7 +2,7 @@
 
 ## Scope
 
-The accepted renderer covers ordinary stars across the 35 supported O–M MK groups and luminosity classes I–V. It uses one shared visual model; class changes affect the temperature-driven palette and a deterministic profile derived from physical properties. Brown dwarfs, white dwarfs, neutron stars, black holes and peculiar spectral classes are outside this renderer's scope. Their planned visual work is in [star-like object visuals](../implementation/star-like-object-visuals.md).
+The accepted ordinary-star renderer covers 35 supported O–M MK groups and luminosity classes I–V. It uses one shared visual model; class changes affect the temperature-driven palette and a deterministic profile derived from physical properties. Brown dwarfs, white dwarfs, neutron stars and black holes are separate body kinds with accepted M1 visuals; their current behavior is summarized in the [M1 final report](../milestones/M1-final.md). Peculiar ordinary spectral classes remain outside the current renderer.
 
 ## Physical and presentation inputs
 

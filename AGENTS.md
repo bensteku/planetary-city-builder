@@ -2,9 +2,9 @@
 
 ## Project context
 
-`AGENTS.md` contains the always-on coding, architecture and collaboration rules for every task. Read [DESIGN.md](DESIGN.md) for the project vision and topic index, then read the design documents relevant to the code, behavior and active milestone being changed. Read more than one topic when work crosses subsystem boundaries; unrelated design topics are not required context. Milestone reports under `docs/milestones/` record delivered behavior and verification, while `docs/design/m1-scope-and-sequence.md` records the M1 target and acceptance criteria.
+`AGENTS.md` contains the always-on coding, architecture and collaboration rules for every task. Read [DESIGN.md](DESIGN.md) for the project vision and topic index, then read the design documents relevant to the code, behavior and active milestone being changed. Read more than one topic when work crosses subsystem boundaries; unrelated design topics are not required context. [The M1 final report](docs/milestones/M1-final.md) records the closed M1 state and its implementation map. The roadmap records future milestone intent; it does not authorize work beyond the owner's active task.
 
-M1 began with M1.0 (engine smoke test). Treat the owner's current task as the authorization for active work; a roadmap entry or future design specification does not authorize adjacent or later work.
+M1 is closed. Treat the owner's current task as the authorization for active work; a roadmap entry or future design specification does not authorize adjacent or later work.
 
 ## Architectural invariants
 

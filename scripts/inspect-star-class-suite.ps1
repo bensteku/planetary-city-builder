@@ -81,7 +81,7 @@ function Invoke-GameActionAndWait {
     )
 
     $submission = Invoke-GameRpc -Method 'game.action' -Params @{
-        schema_version = 4
+        schema_version = 5
         request_id = $RequestId
         action = $Action
     }
@@ -92,7 +92,7 @@ function Invoke-GameActionAndWait {
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
     while ([DateTime]::UtcNow -lt $deadline) {
         $status = Invoke-GameRpc -Method 'game.command_status' -Params @{
-            schema_version = 4
+            schema_version = 5
             request_id = $RequestId
         }
         if ($status.status -eq 'completed') {
@@ -109,7 +109,7 @@ function Invoke-GameActionAndWait {
 function Wait-ForCameraTransition {
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {
-        $scene = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 4 }
+        $scene = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 5 }
         if ($scene.navigation.mode -notin @('focusing', 'returning')) {
             return $scene
         }
@@ -118,7 +118,7 @@ function Wait-ForCameraTransition {
     throw 'The camera did not finish its star-focus transition.'
 }
 
-$null = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 4 }
+$null = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 5 }
 Write-Host 'Star class review suite: each view is generated through game.action and focused on its star.'
 Write-Host 'All 35 ordinary MK population groups are included; subtype selection is fixed by each seed.'
 Write-Host 'No screenshots are taken. Press Enter after inspecting a view, or enter q to stop.'
@@ -155,7 +155,7 @@ for ($index = 0; $index -lt $groups.Count; $index += 1) {
         mode = 'presentation'
     }
 
-    $scene = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 4 }
+    $scene = Invoke-GameRpc -Method 'game.inspect' -Params @{ schema_version = 5 }
     $star = @($scene.bodies | Where-Object { $_.kind -eq 'star' }) |
         Select-Object -First 1
     if ($null -eq $star) {

@@ -14,7 +14,7 @@ cargo -j1 run --release --features dev-control -- --control-http
 
 Use `http://127.0.0.1:15702/`. Confirm the listener belongs to the process just started; a stale game process can return state from an earlier run. Use the game RPCs for navigation, time, lighting and authorized capture, not a desktop or browser screenshot.
 
-The API uses JSON-RPC 2.0. Start with `game.describe` and `game.inspect`. Mutations use `game.action` with `schema_version: 4`, a fresh `request_id`, and an action. The first receipt is usually `queued`; poll `game.command_status` until the action is `completed` or `rejected` before relying on its result.
+The API uses JSON-RPC 2.0. Start with `game.describe` and `game.inspect`. Mutations use `game.action` with the current schema version from the [command API index](command-control.md), a fresh `request_id`, and an action. The first receipt is usually `queued`; poll `game.command_status` until the action is `completed` or `rejected` before relying on its result.
 
 Useful actions:
 
@@ -33,7 +33,7 @@ Example JSON-RPC envelope for an action:
   "id": 1,
   "method": "game.action",
   "params": {
-    "schema_version": 4,
+    "schema_version": 5,
     "request_id": "capture-freeze-01",
     "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 }
   }

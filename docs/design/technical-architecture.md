@@ -5,7 +5,7 @@
 ### 8.1 Engine and language (DECIDED)
 
 - Rust, with Bevy as the starting engine and `bevy_ecs` as the initial ECS foundation.
-- Prefer stable Rust and a pinned, compatible Bevy release, with committed `Cargo.lock` for the application. Confirm version-specific APIs against the installed dependency's documentation before writing code. As of this document, Bevy 0.20 is the current release series announced by the project; verify the actual patch release at setup and record the choice. Do not assume the unversioned quick-start snippets match that release.
+- Prefer stable Rust and a pinned, compatible Bevy release, with committed `Cargo.lock` for the application. This repository currently pins Rust 1.100.0 and Bevy 0.20.1. Confirm version-specific APIs against the installed dependency's documentation; do not assume unversioned quick-start snippets match the lockfile.
 - Start using Bevy's standard rendering, window/input, assets, scheduling and other suitable subsystems. Its modularity lets us introduce specialized pipelines or use its underlying wgpu facilities when necessary.
 - Do not write our own general-purpose ECS, graphics abstraction, asset pipeline or engine fork initially. We own the domain model, generation, statistical simulation and specialized rendering/streaming behavior. Replace generic infrastructure only when a concrete requirement or measured bottleneck warrants it.
 - Desktop PC is the intended platform. Initial validation used Windows/MSVC and Vulkan; supported operating systems, required graphics backends and reference hardware remain to be agreed with the project owner.
@@ -29,7 +29,7 @@ Do not turn every terrain vertex, climate cell, local pedestrian or unit of good
 
 ### 8.3 Conceptual ownership and execution
 
-Authoritative model and generation → derived spatial/economic views → presentation extraction → engine renderer. User input submits commands that change model state; the renderer does not become an alternative source of truth. Keep versioned definitions separate from transient runtime caches and scene entities. Each subsystem should declare what data it owns, reads and writes.
+Authoritative global state → owned system data and generated records → derived views → presentation extraction → engine renderer. The global state owns generated systems; each system carries its stable identity and global/interstellar localization while its internal physical model remains system-local. User input submits commands that change authoritative state; the renderer does not become an alternative source of truth. Keep generated definitions separate from transient runtime caches and scene entities. Each subsystem should declare what data it owns, reads and writes.
 
 Different work runs at different frequencies: camera and visual presentation per frame; orbital position evaluation as needed; streaming decisions at an appropriate cadence; economic and urban growth later on their own simulation schedules. Parallelize independent numerical kernels and generation work when justified. Avoid holding world/resource locks across expensive work or doing per-frame full-world scans when work can be limited to changed or relevant state.
 
@@ -51,9 +51,9 @@ Begin with serializable typed commands and a small versioned scenario format. Do
 
 Request shapes and the current action inventory are in the compact [command API index](../command-control.md). Action validation and side effects are documented by command family; read only the relevant detail page for the operation being changed.
 
-### 8.5 Initial code organization (PROVISIONAL)
+### 8.5 Code organization (PROVISIONAL)
 
-Favor a small project, with modules rather than speculative micro-crates. Separate headless logic from rendering and UI in dependency direction. The following is a conceptual starting point, not a mandatory scaffolding checklist:
+Favor a small project, with modules rather than speculative micro-crates. Separate headless logic from rendering and UI in dependency direction. The current implementation is organized under `src/universe/`, `src/presentation/` and `src/starfield.rs`; see the [M1 final report](../milestones/M1-final.md) for a feature map. The following conceptual layout is guidance for future responsibilities, not a mandatory scaffold:
 
 ```text
 Cargo.toml
