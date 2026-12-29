@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "scenario_id": "m15-gas-storm-banded-seed42",
   "steps": [
     { "action": { "type": "pause_time" } },

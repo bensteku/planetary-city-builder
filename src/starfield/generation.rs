@@ -192,6 +192,21 @@ pub fn generate_starfield(
     Ok(generated)
 }
 
+/// Generate starfield sources at a caller-owned origin placement.
+///
+/// The seed controls background-source data; the provided placement belongs to the separate
+/// world-placement stream and must already be expressed in the fixed galactic frame.
+pub fn generate_starfield_at_origin(
+    seed: u64,
+    settings: StarfieldGenerationSettings,
+    origin_placement: StarfieldOriginPlacement,
+) -> Result<GeneratedStarfield, StarfieldSettingsError> {
+    settings.validate()?;
+    let generated = sampling::generate_at_origin(seed, settings, origin_placement);
+    generated.validate()?;
+    Ok(generated)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StarfieldSettingsError {
     InvalidBounds(StarfieldBoundsError),

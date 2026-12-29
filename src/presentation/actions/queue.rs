@@ -263,4 +263,33 @@ mod tests {
             GameAction::ToggleHabitabilityOverlay
         ));
     }
+
+    #[test]
+    fn scenario_queues_global_universe_rebuild_through_the_shared_action() {
+        let scenario: ScenarioRequest = serde_json::from_value(serde_json::json!({
+            "schema_version": ACTION_SCHEMA_VERSION,
+            "scenario_id": "rebuild-world",
+            "steps": [{
+                "action": {
+                    "type": "rebuild_global_universe",
+                    "world_seed": 7_312
+                }
+            }]
+        }))
+        .expect("global rebuild scenario matches the shared action schema");
+        let mut queue = ActionQueue::default();
+
+        let result = queue
+            .submit_scenario(scenario)
+            .expect("global rebuild scenario is valid");
+        let queued = queue
+            .pop_next_for_frame()
+            .expect("global rebuild enters the shared action queue");
+
+        assert_eq!(result.len(), 1);
+        assert!(matches!(
+            queued.action,
+            GameAction::RebuildGlobalUniverse { world_seed: 7_312 }
+        ));
+    }
 }

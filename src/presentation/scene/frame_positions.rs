@@ -1,11 +1,11 @@
 use super::state::PresentationState;
 use crate::presentation::DisplayScale;
-use crate::universe::{BodyKind, OrbitalFrameRecord, OrbitalPosition, SandboxClock};
+use crate::universe::{BodyKind, OrbitalFrameRecord, OrbitalPosition};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 
 pub(super) fn update_frame_positions(
-    clock: &SandboxClock,
+    elapsed_seconds: f64,
     display_scale: &DisplayScale,
     context_spacing_scale: f32,
     presentation: &mut PresentationState,
@@ -41,10 +41,9 @@ pub(super) fn update_frame_positions(
                     presentation.frame_orbit_bounds.push(0.0);
                     continue;
                 };
-                match orbit.position_at_seconds_with_total_mass(
-                    parent_record.mass_kg,
-                    clock.elapsed_seconds(),
-                ) {
+                match orbit
+                    .position_at_seconds_with_total_mass(parent_record.mass_kg, elapsed_seconds)
+                {
                     Ok(local_position_m) => {
                         let mapped_offset = display_scale.map_orbital_offset_blended(
                             local_position_m,

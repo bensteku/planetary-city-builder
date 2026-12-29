@@ -10,27 +10,34 @@ use serde_json::{Value, json};
 use self::{
     capture::capture_scene,
     commands::{command_status, describe, run_scenario, submit_action},
+    global_universe::{MAX_CATALOG_QUERY_COUNT, inspect_global_universe},
     habitability::query_habitability,
     inspection::inspect_scene,
     mesh_diagnostics::minor_body_render_mesh_diagnostic,
+    performance::inspect_performance,
 };
 use super::{actions::ACTION_SCHEMA_VERSION, navigation::NavigationMode};
 
 mod capture;
 mod commands;
+mod global_universe;
 mod habitability;
 mod inspection;
 mod mesh_diagnostics;
+mod performance;
 
 pub(super) const MAX_HABITABILITY_QUERY_CELLS: usize = habitability::MAX_HABITABILITY_QUERY_CELLS;
+pub(super) const MAX_GLOBAL_CATALOG_QUERY_COUNT: u16 = MAX_CATALOG_QUERY_COUNT;
 
-const GAME_METHODS: [&str; 7] = [
+const GAME_METHODS: [&str; 9] = [
     "game.describe",
     "game.action",
     "game.run_scenario",
     "game.command_status",
     "game.inspect",
+    "game.universe",
     "game.habitability",
+    "game.performance",
     "game.capture",
 ];
 
@@ -43,7 +50,9 @@ pub fn install_http_control(app: &mut App) {
             .with_method_main("game.run_scenario", run_scenario)
             .with_method_main("game.command_status", command_status)
             .with_method_main("game.inspect", inspect_scene)
+            .with_method_main("game.universe", inspect_global_universe)
             .with_method_main("game.habitability", query_habitability)
+            .with_method_main("game.performance", inspect_performance)
             .with_method_main("game.capture", capture_scene),
     );
 

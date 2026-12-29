@@ -5,13 +5,14 @@ use super::{
     },
     geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
     setup::populate_presentation,
+    starfield_view::StarfieldViewConfig,
     state::{
-        PendingSystemReplacement, PresentationState, RegenerationDiagnostics, SharedSphereMeshes,
-        StarLight,
+        PendingReplacement, PendingSystemReplacement, PresentationState, RegenerationDiagnostics,
+        SharedSphereMeshes, StarLight,
     },
 };
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
-use crate::universe::{GeneratedSystemMetadata, HabitabilityScreenRuntime};
+use crate::universe::{GeneratedSystemMetadata, GlobalUniverse, HabitabilityScreenRuntime};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::time::Instant;
@@ -45,10 +46,64 @@ pub(super) fn apply_pending_regeneration(
     let SystemMetadataParams {
         mut metadata,
         mut habitability_screen,
+        global_universe,
+        starfield_view_config,
     } = system_metadata;
     let Some(replacement) = pending.0.take() else {
         return;
     };
+    let PendingReplacement {
+        system,
+        action,
+        global_universe: replacement_universe,
+        starfield_view_config: replacement_starfield_view,
+        #[cfg(feature = "dev-control")]
+        request_id,
+    } = replacement;
+    let replacement_error = if replacement_universe.is_some() && global_universe.is_none() {
+        Some("global universe resource disappeared before scene replacement".to_owned())
+    } else if replacement_starfield_view.is_some() && starfield_view_config.is_none() {
+        Some("starfield view resource disappeared before scene replacement".to_owned())
+    } else if replacement_universe.is_none()
+        && global_universe
+            .as_ref()
+            .is_some_and(|universe| universe.system(system.id).is_none())
+    {
+        Some(format!(
+            "active system {} is missing from the global catalog",
+            system.id.0
+        ))
+    } else {
+        None
+    };
+    if let Some(error) = replacement_error {
+        warn!("game action rejected during scene replacement: {error}");
+        #[cfg(feature = "dev-control")]
+        actions.complete(request_id, action, Err(error));
+        #[cfg(not(feature = "dev-control"))]
+        let _ = (action, error);
+        return;
+    }
+
+    if let Some(mut universe) = global_universe {
+        if let Some(replacement_universe) = replacement_universe {
+            *universe = replacement_universe;
+        } else if let Err(error) = universe.replace_system_data(system.clone()) {
+            let error = error.to_string();
+            warn!("game action rejected during scene replacement: {error}");
+            #[cfg(feature = "dev-control")]
+            actions.complete(request_id, action, Err(error));
+            #[cfg(not(feature = "dev-control"))]
+            let _ = (action, error);
+            return;
+        }
+    }
+    if let (Some(mut current), Some(replacement)) =
+        (starfield_view_config, replacement_starfield_view)
+    {
+        *current = replacement;
+    }
+
     let replacement_start = Instant::now();
     diagnostics.previous_body_count = presentation.bodies.len();
     diagnostics.previous_frame_count = presentation.frames.len();
@@ -102,7 +157,6 @@ pub(super) fn apply_pending_regeneration(
 
     minor_body_mesh_cache.clear(&mut meshes);
 
-    let system = replacement.system;
     *metadata = GeneratedSystemMetadata {
         id: system.id,
         seed: system.seed,
@@ -159,16 +213,18 @@ pub(super) fn apply_pending_regeneration(
     *navigation = NavigationState::default();
 
     #[cfg(feature = "dev-control")]
-    actions.complete(replacement.request_id, replacement.action, Ok(()));
+    actions.complete(request_id, action, Ok(()));
 
     #[cfg(not(feature = "dev-control"))]
-    let _ = replacement.action;
+    let _ = action;
 }
 
 #[derive(SystemParam)]
 pub(super) struct SystemMetadataParams<'w> {
     metadata: ResMut<'w, GeneratedSystemMetadata>,
     habitability_screen: ResMut<'w, HabitabilityScreenRuntime>,
+    global_universe: Option<ResMut<'w, GlobalUniverse>>,
+    starfield_view_config: Option<ResMut<'w, StarfieldViewConfig>>,
 }
 
 #[derive(SystemParam)]

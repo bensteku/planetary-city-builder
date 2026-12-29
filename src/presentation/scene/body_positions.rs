@@ -8,7 +8,7 @@ use crate::presentation::{
     DisplayScale, ScaleMode,
     navigation::{NavigationMode, NavigationState},
 };
-use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord, OrbitalPosition, SandboxClock};
+use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord, OrbitalPosition};
 use bevy::math::{DVec3, Vec3};
 use bevy::prelude::Query;
 
@@ -16,7 +16,7 @@ use bevy::prelude::Query;
 pub(in crate::presentation) const ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR: f32 = 1.0 / 3.0;
 
 pub(super) fn update_body_positions(
-    clock: &SandboxClock,
+    elapsed_seconds: f64,
     display_scale: &DisplayScale,
     context_spacing_scale: f32,
     navigation: &NavigationState,
@@ -191,7 +191,7 @@ pub(super) fn update_body_positions(
                     match orbit.position_at_seconds(
                         parent_body.mass_kg,
                         body.mass_kg,
-                        clock.elapsed_seconds(),
+                        elapsed_seconds,
                     ) {
                         Ok(local_position_m) => {
                             let mapped_offset = map_moon_orbit_offset(
@@ -242,7 +242,7 @@ pub(super) fn update_body_positions(
                             } else {
                                 body.mass_kg
                             },
-                        clock.elapsed_seconds(),
+                        elapsed_seconds,
                     ) {
                         Ok(local_position_m) => {
                             let mapping_kind = if body.kind.is_system_center() {

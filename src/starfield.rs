@@ -10,6 +10,7 @@ pub use generation::{
     GeneratedStarfield, MAX_STARFIELD_SOURCE_COUNT, STARFIELD_GENERATOR_VERSION,
     STARFIELD_POPULATION_FIT_VERSION, StarfieldDistanceRangeM, StarfieldGenerationSettings,
     StarfieldSettingsError, StarfieldSourceId, SyntheticBackgroundStar, generate_starfield,
+    generate_starfield_at_origin,
 };
 
 /// Observation-fitted Galactic source density per steradian relative to its all-sky mean.
@@ -233,11 +234,9 @@ impl StarfieldViewInput {
     }
 }
 
-/// Prototype adapter value for the active system's starfield viewpoint.
+/// M1 baseline input for a system viewed from the starfield origin.
 ///
-/// Until multi-system positions are introduced, the system is viewed from the starfield origin.
-/// Keep this input in the starfield feature rather than adding a general interstellar-position
-/// field to generated systems.
+/// M2 runtime inputs come from each system record's global localization.
 pub const STARFIELD_PROTOTYPE_VIEW_INPUT: StarfieldViewInput = StarfieldViewInput {
     observer_position_m: StarfieldPositionM::ORIGIN,
     system_to_starfield_rotation: StarfieldRotation::IDENTITY,

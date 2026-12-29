@@ -341,6 +341,8 @@ pub(super) fn update_distant_starfield_candidates(
             else {
                 continue;
             };
+            // Subtract and rotate in f64 in the fixed starfield frame; narrow only the unit
+            // direction before mapping it to a proxy relative to the system camera.
             let direction = Vec3::new(
                 system_direction.x_m as f32,
                 system_direction.y_m as f32,

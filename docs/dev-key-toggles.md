@@ -1,10 +1,11 @@
 # Development keyboard controls
 
-This is the current keyboard map for the stellar-system sandbox. Each binding is triggered once when its key is pressed; holding a key does not repeat the action. These scene controls are handled by the normal input path. The optional `dev-control` feature separately enables the loopback HTTP interface indexed in [command-control](command-control.md); action behavior is documented in its focused references.
+This is the current keyboard map for the M2 sandbox. Each binding is triggered once when its key is pressed; holding a key does not repeat the action. These controls are handled by the normal input path. The optional `dev-control` feature separately enables the loopback HTTP interface indexed in [command-control](command-control.md); action behavior is documented in its focused references.
 
 | Key | Effect | Conditions and details |
 |---|---|---|
 | `R` | Generate a complete new stellar system using the default generation config and a fresh operating-system-random seed. | Triggers once on key press from any navigation mode. Generation and scene replacement run synchronously, so the window may stop responding until they finish. A successful replacement clears selection, returns the camera to overview, and preserves sandbox time and simulation speed. |
+| `G` | Rebuild the global universe from a fresh operating-system-random world seed and the currently installed global settings. | Triggers once on key press. Rebuilds the catalog, starfield and active system through `rebuild_global_universe`; generation and scene replacement run synchronously, so the window may stop responding until they finish. |
 | `Escape` | Clear the selection in overview, or return to overview from another navigation mode. | Context-dependent navigation action. |
 | `S` | Cycle the active visual scale mode: `Adaptive` -> `Presentation` -> `Physical` -> `Adaptive`. | While focused on a minor moon, the selected mode applies immediately and the camera smoothly retargets the moon. |
 | `U` | Cycle the selection and orbit indicators through all indicators, without minor-moon orbits, then hidden. | The game starts without minor-moon orbit indicators. The middle mode retains selection and all other body and frame orbit indicators. |

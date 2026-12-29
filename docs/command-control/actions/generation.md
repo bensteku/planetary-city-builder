@@ -4,6 +4,12 @@
 
 Pressing `R` draws a seed from the operating-system random source and submits the same `regenerate_system` action with `GenerationConfig::default()`. This deliberately uses the ordinary profile mix instead of the launch system's showcase overrides. The chosen seed is logged and becomes the generated system's inspectable seed, so the result can be reproduced through `game.action`.
 
+System regeneration replaces the generated system data in its global catalog record and preserves that record's global localization.
+
+Pressing `G` draws a world seed and submits `rebuild_global_universe`. The action reconstructs the complete catalog and starfield from the currently installed `GlobalUniverseSettings`. Supply an explicit `world_seed` through `game.action` or an ordered scenario to reproduce the same generated world. If the current active `SystemId` exists in the rebuilt catalog, it remains active; otherwise the first record in stable ID order is installed. The scene and starfield view are replaced together, while sandbox time and presentation settings remain in their current resources.
+
+Global-universe reconstruction runs synchronously, like the existing system regeneration action. The window can stop responding during generation; representative release workload timing remains to be measured.
+
 ## Generation progress events
 
 The headless generation function can emit typed `GenerationProgress` events at each stage boundary. Each event carries a stable stage ID, a display label, a started/completed/failed status, a one-based stage index, and completed/total stage counts. The callback is synchronous and must return promptly; the current scene adapter logs these events with per-stage elapsed time. The generator does not depend on Bevy or a UI, so a later loading screen can relay the same events through a channel and render their labels and coarse stage progress.

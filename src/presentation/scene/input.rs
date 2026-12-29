@@ -62,6 +62,17 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         }
     }
 
+    if keyboard.just_pressed(KeyCode::KeyG) {
+        match SysRng.try_next_u64() {
+            Ok(world_seed) => actions.push_local(GameAction::RebuildGlobalUniverse { world_seed }),
+            Err(error) => {
+                error!(
+                    "could not draw a random global-universe seed from the operating system: {error}"
+                )
+            }
+        }
+    }
+
     if keyboard.just_pressed(KeyCode::Escape) {
         if navigation.mode == NavigationMode::Overview {
             actions.push_local(GameAction::ClearSelection);

@@ -33,6 +33,14 @@ pub(super) fn generate(seed: u64, settings: StarfieldGenerationSettings) -> Gene
         ),
     };
 
+    generate_at_origin(seed, settings, origin_placement)
+}
+
+pub(super) fn generate_at_origin(
+    seed: u64,
+    settings: StarfieldGenerationSettings,
+    origin_placement: StarfieldOriginPlacement,
+) -> GeneratedStarfield {
     let mut synthetic_stars = Vec::with_capacity(settings.source_count as usize);
     for source_index in 0..settings.source_count {
         let id = StarfieldSourceId(source_index);

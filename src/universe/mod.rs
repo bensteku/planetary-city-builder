@@ -1,5 +1,6 @@
 mod ecs;
 mod generation;
+mod global;
 mod habitability_runtime;
 mod model;
 mod orbit;
@@ -7,10 +8,18 @@ mod snapshot;
 mod summary;
 mod time;
 
-pub use ecs::{GeneratedSystemMetadata, InstallError, install_generated_system};
+pub use ecs::{
+    GeneratedSystemMetadata, InstallError, install_generated_system, install_global_system,
+};
 pub use generation::{
     GenerationError, GenerationProgress, GenerationStage, GenerationStageStatus,
     HabitabilityScreenGenerationError, generate_system, generate_system_with_progress,
+};
+pub use global::{
+    GLOBAL_UNIVERSE_GENERATOR_VERSION, GlobalCatalogGenerationError, GlobalSystemRecord,
+    GlobalUniverse, GlobalUniverseError, GlobalUniverseGenerationError, GlobalUniverseSettings,
+    PlayableRegionPlacement, SystemLocalization, SystemLocalizationError,
+    generate_global_system_catalog, generate_global_system_record, generate_global_universe,
 };
 pub use habitability_runtime::{HabitabilityScreenFreshness, HabitabilityScreenRuntime};
 pub use model::{

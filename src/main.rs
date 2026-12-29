@@ -5,12 +5,13 @@ use bevy::{
 use planetary_city_builder::{
     presentation::{StarfieldPresentationSettings, StarfieldViewConfig, SystemScenePlugin},
     starfield::{
-        STARFIELD_POPULATION_FIT_VERSION, STARFIELD_PROTOTYPE_VIEW_INPUT, SphericalStarfieldBounds,
-        StarfieldDistanceRangeM, StarfieldGenerationSettings, generate_starfield,
+        STARFIELD_POPULATION_FIT_VERSION, SphericalStarfieldBounds, StarfieldDistanceRangeM,
+        StarfieldGenerationSettings, StarfieldPositionM, StarfieldRotation, generate_starfield,
     },
     universe::{
         ASTRONOMICAL_UNIT_M, CountRange, DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig,
-        SystemId, ValueRange, generate_system, install_generated_system,
+        GlobalSystemRecord, GlobalUniverse, GlobalUniverseSettings, PlayableRegionPlacement,
+        SystemId, SystemLocalization, ValueRange, generate_system, install_global_system,
     },
 };
 
@@ -76,23 +77,62 @@ fn main() {
         Some(EvaluationSystem::Binary) => BINARY_EVALUATION_SEED,
         _ => STARTUP_SYSTEM_SEED,
     };
-    let generated_system = generate_system(SystemId(1), seed, &generation_config)
+    let active_system = generate_system(SystemId(1), seed, &generation_config)
         .expect("the default system configuration is valid");
     let generated_starfield = generate_starfield(
         seed ^ STARTUP_STARFIELD_SEED_DOMAIN,
         PROVISIONAL_STARFIELD_GENERATION_SETTINGS,
     )
     .expect("the provisional starfield generation settings are valid");
+    let active_localization =
+        SystemLocalization::new(StarfieldPositionM::ORIGIN, StarfieldRotation::IDENTITY)
+            .expect("the initial system localization is valid");
+    let global_settings = GlobalUniverseSettings::new(
+        1,
+        1,
+        generation_config,
+        PROVISIONAL_STARFIELD_GENERATION_SETTINGS,
+    )
+    .expect("the initial global universe settings are valid");
+    let playable_region =
+        PlayableRegionPlacement::new(generated_starfield.origin_placement.sol_to_origin_m)
+            .expect("the generated playable region placement is valid");
+    let active_record = GlobalSystemRecord::new(active_system, active_localization)
+        .expect("the active system record is valid");
+    let global_universe = GlobalUniverse::new(
+        seed,
+        global_settings,
+        vec![active_record],
+        generated_starfield.clone(),
+        playable_region,
+    )
+    .expect("the initial global universe is valid");
+    let active_system_id = SystemId(1);
+    let starfield_view_input = global_universe
+        .system(active_system_id)
+        .expect("the selected system exists in the global universe")
+        .localization()
+        .starfield_view_input();
     let starfield_view = StarfieldViewConfig::new(
         generated_starfield,
-        STARFIELD_PROTOTYPE_VIEW_INPUT,
+        starfield_view_input,
         PROVISIONAL_STARFIELD_PRESENTATION_SETTINGS,
     )
-    .expect("the generated starfield and prototype view are valid");
+    .expect("the generated starfield and selected-system view are valid");
+
+    run_game(global_universe, active_system_id, starfield_view, options);
+}
+
+fn run_game(
+    global_universe: GlobalUniverse,
+    active_system_id: SystemId,
+    starfield_view: StarfieldViewConfig,
+    options: StartupOptions,
+) {
     let window_title = match options.evaluation_system {
-        Some(EvaluationSystem::Binary) => "Planetary City-Builder | Binary Evaluation",
-        Some(EvaluationSystem::Ternary) => "Planetary City-Builder | Ternary Evaluation",
-        None => "Planetary City-Builder | M1.3 System Navigation",
+        Some(EvaluationSystem::Binary) => "Planetary City-Builder | M2 | Binary Evaluation",
+        Some(EvaluationSystem::Ternary) => "Planetary City-Builder | M2 | Ternary Evaluation",
+        None => "Planetary City-Builder | M2",
     };
 
     let mut app = App::new();
@@ -108,10 +148,11 @@ fn main() {
         FrameTimeDiagnosticsPlugin::default(),
         LogDiagnosticsPlugin::default(),
     ))
-    .insert_resource(ClearColor(Color::srgb(0.008, 0.014, 0.035)));
+    .insert_resource(ClearColor(Color::srgb(0.008, 0.014, 0.035)))
+    .insert_resource(global_universe);
 
-    install_generated_system(app.world_mut(), generated_system)
-        .expect("install the generated system into the app world");
+    install_global_system(app.world_mut(), active_system_id)
+        .expect("install the selected global system into the app world");
     let mut scene_plugin = SystemScenePlugin::default().with_starfield_view(starfield_view);
     if options.debug_ring_plane_moon {
         scene_plugin = scene_plugin.with_debug_ring_plane_moon_startup();

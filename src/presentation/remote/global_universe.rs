@@ -1,0 +1,142 @@
+use bevy::{ecs::system::In, prelude::World};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::super::actions::ACTION_SCHEMA_VERSION;
+use super::rejected;
+use crate::universe::{GeneratedSystemMetadata, GlobalUniverse};
+
+const DEFAULT_CATALOG_COUNT: u16 = 32;
+pub(super) const MAX_CATALOG_QUERY_COUNT: u16 = 128;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GlobalUniverseRequest {
+    schema_version: u32,
+    #[serde(default = "default_catalog_count")]
+    catalog_count: u16,
+    #[serde(default)]
+    catalog_start: u32,
+}
+
+pub(super) fn inspect_global_universe(
+    In(params): In<Option<Value>>,
+    world: &mut World,
+) -> Result<Value, bevy::remote::BrpError> {
+    let Some(params) = params else {
+        return Ok(rejected("params object is required"));
+    };
+    let request: GlobalUniverseRequest = match serde_json::from_value(params) {
+        Ok(request) => request,
+        Err(error) => {
+            return Ok(rejected(&format!(
+                "invalid global-universe request: {error}"
+            )));
+        }
+    };
+    if request.schema_version != ACTION_SCHEMA_VERSION {
+        return Ok(rejected(&format!(
+            "unsupported schema_version {}; expected {ACTION_SCHEMA_VERSION}",
+            request.schema_version
+        )));
+    }
+    if !(1..=MAX_CATALOG_QUERY_COUNT).contains(&request.catalog_count) {
+        return Ok(rejected(&format!(
+            "catalog_count must be from 1 through {MAX_CATALOG_QUERY_COUNT}"
+        )));
+    }
+
+    let Some(universe) = world.get_resource::<GlobalUniverse>() else {
+        return Ok(rejected("global universe state is not installed"));
+    };
+    if request.catalog_start as usize > universe.system_count() {
+        return Ok(rejected(&format!(
+            "catalog_start {} is past the catalog size {}",
+            request.catalog_start,
+            universe.system_count()
+        )));
+    }
+
+    let systems = universe
+        .systems()
+        .skip(request.catalog_start as usize)
+        .take(usize::from(request.catalog_count))
+        .map(|record| {
+            let system = record.system();
+            let localization = record.localization();
+            json!({
+                "system_id": record.id().0,
+                "seed": system.seed,
+                "generator_version": system.generator_version,
+                "localization": {
+                    "position_m": [
+                        localization.position_m().x_m,
+                        localization.position_m().y_m,
+                        localization.position_m().z_m
+                    ],
+                    "system_to_starfield_rotation_xyzw": [
+                        localization.system_to_starfield_rotation().x,
+                        localization.system_to_starfield_rotation().y,
+                        localization.system_to_starfield_rotation().z,
+                        localization.system_to_starfield_rotation().w
+                    ]
+                },
+                "system_local": {
+                    "body_count": system.bodies.len(),
+                    "orbital_frame_count": system.frames.len(),
+                    "body_ids": system.bodies.iter().map(|body| body.id.to_string()).collect::<Vec<_>>(),
+                    "orbital_frame_ids": system.frames.iter().map(|frame| json!({
+                        "system_id": frame.id.system.0,
+                        "index": frame.id.index
+                    })).collect::<Vec<_>>()
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    let active_system_id = world
+        .get_resource::<GeneratedSystemMetadata>()
+        .map(|metadata| metadata.id.0);
+    let starfield = universe.starfield();
+    let sol_to_origin = starfield.origin_placement.sol_to_origin_m;
+    let playable_region = universe.playable_region_placement().earth_to_center_m();
+
+    Ok(json!({
+        "schema_version": ACTION_SCHEMA_VERSION,
+        "world_seed": universe.world_seed(),
+        "generator_version": universe.generator_version(),
+        "settings": universe.settings(),
+        "playable_region_placement": {
+            "earth_to_center_m": [
+                playable_region.x_m,
+                playable_region.y_m,
+                playable_region.z_m
+            ]
+        },
+        "starfield": {
+            "seed": starfield.seed,
+            "generator_version": starfield.generator_version,
+            "source_count": starfield.synthetic_stars.len(),
+            "fixture_count": starfield.fixtures.len(),
+            "origin_placement": {
+                "sol_to_origin_m": [
+                    sol_to_origin.x_m,
+                    sol_to_origin.y_m,
+                    sol_to_origin.z_m
+                ]
+            }
+        },
+        "active_system_id": active_system_id,
+        "catalog": {
+            "start": request.catalog_start,
+            "total_system_count": universe.system_count(),
+            "systems": systems
+        }
+    }))
+}
+
+fn default_catalog_count() -> u16 {
+    DEFAULT_CATALOG_COUNT
+}
+
+#[cfg(test)]
+mod tests;

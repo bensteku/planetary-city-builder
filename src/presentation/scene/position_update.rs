@@ -24,6 +24,7 @@ pub(super) fn update_scene_positions(
     body_records: Query<&BodyRecord>,
     frame_records: Query<&OrbitalFrameRecord>,
 ) {
+    let elapsed_seconds = clock.elapsed_seconds();
     let target_spacing_scale = if display_scale.mode() == ScaleMode::Adaptive {
         adaptive_focus_context_spacing_target(
             &display_scale,
@@ -55,14 +56,14 @@ pub(super) fn update_scene_positions(
     presentation.system_pan_radius = 0.0;
 
     update_frame_positions(
-        &clock,
+        elapsed_seconds,
         &display_scale,
         context_spacing_scale,
         &mut presentation,
         &frame_records,
     );
     update_body_positions(
-        &clock,
+        elapsed_seconds,
         &display_scale,
         context_spacing_scale,
         &navigation,
@@ -207,21 +208,4 @@ fn physical_position_to_local(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn physical_render_coordinates_ignore_system_translation() {
-        let origin = bevy::math::DVec3::new(9.0e16, -2.0e16, 5.0e15);
-        let relative_position_m = bevy::math::DVec3::new(1.0e12, 2.0e11, -4.0e11);
-        let system_translation = bevy::math::DVec3::new(4.0e16, -8.0e15, 2.0e15);
-        let local = physical_position_to_local(origin + relative_position_m, origin);
-        let translated_local = physical_position_to_local(
-            origin + system_translation + relative_position_m,
-            origin + system_translation,
-        );
-
-        assert!(local.abs_diff_eq(translated_local, 1.0e-5));
-        assert!(local.abs_diff_eq(bevy::math::Vec3::new(100.0, 20.0, -40.0), 1.0e-5));
-    }
-}
+mod tests;

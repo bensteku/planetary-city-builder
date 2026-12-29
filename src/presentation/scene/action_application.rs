@@ -291,7 +291,8 @@ pub(in crate::presentation::scene) fn apply_game_action(
         | GameAction::SetFrameOrbit { .. }
         | GameAction::SetFramePairOrbit { .. }
         | GameAction::RegenerateMinorBodyAppearance { .. }
-        | GameAction::RegenerateSystem { .. } => {
+        | GameAction::RegenerateSystem { .. }
+        | GameAction::RebuildGlobalUniverse { .. } => {
             return Err("this action must use its dedicated action handler".to_owned());
         }
     }

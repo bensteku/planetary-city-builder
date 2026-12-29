@@ -6,8 +6,9 @@ use super::appearance::{
 };
 use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use super::ring_wake_diagnostics::RingWakeDiagnostics;
+use super::starfield_view::StarfieldViewConfig;
 use super::unresolved_visibility::UnresolvedMarkerEvaluationStatus;
-use crate::universe::{BodyId, BodyKind, GeneratedSystem, OrbitalFrameId};
+use crate::universe::{BodyId, BodyKind, GeneratedSystem, GlobalUniverse, OrbitalFrameId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -111,6 +112,8 @@ pub(in crate::presentation::scene) struct PendingSystemReplacement(
 pub(in crate::presentation::scene) struct PendingReplacement {
     pub(in crate::presentation::scene) system: GeneratedSystem,
     pub(in crate::presentation::scene) action: GameAction,
+    pub(in crate::presentation::scene) global_universe: Option<GlobalUniverse>,
+    pub(in crate::presentation::scene) starfield_view_config: Option<StarfieldViewConfig>,
     #[cfg(feature = "dev-control")]
     pub(in crate::presentation::scene) request_id: Option<String>,
 }

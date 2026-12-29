@@ -8,7 +8,7 @@ use crate::universe::{
 use super::super::ScaleMode;
 
 #[cfg(feature = "dev-control")]
-pub(crate) const ACTION_SCHEMA_VERSION: u32 = 5;
+pub(crate) const ACTION_SCHEMA_VERSION: u32 = 6;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
 const MAX_ZOOM_STEPS: f32 = 1_000.0;
 const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;
@@ -115,6 +115,9 @@ pub(crate) enum GameAction {
         seed: u64,
         config: GenerationConfig,
     },
+    RebuildGlobalUniverse {
+        world_seed: u64,
+    },
 }
 
 impl GameAction {
@@ -153,7 +156,8 @@ impl GameAction {
             | Self::SetScaleMode { .. }
             | Self::TogglePause
             | Self::PauseTime
-            | Self::ResumeTime => Ok(()),
+            | Self::ResumeTime
+            | Self::RebuildGlobalUniverse { .. } => Ok(()),
             Self::SetAmbientLight {
                 color_srgb,
                 brightness,
@@ -233,6 +237,24 @@ mod tests {
         let payload = serde_json::json!({"type": "toggle_habitability_overlay"});
         let action: GameAction = serde_json::from_value(payload.clone()).expect("typed action");
         assert!(matches!(action, GameAction::ToggleHabitabilityOverlay));
+        assert!(action.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(action).expect("serialize action"),
+            payload
+        );
+    }
+
+    #[test]
+    fn rebuild_global_universe_action_round_trips_with_world_seed() {
+        let payload = serde_json::json!({
+            "type": "rebuild_global_universe",
+            "world_seed": 9_124
+        });
+        let action: GameAction = serde_json::from_value(payload.clone()).expect("typed action");
+        assert!(matches!(
+            action,
+            GameAction::RebuildGlobalUniverse { world_seed: 9_124 }
+        ));
         assert!(action.validate().is_ok());
         assert_eq!(
             serde_json::to_value(action).expect("serialize action"),

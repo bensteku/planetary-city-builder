@@ -2,6 +2,7 @@ use bevy::ecs::system::In;
 use serde_json::{Value, json};
 
 use super::super::super::actions::ACTION_SCHEMA_VERSION;
+use super::super::MAX_GLOBAL_CATALOG_QUERY_COUNT;
 mod presentation_schema;
 use super::super::super::scene::{
     ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_ORBIT_TOLERANCE_RAD,
@@ -161,6 +162,14 @@ pub(in crate::presentation::remote) fn describe(
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
                 "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; UI-overlay mode and visibility, potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
             },
+            "game.universe": {
+                "params": {
+                    "schema_version": ACTION_SCHEMA_VERSION,
+                    "catalog_start": "optional stable-ID-sorted catalog offset, defaults to 0",
+                    "catalog_count": format!("optional number of system summaries, defaults to 32 and is bounded to 1 through {MAX_GLOBAL_CATALOG_QUERY_COUNT}")
+                },
+                "result": "read-only world seed/settings, Earth-relative playable-region placement, starfield provenance, active stable SystemId, and a bounded catalog page with each system's global localization and system-local body/frame identities and counts"
+            },
             "game.habitability": {
                 "params": {
                     "schema_version": ACTION_SCHEMA_VERSION,
@@ -170,6 +179,10 @@ pub(in crate::presentation::remote) fn describe(
                 },
                 "max_cell_count": super::super::MAX_HABITABILITY_QUERY_CELLS,
                 "result": "one bounded family-grid slice with physical plane offsets, mean bolometric flux in Earth-equivalent units, independent stability and flux classifications, grid geometry and generation freshness"
+            },
+            "game.performance": {
+                "params": {"schema_version": ACTION_SCHEMA_VERSION},
+                "result": "read-only frame count and a bounded history of recent frame times in milliseconds"
             },
             "game.capture": {
                 "params": {
@@ -188,7 +201,8 @@ pub(in crate::presentation::remote) fn describe(
             "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
             "set_star_luminosity", "set_body_spin", "set_body_orbit",
-            "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system"
+            "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system",
+            "rebuild_global_universe"
         ],
         "keyboard_shortcuts": {
             "Escape": "in overview, clear the selection; outside overview, return to overview",
@@ -199,6 +213,7 @@ pub(in crate::presentation::remote) fn describe(
             "T": "cycle simulation speed: 1, 3, 60, 3600, 21600, 43200, 86400, 604800 simulated seconds per real second; does not resume a paused clock",
             "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",
             "R": "generate a new complete system from the default generation config and an operating-system-random seed; replaces the current system and returns the camera to overview",
+            "G": "rebuild the global universe from an operating-system-random world seed and the currently installed global settings; replaces the active system and starfield data",
             "Space": "pause or resume the simulation without changing the selected speed"
         },
         "physical_units": {

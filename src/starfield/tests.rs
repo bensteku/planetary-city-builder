@@ -35,6 +35,32 @@ fn observer_input_rejects_non_finite_positions() {
 }
 
 #[test]
+fn view_direction_subtracts_and_rotates_large_starfield_positions_before_narrowing() {
+    let coordinate_m = 72_057_594_037_927_936.0;
+    let observer_position_m = StarfieldPositionM::new(coordinate_m, coordinate_m, 0.0);
+    let view_input = StarfieldViewInput {
+        observer_position_m,
+        system_to_starfield_rotation: StarfieldRotation {
+            x: 0.0,
+            y: 0.0,
+            z: std::f64::consts::FRAC_1_SQRT_2,
+            w: std::f64::consts::FRAC_1_SQRT_2,
+        },
+    };
+    let source_position_m =
+        StarfieldPositionM::new(coordinate_m + 3.0e9, coordinate_m + 4.0e9, 0.0);
+
+    assert_eq!(observer_position_m.x_m as f32, source_position_m.x_m as f32);
+    assert_eq!(observer_position_m.y_m as f32, source_position_m.y_m as f32);
+    let direction = view_input
+        .direction_to(source_position_m)
+        .expect("nonzero finite source offset");
+    assert!((direction.x_m - 0.8).abs() < 1.0e-12);
+    assert!((direction.y_m + 0.6).abs() < 1.0e-12);
+    assert!(direction.z_m.abs() < 1.0e-12);
+}
+
+#[test]
 fn spherical_bounds_keep_background_beyond_playable_region_and_gap() {
     let bounds = SphericalStarfieldBounds {
         playable_radius_m: 100.0,

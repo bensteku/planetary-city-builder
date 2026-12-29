@@ -33,7 +33,7 @@ Example JSON-RPC envelope for an action:
   "id": 1,
   "method": "game.action",
   "params": {
-    "schema_version": 5,
+    "schema_version": 6,
     "request_id": "capture-freeze-01",
     "action": { "type": "set_simulation_time", "elapsed_seconds": 0.0 }
   }

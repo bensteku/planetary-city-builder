@@ -5,7 +5,7 @@ This is the compact index for the opt-in development HTTP API. Its allowlisted `
 Start the API from the repository root:
 
 ```powershell
-cargo -j1 run --release --features dev-control -- --control-http
+cargo run -j1 --release --features dev-control -- --control-http
 ```
 
 Every request uses an outer envelope like this example:
@@ -16,7 +16,7 @@ Every request uses an outer envelope like this example:
   "id": 1,
   "method": "game.action",
   "params": {
-    "schema_version": 5,
+    "schema_version": 6,
     "request_id": "focus-01",
     "action": { "type": "focus_body", "body_id": "system-1/planet-0" }
   }
@@ -28,14 +28,16 @@ Every request uses an outer envelope like this example:
 | Method | `params` shape | Purpose |
 |---|---|---|
 | `game.describe` | `{}` | Runtime method, unit, setting and inspection metadata. |
-| `game.inspect` | `{"schema_version":5}` | Read-only current scene and simulation state, including UI-overlay mode, habitability overlay state and bounded summaries. |
-| `game.habitability` | `{"schema_version":5,"family_id":{...},"cell_start":0,"cell_count":256}` | Read a bounded row-major slice of one family grid. `cell_count` must be 1–1,024. |
-| `game.action` | `{"schema_version":5,"request_id":"unique-id","action":{...}}` | Submit one typed action. |
-| `game.command_status` | `{"schema_version":5,"request_id":"id"}` or `{"schema_version":5,"request_ids":["id",...]}` | Read queued, completed, rejected or unknown results. Batch requests accept 1–128 IDs. |
-| `game.run_scenario` | `{"schema_version":5,"scenario_id":"unique-id","steps":[{"wait_frames_before":0,"action":{...}}]}` | Queue an ordered list of typed actions. The frame wait is optional. |
-| `game.capture` | `{"schema_version":5,"file_name":"scene.png"}` | Schedule a primary-window PNG capture. See the [capture handbook](capture-handbook.md) for its procedure and authorization rule. |
+| `game.inspect` | `{"schema_version": 6}` | Read-only current scene and simulation state, including UI-overlay mode, habitability overlay state and bounded summaries. |
+| `game.universe` | `{"schema_version": 6,"catalog_start":0,"catalog_count":32}` | Read world provenance and a bounded stable-ID-sorted catalog page. `catalog_count` must be 1–128. |
+| `game.habitability` | `{"schema_version": 6,"family_id":{...},"cell_start":0,"cell_count":256}` | Read a bounded row-major slice of one family grid. `cell_count` must be 1–1,024. |
+| `game.performance` | `{"schema_version": 6}` | Read the frame count and bounded recent frame-time history for release workload profiling. |
+| `game.action` | `{"schema_version": 6,"request_id":"unique-id","action":{...}}` | Submit one typed action. |
+| `game.command_status` | `{"schema_version": 6,"request_id":"id"}` or `{"schema_version": 6,"request_ids":["id",...]}` | Read queued, completed, rejected or unknown results. Batch requests accept 1–128 IDs. |
+| `game.run_scenario` | `{"schema_version": 6,"scenario_id":"unique-id","steps":[{"wait_frames_before":0,"action":{...}}]}` | Queue an ordered list of typed actions. The frame wait is optional. |
+| `game.capture` | `{"schema_version": 6,"file_name":"scene.png"}` | Schedule a primary-window PNG capture. See the [capture handbook](capture-handbook.md) for its procedure and authorization rule. |
 
-Action requests and results use schema version `5`. An action is applied by the same executor used by normal controls and scenario steps. A successful submission returns `queued`; poll `game.command_status` before relying on the result. `game.describe` is the runtime reference for the current method and setting metadata.
+Action requests and results use schema version `6`. An action is applied by the same executor used by normal controls and scenario steps. A successful submission returns `queued`; poll `game.command_status` before relying on the result. `game.describe` is the runtime reference for the current method and setting metadata.
 
 ## Available actions
 
@@ -58,6 +60,7 @@ The action object is tagged by `type`; listed fields are the additional keys for
 | `set_body_orbit` | `body_id`, `orbit` |
 | `set_frame_orbit`, `set_frame_pair_orbit` | `frame_id: {"system":1,"index":1}`, `orbit` |
 | `regenerate_system` | `seed`, `config` |
+| `rebuild_global_universe` | `world_seed` |
 
 For action behavior, open only the relevant page:
 
@@ -67,5 +70,8 @@ For action behavior, open only the relevant page:
 - [Appearance and cloud wind](command-control/actions/appearance.md)
 - [Physical body and frame edits](command-control/actions/physical-edits.md)
 - [System generation](command-control/actions/generation.md)
+- [Global universe reconstruction](command-control/actions/global-universe.md)
+
+The [global universe query guide](command-control/global-universe.md) documents `game.universe`, including catalog paging and its relationship to active-scene inspection. The [performance query guide](command-control/performance.md) documents `game.performance`.
 
 `game.inspect` is intentionally not enumerated here. Use its runtime result for current state, and the relevant feature guide for interpretation of specialized fields. `game.habitability` returns at most 1,024 cells per request; use `cell_start` to continue through a family. The [keyboard reference](dev-key-toggles.md) documents shortcuts separately.
