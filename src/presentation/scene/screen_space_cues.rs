@@ -17,6 +17,7 @@ use super::{
         central_object_presentation_input, star_presentation_input,
     },
     navigation::vertical_fov,
+    starfield_exposure::StarfieldExposureState,
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
     unresolved_visibility::is_inside_view_clip,
 };
@@ -52,6 +53,7 @@ pub(super) fn update_screen_space_cues(
     cue_mesh: Single<&Mesh3d, With<ScreenSpaceCueMesh>>,
     metadata: Res<GeneratedSystemMetadata>,
     distant_sources: Res<DistantPointSourceRenderInputs>,
+    exposure: Res<StarfieldExposureState>,
     body_records: Query<&BodyRecord>,
     mut presentation: ResMut<PresentationState>,
     mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
@@ -206,17 +208,23 @@ pub(super) fn update_screen_space_cues(
     }
 
     let mut rendered_distant_cues = 0;
-    for input in distant_sources
-        .inputs
-        .iter()
-        .copied()
-        .take(distant_sources.maximum_candidates_examined)
-    {
-        if rendered_distant_cues >= distant_sources.maximum_rendered_cues {
-            break;
+    if exposure.gain > 0.0 {
+        for mut input in distant_sources
+            .inputs
+            .iter()
+            .copied()
+            .take(distant_sources.maximum_candidates_examined)
+        {
+            if rendered_distant_cues >= distant_sources.maximum_rendered_cues {
+                break;
+            }
+            input.linear_intensity *= exposure.gain;
+            if input.linear_intensity < exposure.minimum_visible_intensity {
+                continue;
+            }
+            rendered_distant_cues +=
+                usize::from(append_point_source_cue(input, cue_view, &mut scratch));
         }
-        rendered_distant_cues +=
-            usize::from(append_point_source_cue(input, cue_view, &mut scratch));
     }
 
     finish_point_source_cues(&cue_mesh, &mut meshes, &mut scratch, camera_forward);
@@ -258,7 +266,10 @@ pub(super) fn stellar_emission_weights(projected_diameter_px: f32) -> (f32, f32)
     (mesh_weight, 1.0 - mesh_weight)
 }
 
-fn stellar_point_cue_intensity(luminosity_w: f64, view_distance_display_units: f32) -> f32 {
+pub(super) fn stellar_point_cue_intensity(
+    luminosity_w: f64,
+    view_distance_display_units: f32,
+) -> f32 {
     if !luminosity_w.is_finite()
         || luminosity_w <= 0.0
         || !view_distance_display_units.is_finite()

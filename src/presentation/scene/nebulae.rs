@@ -1,7 +1,10 @@
 mod profile;
 
 use self::profile::{NEBULA_PROFILES, NebulaProfile, nebula_mesh};
-use super::{starfield_view::StarfieldViewConfig, state::SystemCamera};
+use super::{
+    starfield_exposure::StarfieldBackgroundMaterialBase, starfield_view::StarfieldViewConfig,
+    state::SystemCamera,
+};
 use crate::starfield::{StarfieldOffsetM, StarfieldPositionM, StarfieldViewInput};
 use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
 
@@ -31,6 +34,7 @@ pub(super) fn spawn_nebula_layers(
         commands.spawn((
             Name::new(profile.id.display_name()),
             NebulaLayer(profile),
+            StarfieldBackgroundMaterialBase::new(Color::WHITE),
             Mesh3d(meshes.add(nebula_mesh(profile))),
             MeshMaterial3d(material.clone()),
             Transform::IDENTITY,

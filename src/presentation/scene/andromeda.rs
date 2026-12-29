@@ -1,7 +1,10 @@
 mod profile;
 
 use self::profile::andromeda_profile_mesh;
-use super::{starfield_view::StarfieldViewConfig, state::SystemCamera};
+use super::{
+    starfield_exposure::StarfieldBackgroundMaterialBase, starfield_view::StarfieldViewConfig,
+    state::SystemCamera,
+};
 use crate::starfield::StarfieldOffsetM;
 use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
 
@@ -37,6 +40,7 @@ pub(super) fn spawn_andromeda_layer(
     commands.spawn((
         Name::new("Andromeda Galaxy diffuse fixture"),
         AndromedaDiffuseLayer,
+        StarfieldBackgroundMaterialBase::new(Color::WHITE),
         Mesh3d(mesh),
         MeshMaterial3d(material),
         Transform::IDENTITY,

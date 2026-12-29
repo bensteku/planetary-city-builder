@@ -15,8 +15,8 @@ use super::super::{
         MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache,
         PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
         RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
-        SystemCamera, UiOverlayState, central_object_presentation_input, evaluate_jet_phases,
-        evaluate_storm_motion, minor_body_shape_axis_scales,
+        StarfieldExposureState, SystemCamera, UiOverlayState, central_object_presentation_input,
+        evaluate_jet_phases, evaluate_storm_motion, minor_body_shape_axis_scales,
         minor_body_shape_feature_axis_body_local, minor_body_shape_morphology,
         ring_effective_time_rate, ring_presentation_time_multiplier, star_presentation_input,
     },
@@ -29,6 +29,7 @@ mod habitability;
 mod ring_presentation;
 mod star;
 mod star_activity;
+mod starfield_exposure;
 use self::camera::{camera_state_json, scale_state_json};
 use self::central_object::central_object_presentation_json;
 use self::coordinates::{render_frame_json, system_display_position};
@@ -36,6 +37,7 @@ use self::frames::frames_json;
 use self::habitability::habitability_inspection_json;
 use self::star::star_presentation_json;
 use self::star_activity::star_activity_inspection_json;
+use self::starfield_exposure::starfield_exposure_json;
 use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
 use crate::universe::{
     BodyKind, BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime,
@@ -446,7 +448,8 @@ pub(super) fn inspect_scene(
             }
         },
         "presentation": {
-            "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier()
+            "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier(),
+            "starfield_exposure": starfield_exposure_json(world.resource::<StarfieldExposureState>())
         },
         "ambient_light": {
             "color_srgb": [

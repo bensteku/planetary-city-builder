@@ -1,4 +1,7 @@
-use super::starfield_dust::{DustCloudMask, transmission};
+use super::{
+    starfield_dust::{DustCloudMask, transmission},
+    starfield_exposure::StarfieldBackgroundMaterialBase,
+};
 use super::{starfield_view::StarfieldViewConfig, state::SystemCamera};
 use crate::starfield::{
     StarfieldOffsetM, StarfieldRotation, StarfieldViewInput, fitted_angular_density_ratio,
@@ -56,6 +59,7 @@ pub(super) fn spawn_milky_way_layer(
             last_view_input: view_input,
             intensity_scale,
         },
+        StarfieldBackgroundMaterialBase::new(Color::WHITE),
         Mesh3d(mesh),
         MeshMaterial3d(material),
         Transform {

@@ -1,7 +1,10 @@
 mod profile;
 
 use self::profile::{GALAXY_PROFILES, GalaxyProfile, profile_mesh};
-use super::{starfield_view::StarfieldViewConfig, state::SystemCamera};
+use super::{
+    starfield_exposure::StarfieldBackgroundMaterialBase, starfield_view::StarfieldViewConfig,
+    state::SystemCamera,
+};
 use crate::starfield::{StarfieldOffsetM, StarfieldPositionM};
 use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
 
@@ -31,6 +34,7 @@ pub(super) fn spawn_other_galaxy_layers(
         commands.spawn((
             Name::new(profile.id.display_name()),
             OtherGalaxyLayer(profile),
+            StarfieldBackgroundMaterialBase::new(Color::WHITE),
             Mesh3d(meshes.add(profile_mesh(profile.appearance))),
             MeshMaterial3d(material.clone()),
             Transform::IDENTITY,

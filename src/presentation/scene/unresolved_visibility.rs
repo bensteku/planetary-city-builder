@@ -99,10 +99,12 @@ pub(super) fn evaluate_unresolved_marker(
     if !is_inside_viewport_clip(clip_from_world * body_display_position.extend(1.0)) {
         return estimate_with_status(UnresolvedMarkerEvaluationStatus::OutsideView);
     }
-    let Some(to_camera) = (camera_display_position - body_display_position).try_normalize() else {
+    if (camera_display_position - body_display_position)
+        .try_normalize()
+        .is_none()
+    {
         return estimate_with_status(UnresolvedMarkerEvaluationStatus::DegenerateCameraDirection);
-    };
-
+    }
     let projected_area_px = projected_disk_area_px(projected_diameter_px);
     // A unit reflectance and fully illuminated Lambert phase bound the current sRGB proxy.
     let relative_irradiance_upper_bound =
@@ -123,6 +125,77 @@ pub(super) fn evaluate_unresolved_marker(
             ..Default::default()
         };
     }
+
+    let (reflected_pixel_flux_estimate, detailed_star_evaluations) = reflected_pixel_flux(
+        body_index,
+        projected_diameter_px,
+        camera_display_position,
+        presentation,
+        body_records,
+    );
+    if !reflected_pixel_flux_estimate.is_finite() {
+        return UnresolvedMarkerEstimate {
+            conservative_upper_bound_pixel_flux_estimate: finite_flux_for_inspection(
+                conservative_upper_bound,
+            ),
+            evaluation_status: UnresolvedMarkerEvaluationStatus::NonFiniteFlux,
+            detailed_star_evaluations,
+            ..Default::default()
+        };
+    }
+
+    UnresolvedMarkerEstimate {
+        reflected_pixel_flux_estimate: reflected_pixel_flux_estimate as f32,
+        conservative_upper_bound_pixel_flux_estimate: finite_flux_for_inspection(
+            conservative_upper_bound,
+        ),
+        marker_alpha: marker_alpha(projected_diameter_px, reflected_pixel_flux_estimate),
+        evaluation_status: UnresolvedMarkerEvaluationStatus::Evaluated,
+        detailed_star_evaluations,
+    }
+}
+
+/// Approximate screen-integrated reflected emission for a body at any projected size.
+/// The returned value is a presentation brightness-pixel proxy, not measured radiance.
+pub(super) fn estimate_reflected_pixel_flux(
+    body_index: usize,
+    projected_diameter_px: f32,
+    camera_display_position: Vec3,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+) -> f32 {
+    reflected_pixel_flux(
+        body_index,
+        projected_diameter_px,
+        camera_display_position,
+        presentation,
+        body_records,
+    )
+    .0 as f32
+}
+
+fn reflected_pixel_flux(
+    body_index: usize,
+    projected_diameter_px: f32,
+    camera_display_position: Vec3,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+) -> (f64, u8) {
+    let Some(body_link) = presentation.bodies.get(body_index) else {
+        return (0.0, 0);
+    };
+    if body_link.kind.is_system_center() || !projected_diameter_px.is_finite() {
+        return (0.0, 0);
+    }
+    let Some(&body_display_position) = presentation.display_positions.get(body_index) else {
+        return (0.0, 0);
+    };
+    let Some(&body_physical_position_m) = presentation.physical_positions_m.get(body_index) else {
+        return (0.0, 0);
+    };
+    let Some(to_camera) = (camera_display_position - body_display_position).try_normalize() else {
+        return (0.0, 0);
+    };
 
     let mut phase_weighted_irradiance = 0.0_f64;
     let mut detailed_star_evaluations = 0_u8;
@@ -176,29 +249,14 @@ pub(super) fn evaluate_unresolved_marker(
     let reflectance_proxy = 0.2126 * f64::from(base_color.red)
         + 0.7152 * f64::from(base_color.green)
         + 0.0722 * f64::from(base_color.blue);
-    let reflected_pixel_flux_estimate = reflectance_proxy
+    let flux = reflectance_proxy
         * phase_weighted_irradiance
         * f64::from(body_link.lighting_gain.max(0.0))
-        * projected_area_px;
-    if !reflected_pixel_flux_estimate.is_finite() {
-        return UnresolvedMarkerEstimate {
-            conservative_upper_bound_pixel_flux_estimate: finite_flux_for_inspection(
-                conservative_upper_bound,
-            ),
-            evaluation_status: UnresolvedMarkerEvaluationStatus::NonFiniteFlux,
-            detailed_star_evaluations,
-            ..Default::default()
-        };
-    }
-
-    UnresolvedMarkerEstimate {
-        reflected_pixel_flux_estimate: reflected_pixel_flux_estimate.clamp(0.0, 1.0e6) as f32,
-        conservative_upper_bound_pixel_flux_estimate: finite_flux_for_inspection(
-            conservative_upper_bound,
-        ),
-        marker_alpha: marker_alpha(projected_diameter_px, reflected_pixel_flux_estimate),
-        evaluation_status: UnresolvedMarkerEvaluationStatus::Evaluated,
-        detailed_star_evaluations,
+        * projected_disk_area_px(projected_diameter_px);
+    if !flux.is_finite() {
+        (f64::NAN, detailed_star_evaluations)
+    } else {
+        (flux.clamp(0.0, 1.0e6), detailed_star_evaluations)
     }
 }
 

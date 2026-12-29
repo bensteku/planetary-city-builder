@@ -41,6 +41,12 @@ pub struct StarfieldPresentationSettings {
     pub minimum_visible_intensity: f32,
     /// Unitless multiplier for the fitted diffuse Milky Way emission layer.
     pub milky_way_intensity_scale: f32,
+    /// Presentation brightness-pixel proxy where the background gain reaches one half.
+    pub exposure_reference_pressure: f32,
+    /// Real-time seconds for the background gain to move most of the way to its target.
+    pub exposure_adaptation_seconds: f32,
+    /// Gains below this unitless threshold cull the distant starfield completely.
+    pub exposure_minimum_gain: f32,
     pub point_diameter_px: f32,
     pub maximum_candidates_examined: usize,
     pub maximum_rendered_cues: usize,
@@ -59,6 +65,14 @@ impl StarfieldPresentationSettings {
             && self.milky_way_intensity_scale.is_finite()
             && self.milky_way_intensity_scale >= 0.0
             && self.milky_way_intensity_scale <= 100.0
+            && self.exposure_reference_pressure.is_finite()
+            && self.exposure_reference_pressure > 0.0
+            && self.exposure_adaptation_seconds.is_finite()
+            && self.exposure_adaptation_seconds > 0.0
+            && self.exposure_adaptation_seconds <= 60.0
+            && self.exposure_minimum_gain.is_finite()
+            && self.exposure_minimum_gain > 0.0
+            && self.exposure_minimum_gain < 1.0
             && self.point_diameter_px.is_finite()
             && self.point_diameter_px > 0.0
             && self.maximum_candidates_examined > 0
@@ -167,6 +181,10 @@ impl StarfieldViewConfig {
     pub(super) fn dust_cloud_masks(&self) -> [Option<DustCloudMask>; 2] {
         masks_for_view(&self.fixtures, self.view_input)
     }
+
+    pub(super) fn presentation_settings(&self) -> StarfieldPresentationSettings {
+        self.settings
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -182,7 +200,7 @@ impl fmt::Display for StarfieldViewConfigError {
             Self::InvalidGeneratedStarfield(error) => write!(formatter, "{error}"),
             Self::InvalidViewInput(error) => write!(formatter, "{error}"),
             Self::InvalidPresentationSettings => formatter.write_str(
-                "starfield mapping, Milky Way intensity, visibility threshold, and candidate/render budgets must be finite and within supported ranges",
+                "starfield mapping, layer intensity, exposure settings, visibility threshold, and candidate/render budgets must be finite and within supported ranges",
             ),
         }
     }

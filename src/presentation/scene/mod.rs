@@ -40,6 +40,7 @@ mod screen_space_cues;
 mod setup;
 mod star_clusters;
 mod starfield_dust;
+mod starfield_exposure;
 mod starfield_layers;
 mod starfield_view;
 mod state;
@@ -149,6 +150,8 @@ pub(super) use ring_wakes::{
 #[cfg(feature = "dev-control")]
 pub(super) use screen_space_cues::{STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_END_DIAMETER_PX};
 #[cfg(feature = "dev-control")]
+pub(super) use starfield_exposure::StarfieldExposureState;
+#[cfg(feature = "dev-control")]
 pub(super) use state::RingPresentationTelemetry;
 #[cfg(feature = "dev-control")]
 pub(super) use state::SystemCamera;
@@ -210,6 +213,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<PendingSystemReplacement>()
         .init_resource::<RegenerationDiagnostics>()
         .init_resource::<screen_space_cues::DistantCueInputs>()
+        .init_resource::<starfield_exposure::StarfieldExposureState>()
         .add_plugins(MaterialPlugin::<SolarMappedMaterial>::default())
         .add_plugins(MaterialPlugin::<StarSurfaceMaterial>::default())
         .add_plugins(MaterialPlugin::<StarAtmosphereMaterial>::default())
@@ -249,7 +253,9 @@ impl Plugin for SystemScenePlugin {
             PostUpdate,
             (
                 starfield_view::update_distant_starfield_candidates,
+                starfield_exposure::update_starfield_exposure_system,
                 screen_space_cues::update_screen_space_cues,
+                starfield_exposure::apply_background_exposure,
             )
                 .chain()
                 .after(TransformSystems::Propagate),
