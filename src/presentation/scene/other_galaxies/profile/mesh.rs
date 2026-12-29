@@ -1,5 +1,6 @@
 use super::{
     GalaxyAppearance,
+    catalogued::catalogued_emission,
     cloud_detail::{large_magellanic_emission, small_magellanic_emission},
     gas::{M33_GAS, gas_emission},
 };
@@ -82,6 +83,11 @@ fn mesh_resolution(appearance: GalaxyAppearance) -> (usize, usize) {
         | GalaxyAppearance::DiffuseElliptical
         | GalaxyAppearance::LooseSpiral => (40, 160),
         GalaxyAppearance::LargeMagellanic | GalaxyAppearance::SmallMagellanic => (96, 384),
+        GalaxyAppearance::M81Spiral
+        | GalaxyAppearance::M101FaceOn
+        | GalaxyAppearance::M51Whirlpool
+        | GalaxyAppearance::M51Companion
+        | GalaxyAppearance::NGC253EdgeOn => (56, 224),
     }
 }
 
@@ -91,6 +97,10 @@ fn outer_opacity(radius: f32, angle: f32, appearance: GalaxyAppearance) -> f32 {
         GalaxyAppearance::LooseSpiral => 0.68,
         GalaxyAppearance::LargeMagellanic => 0.58,
         GalaxyAppearance::SmallMagellanic => 0.54,
+        GalaxyAppearance::M81Spiral | GalaxyAppearance::M51Whirlpool => 0.66,
+        GalaxyAppearance::M101FaceOn => 0.58,
+        GalaxyAppearance::M51Companion => 0.70,
+        GalaxyAppearance::NGC253EdgeOn => 0.55,
     };
     let edge_variation = 0.025 * (3.0 * angle + 0.8).sin() + 0.015 * (5.0 * angle - 1.1).cos();
     1.0 - smootherstep(fade_start + edge_variation, 1.0, radius)
@@ -104,6 +114,11 @@ fn deformed_point(radius: f32, angle: f32, appearance: GalaxyAppearance) -> Vec2
         GalaxyAppearance::LooseSpiral => 0.035,
         GalaxyAppearance::LargeMagellanic => 0.095,
         GalaxyAppearance::SmallMagellanic => 0.11,
+        GalaxyAppearance::M81Spiral => 0.025,
+        GalaxyAppearance::M101FaceOn => 0.060,
+        GalaxyAppearance::M51Whirlpool => 0.040,
+        GalaxyAppearance::M51Companion => 0.075,
+        GalaxyAppearance::NGC253EdgeOn => 0.035,
     };
     let edge = edge_radius(angle, appearance);
     let radius_scale = 1.0 + outer_weight * (edge - 1.0);
@@ -112,6 +127,11 @@ fn deformed_point(radius: f32, angle: f32, appearance: GalaxyAppearance) -> Vec2
         GalaxyAppearance::DiffuseElliptical => 0.015,
         GalaxyAppearance::LooseSpiral => 0.05,
         GalaxyAppearance::LargeMagellanic | GalaxyAppearance::SmallMagellanic => 0.09,
+        GalaxyAppearance::M81Spiral => 0.025,
+        GalaxyAppearance::M101FaceOn => 0.055,
+        GalaxyAppearance::M51Whirlpool => 0.045,
+        GalaxyAppearance::M51Companion => 0.065,
+        GalaxyAppearance::NGC253EdgeOn => 0.03,
     };
     let twisted_angle = angle + twist * outer_weight * radius * (2.0 * angle + 0.4).sin();
     let vertical_warp = warp * outer_weight * radius * (2.0 * angle - 0.8).sin();
@@ -133,6 +153,11 @@ fn edge_radius(angle: f32, appearance: GalaxyAppearance) -> f32 {
         GalaxyAppearance::LooseSpiral => 0.065,
         GalaxyAppearance::LargeMagellanic => 0.14,
         GalaxyAppearance::SmallMagellanic => 0.17,
+        GalaxyAppearance::M81Spiral => 0.045,
+        GalaxyAppearance::M101FaceOn => 0.10,
+        GalaxyAppearance::M51Whirlpool => 0.065,
+        GalaxyAppearance::M51Companion => 0.10,
+        GalaxyAppearance::NGC253EdgeOn => 0.08,
     };
     1.0 + wobble * (3.0 * angle + 0.5).sin()
         + wobble * 0.58 * (5.0 * angle - 1.1).cos()
@@ -148,6 +173,11 @@ fn surface_emission(point: Vec2, appearance: GalaxyAppearance) -> Vec3 {
         GalaxyAppearance::LooseSpiral => 0.66,
         GalaxyAppearance::LargeMagellanic => 0.62,
         GalaxyAppearance::SmallMagellanic => 0.55,
+        GalaxyAppearance::M81Spiral => 0.65,
+        GalaxyAppearance::M101FaceOn => 0.53,
+        GalaxyAppearance::M51Whirlpool => 0.62,
+        GalaxyAppearance::M51Companion => 0.68,
+        GalaxyAppearance::NGC253EdgeOn => 0.52,
     };
     let normalized_radius = radius / edge_radius(angle, appearance).max(0.7);
     let edge_fade = 1.0 - smoothstep(edge_fade_start, 1.0, normalized_radius);
@@ -209,6 +239,11 @@ fn surface_emission(point: Vec2, appearance: GalaxyAppearance) -> Vec3 {
                 + Vec3::new(0.57, 0.65, 0.76) * diffuse_body
                 + small_magellanic_emission(point)
         }
+        GalaxyAppearance::M81Spiral
+        | GalaxyAppearance::M101FaceOn
+        | GalaxyAppearance::M51Whirlpool
+        | GalaxyAppearance::M51Companion
+        | GalaxyAppearance::NGC253EdgeOn => catalogued_emission(point, appearance),
     }
 }
 

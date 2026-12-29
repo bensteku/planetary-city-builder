@@ -12,9 +12,19 @@ pub enum StarfieldFixtureId {
     M32,
     M110,
     Triangulum,
+    M81,
+    M101,
+    M51,
+    NGC5195,
+    NGC253,
     M42,
     M8,
     CarinaNebula,
+    Pleiades,
+    Hyades,
+    OmegaCentauri,
+    Coalsack,
+    GreatRift,
 }
 
 impl StarfieldFixtureId {
@@ -28,9 +38,19 @@ impl StarfieldFixtureId {
             Self::M32 => "M32",
             Self::M110 => "M110",
             Self::Triangulum => "Triangulum Galaxy",
+            Self::M81 => "Bode's Galaxy (M81)",
+            Self::M101 => "Pinwheel Galaxy (M101)",
+            Self::M51 => "Whirlpool Galaxy (M51)",
+            Self::NGC5195 => "NGC 5195",
+            Self::NGC253 => "Sculptor Galaxy (NGC 253)",
             Self::M42 => "Orion Nebula (M42)",
             Self::M8 => "Lagoon Nebula (M8)",
             Self::CarinaNebula => "Carina Nebula",
+            Self::Pleiades => "Pleiades",
+            Self::Hyades => "Hyades",
+            Self::OmegaCentauri => "Omega Centauri",
+            Self::Coalsack => "Coalsack",
+            Self::GreatRift => "Great Rift",
         }
     }
 }
@@ -62,7 +82,7 @@ struct FixtureDefinition {
 
 // Position values are fixed fixture data only. Synthetic population sampling stores no catalog
 // positions. Galactic coordinates use the frame convention documented by StarfieldPositionM.
-const FIXTURE_DEFINITIONS: [FixtureDefinition; 11] = [
+const FIXTURE_DEFINITIONS: [FixtureDefinition; 21] = [
     FixtureDefinition {
         id: StarfieldFixtureId::Sol,
         galactic_longitude_deg: 0.0,
@@ -120,6 +140,41 @@ const FIXTURE_DEFINITIONS: [FixtureDefinition; 11] = [
         representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
     },
     FixtureDefinition {
+        id: StarfieldFixtureId::M81,
+        galactic_longitude_deg: 142.0918,
+        galactic_latitude_deg: 40.9001,
+        distance_from_sol_pc: 3_600_000.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::M101,
+        galactic_longitude_deg: 102.0370,
+        galactic_latitude_deg: 59.7714,
+        distance_from_sol_pc: 6_400_000.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::M51,
+        galactic_longitude_deg: 104.8515,
+        galactic_latitude_deg: 68.5607,
+        distance_from_sol_pc: 8_000_000.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::NGC5195,
+        galactic_longitude_deg: 104.8818,
+        galactic_latitude_deg: 68.4880,
+        distance_from_sol_pc: 8_000_000.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::NGC253,
+        galactic_longitude_deg: 97.3638,
+        galactic_latitude_deg: -87.9645,
+        distance_from_sol_pc: 4_000_000.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
         id: StarfieldFixtureId::M42,
         galactic_longitude_deg: 209.01,
         galactic_latitude_deg: -19.4,
@@ -138,6 +193,41 @@ const FIXTURE_DEFINITIONS: [FixtureDefinition; 11] = [
         galactic_longitude_deg: 287.60158,
         galactic_latitude_deg: -0.64452,
         distance_from_sol_pc: 2_300.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::Pleiades,
+        galactic_longitude_deg: 166.199,
+        galactic_latitude_deg: -23.489,
+        distance_from_sol_pc: 135.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::Hyades,
+        galactic_longitude_deg: 180.058,
+        galactic_latitude_deg: -22.349,
+        distance_from_sol_pc: 47.5,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::OmegaCentauri,
+        galactic_longitude_deg: 309.10202,
+        galactic_latitude_deg: 14.96833,
+        distance_from_sol_pc: 5_200.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::Coalsack,
+        galactic_longitude_deg: 303.0,
+        galactic_latitude_deg: -1.0,
+        distance_from_sol_pc: 180.0,
+        representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
+    },
+    FixtureDefinition {
+        id: StarfieldFixtureId::GreatRift,
+        galactic_longitude_deg: 35.0,
+        galactic_latitude_deg: 0.0,
+        distance_from_sol_pc: 500.0,
         representation: StarfieldFixtureRepresentation::ExtendedPlaceholder,
     },
 ];

@@ -18,6 +18,7 @@ pub(super) fn spawn_starfield_layers(
         camera_transform,
         view_input,
         milky_way_intensity_scale,
+        starfield_view.dust_cloud_masks(),
     );
     andromeda::spawn_andromeda_layer(commands, meshes, materials, camera_entity);
     other_galaxies::spawn_other_galaxy_layers(commands, meshes, materials, camera_entity);

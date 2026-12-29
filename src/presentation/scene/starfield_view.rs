@@ -6,6 +6,8 @@ use crate::{
             DistantCueInputs, SyntheticStarPointMapping, fixture_star_point_input,
             synthetic_star_linear_intensity, synthetic_star_point_input,
         },
+        star_clusters::append_cluster_point_sources,
+        starfield_dust::{DustCloudMask, masks_for_view, transmission},
         state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
     },
     starfield::{
@@ -161,6 +163,10 @@ impl StarfieldViewConfig {
             .find(|fixture| fixture.id == fixture_id)
             .map(|fixture| (self.view_input, fixture))
     }
+
+    pub(super) fn dust_cloud_masks(&self) -> [Option<DustCloudMask>; 2] {
+        masks_for_view(&self.fixtures, self.view_input)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -263,6 +269,7 @@ pub(super) fn update_distant_starfield_candidates(
     let minimum_dot = maximum_cell_angle.min(std::f64::consts::PI).cos();
     let camera_forward_starfield = StarfieldDirection::from_offset(camera_forward_starfield);
     let mapping = settings.point_mapping();
+    let dust_masks = starfield_view.dust_cloud_masks();
     let mut examined = 0;
     if let Some(input) = sol_fixture_point_input(
         starfield_view.sol_fixture,
@@ -275,6 +282,14 @@ pub(super) fn update_distant_starfield_candidates(
             examined += 1;
         }
     }
+    examined += append_cluster_point_sources(
+        &starfield_view,
+        camera_position,
+        proxy_depth,
+        mapping,
+        &dust_masks,
+        &mut distant_inputs,
+    );
 
     'cells: for (cell_index, candidates) in starfield_view.direction_index.cells.iter().enumerate()
     {
@@ -287,7 +302,24 @@ pub(super) fn update_distant_starfield_candidates(
             }
             examined += 1;
             let star = starfield_view.synthetic_stars[star_index];
-            let Some(system_direction) = starfield_view.view_input.direction_to(star.position_m)
+            let source_offset = star
+                .position_m
+                .offset_from(starfield_view.view_input.observer_position_m);
+            let Some(distance_m) = source_offset.length_m() else {
+                continue;
+            };
+            if distance_m <= 0.0 {
+                continue;
+            }
+            let direction_starfield = StarfieldOffsetM::new(
+                source_offset.x_m / distance_m,
+                source_offset.y_m / distance_m,
+                source_offset.z_m / distance_m,
+            );
+            let Some(system_direction) = starfield_view
+                .view_input
+                .system_to_starfield_rotation
+                .starfield_to_system(direction_starfield)
             else {
                 continue;
             };
@@ -300,8 +332,12 @@ pub(super) fn update_distant_starfield_candidates(
                 continue;
             };
             let world_position = camera_position + direction * proxy_depth;
-            if let Some(input) = synthetic_star_point_input(star, world_position, mapping) {
-                distant_inputs.push(input);
+            if let Some(mut input) = synthetic_star_point_input(star, world_position, mapping) {
+                input.linear_intensity *=
+                    transmission(&dust_masks, direction_starfield, distance_m);
+                if input.linear_intensity >= settings.minimum_visible_intensity {
+                    distant_inputs.push(input);
+                }
             }
         }
     }

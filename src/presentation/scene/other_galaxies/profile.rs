@@ -1,5 +1,6 @@
 use crate::starfield::{StarfieldFixtureId, StarfieldOffsetM};
 
+mod catalogued;
 mod cloud_detail;
 mod gas;
 mod mesh;
@@ -13,6 +14,11 @@ pub(super) enum GalaxyAppearance {
     LooseSpiral,
     LargeMagellanic,
     SmallMagellanic,
+    M81Spiral,
+    M101FaceOn,
+    M51Whirlpool,
+    M51Companion,
+    NGC253EdgeOn,
 }
 
 #[derive(Clone, Copy)]
@@ -27,10 +33,9 @@ pub(super) struct GalaxyProfile {
     pub(super) appearance: GalaxyAppearance,
 }
 
-// Angular spans are converted to physical presentation extents at the adopted fixture distances:
-// M32 8x6 arcmin, M110 19.5x11.5 arcmin, M33 73x45 arcmin, LMC 10x8 degrees, SMC 5.3x3.1 degrees.
+// Angular spans are converted to physical presentation extents at the adopted fixture distances.
 // Position angles are measured east from north in the equatorial frame, then converted to Galactic.
-pub(super) const GALAXY_PROFILES: [GalaxyProfile; 5] = [
+pub(super) const GALAXY_PROFILES: [GalaxyProfile; 10] = [
     GalaxyProfile {
         id: StarfieldFixtureId::M32,
         major_diameter_pc: 1_827.0,
@@ -87,5 +92,60 @@ pub(super) const GALAXY_PROFILES: [GalaxyProfile; 5] = [
             -0.502_461_512_3,
         ),
         appearance: GalaxyAppearance::SmallMagellanic,
+    },
+    GalaxyProfile {
+        id: StarfieldFixtureId::M81,
+        major_diameter_pc: 28_170.0,
+        minor_diameter_pc: 14_765.0,
+        major_axis_starfield: StarfieldOffsetM::new(
+            0.114_782_453_3,
+            -0.757_943_663_1,
+            0.642_142_034_1,
+        ),
+        appearance: GalaxyAppearance::M81Spiral,
+    },
+    GalaxyProfile {
+        id: StarfieldFixtureId::M101,
+        major_diameter_pc: 53_617.0,
+        minor_diameter_pc: 50_079.0,
+        major_axis_starfield: StarfieldOffsetM::new(
+            -0.076_920_459_8,
+            0.862_201_929_9,
+            -0.500_690_597_9,
+        ),
+        appearance: GalaxyAppearance::M101FaceOn,
+    },
+    GalaxyProfile {
+        id: StarfieldFixtureId::M51,
+        major_diameter_pc: 25_598.0,
+        minor_diameter_pc: 16_290.0,
+        major_axis_starfield: StarfieldOffsetM::new(
+            0.702_142_266_5,
+            -0.639_376_726_1,
+            0.313_358_643_9,
+        ),
+        appearance: GalaxyAppearance::M51Whirlpool,
+    },
+    GalaxyProfile {
+        id: StarfieldFixtureId::NGC5195,
+        major_diameter_pc: 13_707.0,
+        minor_diameter_pc: 10_891.0,
+        major_axis_starfield: StarfieldOffsetM::new(
+            0.654_926_550_4,
+            0.725_867_292_5,
+            -0.210_209_151_3,
+        ),
+        appearance: GalaxyAppearance::M51Companion,
+    },
+    GalaxyProfile {
+        id: StarfieldFixtureId::NGC253,
+        major_diameter_pc: 33_557.0,
+        minor_diameter_pc: 6_854.0,
+        major_axis_starfield: StarfieldOffsetM::new(
+            -0.996_904_597_6,
+            0.078_281_095_7,
+            0.007_300_226_6,
+        ),
+        appearance: GalaxyAppearance::NGC253EdgeOn,
     },
 ];

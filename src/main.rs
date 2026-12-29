@@ -34,7 +34,7 @@ const PROVISIONAL_STARFIELD_GENERATION_SETTINGS: StarfieldGenerationSettings =
             playable_radius_m: PLAYABLE_REGION_RADIUS_PC * METERS_PER_PARSEC,
             background_gap_m: 5.0 * METERS_PER_PARSEC,
         },
-        source_count: 24_000,
+        source_count: 148_000,
         population_fit_version: STARFIELD_POPULATION_FIT_VERSION,
         origin_distance_from_sol_m: StarfieldDistanceRangeM::new(
             (SETTLED_SYSTEMS_RADIUS_PC + PLAYABLE_REGION_RADIUS_PC
@@ -56,8 +56,8 @@ const PROVISIONAL_STARFIELD_PRESENTATION_SETTINGS: StarfieldPresentationSettings
         minimum_visible_intensity: 0.01,
         milky_way_intensity_scale: 0.1,
         point_diameter_px: 1.0,
-        maximum_candidates_examined: 24_000,
-        maximum_rendered_cues: 12_000,
+        maximum_candidates_examined: 148_000,
+        maximum_rendered_cues: 124_000,
     };
 
 fn main() {

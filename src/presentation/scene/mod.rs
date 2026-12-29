@@ -38,6 +38,8 @@ mod ring_wake_field;
 mod ring_wakes;
 mod screen_space_cues;
 mod setup;
+mod star_clusters;
+mod starfield_dust;
 mod starfield_layers;
 mod starfield_view;
 mod state;

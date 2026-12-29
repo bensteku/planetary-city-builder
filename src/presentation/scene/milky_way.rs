@@ -1,5 +1,8 @@
+use super::starfield_dust::{DustCloudMask, transmission};
 use super::{starfield_view::StarfieldViewConfig, state::SystemCamera};
-use crate::starfield::{StarfieldRotation, StarfieldViewInput, fitted_angular_density_ratio};
+use crate::starfield::{
+    StarfieldOffsetM, StarfieldRotation, StarfieldViewInput, fitted_angular_density_ratio,
+};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
@@ -8,8 +11,8 @@ use bevy::{
     prelude::*,
 };
 
-const LONGITUDE_SEGMENTS: usize = 180;
-const LATITUDE_SEGMENTS: usize = 90;
+const LONGITUDE_SEGMENTS: usize = 360;
+const LATITUDE_SEGMENTS: usize = 180;
 const MILKY_WAY_BAND_LUMINANCE: f32 = 0.32;
 const GALACTIC_CORE_LUMINANCE: f32 = 0.20;
 const ALL_SKY_AMBIENT_LUMINANCE: f32 = 0.006;
@@ -20,7 +23,11 @@ const GALACTIC_CORE_LATITUDE_SIGMA_DEGREES: f64 = 14.0;
 const BACKGROUND_RADIUS_FAR_PLANE_FRACTION: f32 = 0.995;
 
 #[derive(Component)]
-pub(super) struct MilkyWayDiffuseLayer;
+pub(super) struct MilkyWayDiffuseLayer {
+    mesh: Handle<Mesh>,
+    last_view_input: StarfieldViewInput,
+    intensity_scale: f32,
+}
 
 pub(super) fn spawn_milky_way_layer(
     commands: &mut Commands,
@@ -30,8 +37,9 @@ pub(super) fn spawn_milky_way_layer(
     camera_transform: Transform,
     view_input: StarfieldViewInput,
     intensity_scale: f32,
+    dust_masks: [Option<DustCloudMask>; 2],
 ) {
-    let mesh = meshes.add(milky_way_sky_mesh(intensity_scale));
+    let mesh = meshes.add(milky_way_sky_mesh(intensity_scale, &dust_masks));
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         alpha_mode: AlphaMode::Add,
@@ -43,7 +51,11 @@ pub(super) fn spawn_milky_way_layer(
     let starfield_to_system = starfield_to_system_rotation(view_input.system_to_starfield_rotation);
     commands.spawn((
         Name::new("Milky Way diffuse sky"),
-        MilkyWayDiffuseLayer,
+        MilkyWayDiffuseLayer {
+            mesh: mesh.clone(),
+            last_view_input: view_input,
+            intensity_scale,
+        },
         Mesh3d(mesh),
         MeshMaterial3d(material),
         Transform {
@@ -64,7 +76,11 @@ pub(super) fn spawn_milky_way_layer(
 pub(super) fn update_milky_way_layer_transform(
     camera: Single<(&Transform, &Projection), (With<SystemCamera>, Without<MilkyWayDiffuseLayer>)>,
     starfield_view: Res<StarfieldViewConfig>,
-    mut layer: Single<&mut Transform, (With<MilkyWayDiffuseLayer>, Without<SystemCamera>)>,
+    mut layer: Single<
+        (&mut MilkyWayDiffuseLayer, &mut Transform),
+        (With<MilkyWayDiffuseLayer>, Without<SystemCamera>),
+    >,
+    mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let (camera_transform, projection) = *camera;
     let Projection::Perspective(perspective) = projection else {
@@ -76,11 +92,21 @@ pub(super) fn update_milky_way_layer_transform(
 
     let (view_input, _) = starfield_view.milky_way_layer_input();
     let starfield_to_system = starfield_to_system_rotation(view_input.system_to_starfield_rotation);
-    layer.rotation = camera_transform.rotation.inverse() * starfield_to_system;
-    layer.scale = Vec3::splat(perspective.far * BACKGROUND_RADIUS_FAR_PLANE_FRACTION);
+    let (layer_state, layer_transform) = &mut *layer;
+    if layer_state.last_view_input != view_input {
+        if let Some(mut mesh) = meshes.get_mut(&layer_state.mesh) {
+            *mesh = milky_way_sky_mesh(
+                layer_state.intensity_scale,
+                &starfield_view.dust_cloud_masks(),
+            );
+        }
+        layer_state.last_view_input = view_input;
+    }
+    layer_transform.rotation = camera_transform.rotation.inverse() * starfield_to_system;
+    layer_transform.scale = Vec3::splat(perspective.far * BACKGROUND_RADIUS_FAR_PLANE_FRACTION);
 }
 
-fn milky_way_sky_mesh(intensity_scale: f32) -> Mesh {
+fn milky_way_sky_mesh(intensity_scale: f32, dust_masks: &[Option<DustCloudMask>; 2]) -> Mesh {
     let vertex_count = (LONGITUDE_SEGMENTS + 1) * (LATITUDE_SEGMENTS + 1);
     let mut positions = Vec::with_capacity(vertex_count);
     let mut normals = Vec::with_capacity(vertex_count);
@@ -110,8 +136,18 @@ fn milky_way_sky_mesh(intensity_scale: f32) -> Mesh {
                 } else {
                     longitude_deg
                 };
+            let dust_transmission = transmission(
+                dust_masks,
+                StarfieldOffsetM::new(
+                    f64::from(direction.x),
+                    f64::from(direction.y),
+                    f64::from(direction.z),
+                ),
+                f64::INFINITY,
+            );
             colors.push(
-                diffuse_emission_color(emission_longitude_deg, latitude_deg, intensity_scale)
+                (diffuse_emission_color(emission_longitude_deg, latitude_deg, intensity_scale)
+                    * dust_transmission)
                     .extend(1.0)
                     .to_array(),
             );
