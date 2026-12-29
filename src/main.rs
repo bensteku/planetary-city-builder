@@ -55,7 +55,7 @@ const PROVISIONAL_STARFIELD_PRESENTATION_SETTINGS: StarfieldPresentationSettings
         maximum_intensity: 800.0,
         minimum_visible_intensity: 0.01,
         milky_way_intensity_scale: 0.1,
-        exposure_reference_pressure: 96.0,
+        exposure_reference_pressure: 8192.0,
         exposure_adaptation_seconds: 0.65,
         exposure_minimum_gain: 0.002,
         point_diameter_px: 1.0,

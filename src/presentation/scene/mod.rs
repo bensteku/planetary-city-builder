@@ -6,6 +6,7 @@ mod adaptive_layout;
 mod andromeda;
 mod apparent_extent;
 mod appearance;
+mod black_hole_lensing;
 mod body_edit;
 mod body_positions;
 mod camera_aim;
@@ -13,6 +14,7 @@ mod focused_major_moon_positions;
 mod frame_edit;
 mod frame_positions;
 mod geometry;
+mod gizmo_overlay;
 mod habitability_invalidation;
 mod habitability_overlay;
 mod input;
@@ -219,6 +221,8 @@ impl Plugin for SystemScenePlugin {
         .add_plugins(MaterialPlugin::<StarAtmosphereMaterial>::default())
         .add_plugins(MaterialPlugin::<appearance::PulsarBeamMaterial>::default())
         .add_plugins(MaterialPlugin::<appearance::AccretionDiskMaterial>::default())
+        .add_plugins(black_hole_lensing::BlackHoleLensingPlugin)
+        .add_plugins(gizmo_overlay::SystemGizmoOverlayPlugin)
         .add_plugins(MaterialPlugin::<
             habitability_overlay::HabitabilityOverlayMaterial,
         >::default())

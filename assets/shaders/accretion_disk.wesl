@@ -8,8 +8,9 @@ import bevy_pbr::render::{
 
 const OUTSIDE_VOLUME_STEPS: u32 = 32u;
 const INSIDE_VOLUME_STEPS: u32 = 64u;
-const BLACK_HOLE_OUTSIDE_VOLUME_STEPS: u32 = 128u;
-const BLACK_HOLE_INSIDE_VOLUME_STEPS: u32 = 192u;
+const BLACK_HOLE_OUTSIDE_VOLUME_STEPS: u32 = 64u;
+const BLACK_HOLE_INSIDE_VOLUME_STEPS: u32 = 48u;
+const BLACK_HOLE_SAMPLE_COUNT_MULTIPLIER: f32 = 1.15;
 
 struct AccretionDiskUniform {
     timing: vec4<f32>,
@@ -196,7 +197,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     );
     let step_length = path_length / f32(sample_count);
     let maximum_sample_count = u32(ceil(
-        f32(sample_count) * select(1.0, 1.35, has_lensing),
+        f32(sample_count) * select(1.0, BLACK_HOLE_SAMPLE_COUNT_MULTIPLIER, has_lensing),
     ));
     let seed = accretion_disk.identity.x ^ accretion_disk.identity.y;
     let shadow_radius = accretion_disk.lensing.y;

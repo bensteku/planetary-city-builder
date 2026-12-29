@@ -31,3 +31,19 @@ Logical buildings and active rendered entities must scale independently. Hundred
 
 Atmospheric planets, climate-guided biome distribution, oceans, clouds, winds and weather should look convincing. Expensive climate/geography calculations can run at generation time and feed cheap runtime presentation (e.g. regional weather probabilities and seasonal temperature estimates). Full fluid dynamics is not a goal. Gas giants in M1 can be textured/shaded spheres with procedural band patterns; this is a visual approximation of an atmosphere, not a claim that gas giants lack one.
 
+### 7.5 UI and post-processing composition
+
+UI elements must be assigned according to whether they should participate in world rendering effects. World-anchored indicators that should remain visually stable—such as the system selector and orbit guides—belong in a post-effect overlay pass. Keep them spatially anchored and projected by the system camera, but render them after effects such as black-hole lensing so the effect changes the scene behind them without bending the indicators.
+
+The current system view implements this with two render layers and two cameras:
+
+- Layer 0 is the world scene. The primary 3D camera renders it and owns the black-hole lensing pass.
+- Layer 1 is the unwarped system overlay. Orbit gizmos use a dedicated gizmo configuration for this layer; the retained selection indicator and habitability overlay meshes are assigned to it explicitly.
+- A second 3D camera follows the primary camera, uses the same projection, and renders layer 1 after the primary view. Its own color buffer is cleared to transparent each frame, then alpha-blended over the already rendered scene without clearing that final output.
+
+Keep the overlay camera's two clear operations distinct: its transparent camera-buffer clear prevents old indicator pixels from accumulating between frames; `CameraOutputMode::Write` must preserve the primary image and alpha-blend the overlay. Leaving the overlay buffer uncleared causes trails during camera movement, while clearing the final output erases the world beneath it.
+
+This arrangement currently covers world-space selection and orbit indicators, not every future UI widget automatically. New overlays must explicitly choose whether they belong in the world-effect pass or after it. Screen-space UI should target an appropriate post-effect UI pass; do not assume that assigning an entity to the system overlay layer also routes Bevy UI widgets there. Add other camera layers or passes only when an effect needs a different composition order.
+
+Current system-view references: [overlay camera and layer configuration](../../src/presentation/scene/gizmo_overlay.rs), [scene camera and selection-layer setup](../../src/presentation/scene/setup.rs), [orbit gizmo group use](../../src/presentation/scene/orbit_visuals.rs), and [black-hole post-processing](../../src/presentation/scene/black_hole_lensing/render.rs).
+

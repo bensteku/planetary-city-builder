@@ -4,6 +4,7 @@ use super::{
         solar_luminous_power_lm,
     },
     geometry::{adaptive_orbit_path_points, localize_orbit_path_point, orbit_color},
+    gizmo_overlay::SystemOverlayGizmoConfig,
     ring_aware_orbits::{
         MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
     },
@@ -36,7 +37,7 @@ pub(super) fn update_orbit_visuals(
     body_records: Query<&BodyRecord>,
     frame_records: Query<&OrbitalFrameRecord>,
     mut star_lights: Query<(&StarLight, &mut Transform, &mut PointLight)>,
-    mut gizmos: Gizmos,
+    mut gizmos: Gizmos<SystemOverlayGizmoConfig>,
     mut orbit_points: Local<Vec<Vec3>>,
 ) {
     let (camera, _, _) = *camera;

@@ -18,7 +18,7 @@ use crate::universe::{
     HabitabilityScreenFreshness, HabitabilityScreenRuntime, OrbitalFamilyId, OrbitalFamilyScreen,
 };
 
-use super::PresentationState;
+use super::{PresentationState, gizmo_overlay::SYSTEM_OVERLAY_LAYER};
 
 #[derive(Resource, Default)]
 pub(in crate::presentation) struct HabitabilityOverlayState {
@@ -134,6 +134,7 @@ pub(super) fn update_habitability_overlay(
                 MeshMaterial3d(material),
                 transform.unwrap_or(Transform::IDENTITY),
                 visibility,
+                bevy::camera::visibility::RenderLayers::layer(SYSTEM_OVERLAY_LAYER),
                 NoFrustumCulling,
             ));
         }

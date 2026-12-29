@@ -13,7 +13,7 @@ import package::shaders::stellar_shadow::{
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
-    prepass::io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
+    prepass::io::{Vertex, VertexOutput, decompress_vertex},
     render::{
         mesh_functions,
         view_transformations::{direction_world_to_view, position_view_to_clip},
@@ -22,12 +22,16 @@ import bevy_pbr::{
 };
 @else
 import bevy_pbr::render::{
-    forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
+    forward_io::{Vertex, VertexOutput, decompress_vertex},
     mesh_functions,
     view_transformations::{direction_world_to_view, position_view_to_clip},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
+@if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@else
+import bevy_pbr::render::forward_io::FragmentOutput;
 
 // Retain a small material cue when the fixed sunlight exposure sees grazing light.
 const RING_MINIMUM_DIFFUSE_FILL: f32 = 0.08;
@@ -1488,7 +1492,9 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     let radial_fraction = clamp((mesh_radius - 0.5) * 2.0, 0.0, 1.0);
     let mapped_radius = mix(ring_display.profile.x, 1.0, radial_fraction);
     vertex.position = vec3<f32>(normalize(vertex.position.xy) * mapped_radius, 0.0);
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
     vertex.normal = vec3<f32>(0.0, 0.0, 1.0);
+}
 
     let world_from_local = mesh_functions::get_world_from_local(vertex_index);
     var out: VertexOutput;
@@ -1532,6 +1538,7 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
     return out;
 }
 
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 @fragment
 fn fragment(
     in: VertexOutput,

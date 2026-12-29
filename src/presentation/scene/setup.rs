@@ -13,10 +13,12 @@ use super::{
         star_large_scale_corona_material, star_presentation_input, star_surface_material,
         surface_appearance, white_dwarf_star_surface_material,
     },
+    black_hole_lensing::BlackHoleLensingSettings,
     geometry::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
         STAR_STREAMER_FAN_COUNT, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
+    gizmo_overlay,
     screen_space_cues::spawn_screen_space_cue_mesh,
     starfield_layers,
     starfield_view::StarfieldViewConfig,
@@ -115,20 +117,27 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
             },
             depth_bias: -0.02,
         },
+        bevy::camera::visibility::RenderLayers::layer(gizmo_overlay::SYSTEM_OVERLAY_LAYER),
         Transform::default(),
         Visibility::Hidden,
     ));
 
     let camera_transform = CameraPose::overview_default().transform(bevy::math::DVec3::ZERO);
+    let camera_projection = Projection::default();
     let camera_entity = commands
         .spawn((
             Camera3d::default(),
+            Msaa::Sample4,
             Hdr,
             Exposure::SUNLIGHT,
             camera_transform,
+            camera_projection.clone(),
+            bevy::camera::visibility::RenderLayers::layer(0),
+            BlackHoleLensingSettings::default(),
             SystemCamera,
         ))
         .id();
+    gizmo_overlay::spawn_camera(&mut commands, camera_entity, &camera_projection);
     if let Some(starfield_view) = starfield_view.as_deref() {
         starfield_layers::spawn_starfield_layers(
             &mut commands,

@@ -18,18 +18,22 @@ import package::shaders::stellar_shadow::{
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
-    prepass::io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
+    prepass::io::{Vertex, VertexOutput, decompress_vertex},
     render::{mesh_functions, view_transformations::position_world_to_clip},
     deferred::functions::deferred_output,
 };
 @else
 import bevy_pbr::render::{
-    forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
+    forward_io::{Vertex, VertexOutput, decompress_vertex},
     mesh_functions,
     view_transformations::position_world_to_clip,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
+@if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@else
+import bevy_pbr::render::forward_io::FragmentOutput;
 
 struct RingLightingUniform {
     profile: vec4<f32>,
@@ -781,7 +785,9 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
         var point = displaced_surface_point(parent_a, surface_kind);
         point.position = point.position * parent_a_radius;
         vertex.position = point.position;
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
         vertex.normal = point.normal;
+}
     } else if morph < 0.9999 {
         // Morph against the already displaced parent edge. This makes each
         // finer icosphere exactly coincide with its parent mesh at morph=0,
@@ -798,18 +804,24 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
 
         if morph <= 0.0001 {
             vertex.position = parent_position;
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
             vertex.normal = parent_normal;
+}
         } else {
             var fine_point = displaced_surface_point(body_local_direction, surface_kind);
             fine_point.position = fine_point.position * fine_radius;
             vertex.position = mix(parent_position, fine_point.position, morph);
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
             vertex.normal = normalize(mix(parent_normal, fine_point.normal, morph));
+}
         }
     } else {
         var point = displaced_surface_point(body_local_direction, surface_kind);
         point.position = point.position * fine_radius;
         vertex.position = point.position;
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
         vertex.normal = point.normal;
+}
     }
 
     let world_from_local = mesh_functions::get_world_from_local(vertex_index);
@@ -1958,6 +1970,7 @@ fn procedural_surface_color(base_color: vec4<f32>, body_local_direction: vec3<f3
     );
 }
 
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 @fragment
 fn fragment(
     in: VertexOutput,

@@ -53,7 +53,7 @@ pub(super) fn update_screen_space_cues(
     cue_mesh: Single<&Mesh3d, With<ScreenSpaceCueMesh>>,
     metadata: Res<GeneratedSystemMetadata>,
     distant_sources: Res<DistantPointSourceRenderInputs>,
-    exposure: Res<StarfieldExposureState>,
+    mut exposure: ResMut<StarfieldExposureState>,
     body_records: Query<&BodyRecord>,
     mut presentation: ResMut<PresentationState>,
     mut solar_materials: ResMut<Assets<SolarMappedMaterial>>,
@@ -66,6 +66,7 @@ pub(super) fn update_screen_space_cues(
         .physical_viewport_size()
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
     reset_point_source_cues(&mut scratch);
+    exposure.background_cues_rendered = 0;
     for body in &mut presentation.bodies {
         body.stellar_point_cue_linear_intensity = 0.0;
         body.stellar_camera_visibility = 1.0;
@@ -226,6 +227,7 @@ pub(super) fn update_screen_space_cues(
                 usize::from(append_point_source_cue(input, cue_view, &mut scratch));
         }
     }
+    exposure.background_cues_rendered = rendered_distant_cues;
 
     finish_point_source_cues(&cue_mesh, &mut meshes, &mut scratch, camera_forward);
 }

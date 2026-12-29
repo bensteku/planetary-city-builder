@@ -5,16 +5,21 @@ import bevy_pbr::render::{
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
-    prepass::io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
+    prepass::io::{Vertex, VertexOutput, decompress_vertex},
     render::{mesh_functions, view_transformations::position_world_to_clip},
     deferred::functions::deferred_output,
 };
 @else
 import bevy_pbr::render::{
-    forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
+    forward_io::{Vertex, VertexOutput, decompress_vertex},
     mesh_functions,
     view_transformations::position_world_to_clip,
 };
+@if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@else
+import bevy_pbr::render::forward_io::FragmentOutput;
+
 struct StarSurfaceUniform {
     color: vec4<f32>,
     animation: vec4<f32>,
@@ -276,7 +281,9 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
 
     if dot(parent_delta, parent_delta) < 0.00000001 {
         vertex.position = star_displaced_position(parent_a);
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
         vertex.normal = parent_a;
+}
     } else if morph < 0.9999 {
         let parent_position_a = star_displaced_position(parent_a);
         var parent_position_b = parent_position_a;
@@ -286,11 +293,15 @@ fn vertex(vertex_input: Vertex) -> VertexOutput {
         let parent_position = (parent_position_a + parent_position_b) * 0.5;
         let fine_position = star_displaced_position(body_local_direction);
         vertex.position = mix(parent_position, fine_position, clamp(morph, 0.0, 1.0));
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
         vertex.normal = normalize(mix(normalize(parent_a + parent_b), body_local_direction, morph));
+}
     } else {
         vertex.position = star_displaced_position(body_local_direction);
     }
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
     vertex.normal = star_surface_normal(normalize(vertex.position));
+}
 
     let world_from_local = mesh_functions::get_world_from_local(vertex_index);
     var out: VertexOutput;
@@ -558,6 +569,7 @@ fn star_surface_color(direction: vec3<f32>, normal: vec3<f32>, view_direction: v
     return (cyan_edge + blue_white_halo) * 1.35;
 }
 
+@if(!PREPASS_PIPELINE || PREPASS_FRAGMENT)
 @fragment
 fn fragment(
     in: VertexOutput,
