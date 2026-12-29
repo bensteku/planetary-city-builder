@@ -3,6 +3,7 @@ mod accretion_disk_update;
 mod action_application;
 mod action_execution;
 mod adaptive_layout;
+mod andromeda;
 mod apparent_extent;
 mod appearance;
 mod body_edit;
@@ -15,6 +16,7 @@ mod geometry;
 mod habitability_invalidation;
 mod habitability_overlay;
 mod input;
+mod milky_way;
 mod minor_body_regeneration;
 mod navigation;
 mod orbit_visuals;
@@ -247,6 +249,17 @@ impl Plugin for SystemScenePlugin {
                 .chain()
                 .after(TransformSystems::Propagate),
         );
+
+        if self.starfield_view.is_some() {
+            app.add_systems(
+                Update,
+                (
+                    milky_way::update_milky_way_layer_transform,
+                    andromeda::update_andromeda_layer_transform,
+                )
+                    .after(navigation::update_navigation_camera),
+            );
+        }
 
         if self.debug_ring_plane_moon_startup {
             app.add_systems(

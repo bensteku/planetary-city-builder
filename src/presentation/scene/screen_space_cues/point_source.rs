@@ -1,7 +1,7 @@
 // The actual-system adapter remains unused until multi-system emittance is implemented in Step 6.
 #![allow(dead_code)]
 
-use crate::starfield::{StarfieldSourceId, SyntheticBackgroundStar};
+use crate::starfield::{StarfieldFixtureId, StarfieldSourceId, SyntheticBackgroundStar};
 use crate::universe::{BodyId, SystemId};
 use bevy::prelude::{Color, Resource, Vec3};
 
@@ -10,6 +10,7 @@ use bevy::prelude::{Color, Resource, Vec3};
 pub(in crate::presentation) enum PointSourceIdentity {
     SystemBody(BodyId),
     SyntheticBackgroundStar(StarfieldSourceId),
+    StarfieldFixture(StarfieldFixtureId),
     ActualSystem(SystemId),
 }
 
@@ -99,7 +100,7 @@ pub(in crate::presentation) struct SyntheticStarPointMapping {
 impl SyntheticStarPointMapping {
     pub(in crate::presentation) const PROTOTYPE: Self = Self {
         reference_magnitude_g: 10.0,
-        intensity_at_reference: 100.0,
+        intensity_at_reference: 20.0,
         maximum_intensity: 800.0,
         diameter_px: 1.0,
     };
@@ -143,10 +144,41 @@ pub(in crate::presentation) fn synthetic_star_linear_intensity(
     apparent_magnitude_g: f64,
     mapping: SyntheticStarPointMapping,
 ) -> Option<f32> {
-    if !mapping.is_valid()
-        || !apparent_magnitude_g.is_finite()
-        || !(5.0..=20.7).contains(&apparent_magnitude_g)
-    {
+    if !(5.0..=20.7).contains(&apparent_magnitude_g) {
+        return None;
+    }
+    point_source_linear_intensity(apparent_magnitude_g, mapping)
+}
+
+/// Convert an astronomical fixture's apparent Gaia G magnitude and BP-RP color through the
+/// same mapping used by generated stars while keeping fixture identity distinct.
+pub(in crate::presentation) fn fixture_star_point_input(
+    fixture_id: StarfieldFixtureId,
+    world_position: Vec3,
+    apparent_magnitude_g: f64,
+    bp_rp_color_index: f64,
+    mapping: SyntheticStarPointMapping,
+) -> Option<PointSourceRenderInput> {
+    let intensity = point_source_linear_intensity(apparent_magnitude_g, mapping)?;
+    if !bp_rp_color_index.is_finite() || !(-1.0..=6.0).contains(&bp_rp_color_index) {
+        return None;
+    }
+    let color_srgb = bp_rp_presentation_color_srgb(bp_rp_color_index as f32);
+    let color_linear = Color::srgb(color_srgb[0], color_srgb[1], color_srgb[2]).to_linear();
+    PointSourceRenderInput::new(
+        PointSourceIdentity::StarfieldFixture(fixture_id),
+        world_position,
+        Vec3::new(color_linear.red, color_linear.green, color_linear.blue),
+        intensity,
+        mapping.diameter_px,
+    )
+}
+
+fn point_source_linear_intensity(
+    apparent_magnitude_g: f64,
+    mapping: SyntheticStarPointMapping,
+) -> Option<f32> {
+    if !mapping.is_valid() || !apparent_magnitude_g.is_finite() {
         return None;
     }
     let magnitude_delta = apparent_magnitude_g - mapping.reference_magnitude_g;

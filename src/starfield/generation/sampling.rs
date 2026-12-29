@@ -19,7 +19,7 @@ const STAGE_SOURCE_COLOR: u8 = 6;
 
 pub(super) fn generate(seed: u64, settings: StarfieldGenerationSettings) -> GeneratedStarfield {
     let mut origin_direction_rng = rng_for(seed, STAGE_ORIGIN_DIRECTION, 0);
-    let origin_direction = sample_uniform_direction(&mut origin_direction_rng);
+    let origin_direction = sample_uniform_galactic_plane_direction(&mut origin_direction_rng);
     let origin_distance_m = sample_uniform_range(
         rng_for(seed, STAGE_ORIGIN_DISTANCE, 0),
         settings.origin_distance_from_sol_m.min_m,
@@ -78,17 +78,12 @@ struct UnitDirection {
     z: f64,
 }
 
-fn sample_uniform_direction(rng: &mut ChaCha8Rng) -> UnitDirection {
-    let z = rng.random_range(-1.0_f64..=1.0);
-    let azimuth = rng.random_range(0.0_f64..std::f64::consts::TAU);
-    let radial = (1.0 - z * z).max(0.0).sqrt();
-    let x = radial * azimuth.cos();
-    let y = radial * azimuth.sin();
-    let length = x.hypot(y).hypot(z);
+fn sample_uniform_galactic_plane_direction(rng: &mut ChaCha8Rng) -> UnitDirection {
+    let longitude_rad = rng.random_range(0.0_f64..std::f64::consts::TAU);
     UnitDirection {
-        x: x / length,
-        y: y / length,
-        z: z / length,
+        x: longitude_rad.cos(),
+        y: longitude_rad.sin(),
+        z: 0.0,
     }
 }
 

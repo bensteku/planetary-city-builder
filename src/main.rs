@@ -20,17 +20,28 @@ const BINARY_EVALUATION_SEED: u64 = 453;
 const STARTUP_STARFIELD_SEED_DOMAIN: u64 = 0x5354_4152_4649_454c;
 /// Physical meters per parsec, used to express provisional generation distances in starfield meters.
 const METERS_PER_PARSEC: f64 = 3.085_677_581_491_367e16;
+/// Settled-zone radius around Sol, in parsecs.
+const SETTLED_SYSTEMS_RADIUS_PC: f64 = 10.0;
+/// Provisional bounded gameplay-region radius, in parsecs.
+const PLAYABLE_REGION_RADIUS_PC: f64 = 10.0;
+/// Maximum overlap between the playable sphere and settled-zone sphere, in parsecs.
+const MAXIMUM_SETTLED_BOUNDARY_OVERLAP_PC: f64 = 0.5;
 
 // Prototype-only global-generation inputs. These are tuning starting points, not world limits.
 const PROVISIONAL_STARFIELD_GENERATION_SETTINGS: StarfieldGenerationSettings =
     StarfieldGenerationSettings {
         bounds: SphericalStarfieldBounds {
-            playable_radius_m: 10.0 * METERS_PER_PARSEC,
+            playable_radius_m: PLAYABLE_REGION_RADIUS_PC * METERS_PER_PARSEC,
             background_gap_m: 5.0 * METERS_PER_PARSEC,
         },
         source_count: 24_000,
         population_fit_version: STARFIELD_POPULATION_FIT_VERSION,
-        origin_distance_from_sol_m: StarfieldDistanceRangeM::new(0.0, 10.0 * METERS_PER_PARSEC),
+        origin_distance_from_sol_m: StarfieldDistanceRangeM::new(
+            (SETTLED_SYSTEMS_RADIUS_PC + PLAYABLE_REGION_RADIUS_PC
+                - MAXIMUM_SETTLED_BOUNDARY_OVERLAP_PC)
+                * METERS_PER_PARSEC,
+            (SETTLED_SYSTEMS_RADIUS_PC + PLAYABLE_REGION_RADIUS_PC) * METERS_PER_PARSEC,
+        ),
         background_distance_from_origin_m: StarfieldDistanceRangeM::new(
             15.0 * METERS_PER_PARSEC,
             100_000.0 * METERS_PER_PARSEC,
@@ -40,9 +51,10 @@ const PROVISIONAL_STARFIELD_GENERATION_SETTINGS: StarfieldGenerationSettings =
 const PROVISIONAL_STARFIELD_PRESENTATION_SETTINGS: StarfieldPresentationSettings =
     StarfieldPresentationSettings {
         reference_magnitude_g: 10.0,
-        intensity_at_reference: 100.0,
+        intensity_at_reference: 20.0,
         maximum_intensity: 800.0,
         minimum_visible_intensity: 0.01,
+        milky_way_intensity_scale: 0.1,
         point_diameter_px: 1.0,
         maximum_candidates_examined: 24_000,
         maximum_rendered_cues: 12_000,

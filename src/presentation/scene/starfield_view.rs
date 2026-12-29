@@ -3,14 +3,15 @@ use std::{fmt, sync::Arc};
 use crate::{
     presentation::scene::{
         screen_space_cues::{
-            DistantCueInputs, SyntheticStarPointMapping, synthetic_star_linear_intensity,
-            synthetic_star_point_input,
+            DistantCueInputs, SyntheticStarPointMapping, fixture_star_point_input,
+            synthetic_star_linear_intensity, synthetic_star_point_input,
         },
         state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
     },
     starfield::{
-        GeneratedStarfield, StarfieldFrameError, StarfieldOffsetM, StarfieldPositionM,
-        StarfieldSettingsError, StarfieldViewInput, SyntheticBackgroundStar,
+        GeneratedStarfield, StarfieldFixture, StarfieldFixtureId, StarfieldFrameError,
+        StarfieldOffsetM, StarfieldPositionM, StarfieldSettingsError, StarfieldViewInput,
+        SyntheticBackgroundStar,
     },
 };
 use bevy::prelude::*;
@@ -18,6 +19,12 @@ use bevy::prelude::*;
 const DIRECTION_LATITUDE_BANDS: usize = 18;
 const DIRECTION_LONGITUDE_BANDS: usize = 36;
 const DIRECTION_CELL_RADIUS_RAD: f64 = 0.139_626_340_159_546_36;
+/// Meters per parsec; physical starfield distances are converted to parsecs for distance modulus.
+const METERS_PER_PARSEC: f64 = 3.085_677_581_491_367e16;
+/// Sun's absolute Gaia G magnitude at 10 pc (Casagrande & VandenBerg 2018).
+const SOL_ABSOLUTE_MAGNITUDE_G: f64 = 4.67;
+/// Sun's Gaia BP-RP color index (Casagrande & VandenBerg 2018).
+const SOL_BP_RP_COLOR_INDEX: f64 = 0.82;
 
 /// Provisional point appearance and per-frame work budgets for the current-view background.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +37,8 @@ pub struct StarfieldPresentationSettings {
     pub maximum_intensity: f32,
     /// Unitless minimum linear intensity retained in the runtime starfield cache.
     pub minimum_visible_intensity: f32,
+    /// Unitless multiplier for the fitted diffuse Milky Way emission layer.
+    pub milky_way_intensity_scale: f32,
     pub point_diameter_px: f32,
     pub maximum_candidates_examined: usize,
     pub maximum_rendered_cues: usize,
@@ -45,6 +54,9 @@ impl StarfieldPresentationSettings {
             && self.minimum_visible_intensity.is_finite()
             && self.minimum_visible_intensity > 0.0
             && self.minimum_visible_intensity <= self.maximum_intensity
+            && self.milky_way_intensity_scale.is_finite()
+            && self.milky_way_intensity_scale >= 0.0
+            && self.milky_way_intensity_scale <= 100.0
             && self.point_diameter_px.is_finite()
             && self.point_diameter_px > 0.0
             && self.maximum_candidates_examined > 0
@@ -65,6 +77,8 @@ impl StarfieldPresentationSettings {
 #[derive(Clone, Resource)]
 pub struct StarfieldViewConfig {
     synthetic_stars: Arc<[SyntheticBackgroundStar]>,
+    sol_fixture: StarfieldFixture,
+    andromeda_fixture: StarfieldFixture,
     view_input: StarfieldViewInput,
     direction_index: Arc<StarfieldDirectionIndex>,
     settings: StarfieldPresentationSettings,
@@ -85,6 +99,18 @@ impl StarfieldViewConfig {
         if !settings.validate() {
             return Err(StarfieldViewConfigError::InvalidPresentationSettings);
         }
+        let sol_fixture = generated
+            .fixtures
+            .iter()
+            .copied()
+            .find(|fixture| fixture.id == StarfieldFixtureId::Sol)
+            .expect("a valid generated starfield contains its Sol fixture");
+        let andromeda_fixture = generated
+            .fixtures
+            .iter()
+            .copied()
+            .find(|fixture| fixture.id == StarfieldFixtureId::Andromeda)
+            .expect("a valid generated starfield contains its Andromeda fixture");
         let mapping = settings.point_mapping();
         let synthetic_stars: Arc<[SyntheticBackgroundStar]> = generated
             .synthetic_stars
@@ -99,6 +125,8 @@ impl StarfieldViewConfig {
             Arc::new(StarfieldDirectionIndex::build(&synthetic_stars, view_input));
         Ok(Self {
             synthetic_stars,
+            sol_fixture,
+            andromeda_fixture,
             view_input,
             direction_index,
             settings,
@@ -123,6 +151,14 @@ impl StarfieldViewConfig {
         }
         Ok(())
     }
+
+    pub(super) fn milky_way_layer_input(&self) -> (StarfieldViewInput, f32) {
+        (self.view_input, self.settings.milky_way_intensity_scale)
+    }
+
+    pub(super) fn andromeda_fixture_input(&self) -> (StarfieldViewInput, StarfieldFixture) {
+        (self.view_input, self.andromeda_fixture)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -138,7 +174,7 @@ impl fmt::Display for StarfieldViewConfigError {
             Self::InvalidGeneratedStarfield(error) => write!(formatter, "{error}"),
             Self::InvalidViewInput(error) => write!(formatter, "{error}"),
             Self::InvalidPresentationSettings => formatter.write_str(
-                "starfield magnitude mapping, visibility threshold, and candidate/render budgets must be finite, positive, and ordered",
+                "starfield mapping, Milky Way intensity, visibility threshold, and candidate/render budgets must be finite and within supported ranges",
             ),
         }
     }
@@ -226,6 +262,17 @@ pub(super) fn update_distant_starfield_candidates(
     let camera_forward_starfield = StarfieldDirection::from_offset(camera_forward_starfield);
     let mapping = settings.point_mapping();
     let mut examined = 0;
+    if let Some(input) = sol_fixture_point_input(
+        starfield_view.sol_fixture,
+        starfield_view.view_input,
+        camera_position,
+        proxy_depth,
+        mapping,
+    ) {
+        if distant_inputs.push(input) {
+            examined += 1;
+        }
+    }
 
     'cells: for (cell_index, candidates) in starfield_view.direction_index.cells.iter().enumerate()
     {
@@ -256,6 +303,41 @@ pub(super) fn update_distant_starfield_candidates(
             }
         }
     }
+}
+
+fn sol_fixture_point_input(
+    fixture: StarfieldFixture,
+    view_input: StarfieldViewInput,
+    camera_position: Vec3,
+    proxy_depth: f32,
+    mapping: SyntheticStarPointMapping,
+) -> Option<crate::presentation::scene::screen_space_cues::CueRenderInput> {
+    if fixture.id != StarfieldFixtureId::Sol {
+        return None;
+    }
+    let distance_m = fixture
+        .position_m
+        .offset_from(view_input.observer_position_m)
+        .length_m()?;
+    if distance_m <= 0.0 {
+        return None;
+    }
+    let distance_pc = distance_m / METERS_PER_PARSEC;
+    let apparent_magnitude_g = SOL_ABSOLUTE_MAGNITUDE_G + 5.0 * (distance_pc / 10.0).log10();
+    let direction = view_input.direction_to(fixture.position_m)?;
+    let direction = Vec3::new(
+        direction.x_m as f32,
+        direction.y_m as f32,
+        direction.z_m as f32,
+    )
+    .try_normalize()?;
+    fixture_star_point_input(
+        fixture.id,
+        camera_position + direction * proxy_depth,
+        apparent_magnitude_g,
+        SOL_BP_RP_COLOR_INDEX,
+        mapping,
+    )
 }
 
 #[derive(Clone, Copy)]

@@ -1,6 +1,7 @@
 use super::accretion_disk_setup::spawn_accretion_disk_proxy;
 use super::regeneration::StarPresentationAssets;
 use super::{
+    andromeda,
     appearance::{
         AccretionDiskMaterial, AccretionDiskVisualProfile, NeutronStarPulsarProfile,
         PulsarBeamMaterial, RingDisplayMaterial, RingDisplayUniform, RingMaterialExtension,
@@ -17,7 +18,9 @@ use super::{
         MinorBodyShapeMeshCache, STAR_FILAMENT_COUNT, STAR_JET_COUNT, STAR_PROMINENCE_LOOP_COUNT,
         STAR_STREAMER_FAN_COUNT, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
+    milky_way,
     screen_space_cues::spawn_screen_space_cue_mesh,
+    starfield_view::StarfieldViewConfig,
     state::{
         PresentationBody, PresentationFrame, PresentationRing, PresentationState,
         PulsarBeamPresentation, PulsarBeamProxy, RenderProxy, RingPresentationTelemetry, RingProxy,
@@ -47,6 +50,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
     frame_records: Query<(Entity, &OrbitalFrameRecord)>,
     metadata: Res<GeneratedSystemMetadata>,
     display_scale: Res<DisplayScale>,
+    starfield_view: Option<Res<StarfieldViewConfig>>,
     mut presentation: ResMut<PresentationState>,
     mut minor_body_mesh_cache: ResMut<MinorBodyShapeMeshCache>,
 ) {
@@ -116,13 +120,34 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         Visibility::Hidden,
     ));
 
-    commands.spawn((
-        Camera3d::default(),
-        Hdr,
-        Exposure::SUNLIGHT,
-        CameraPose::overview_default().transform(bevy::math::DVec3::ZERO),
-        SystemCamera,
-    ));
+    let camera_transform = CameraPose::overview_default().transform(bevy::math::DVec3::ZERO);
+    let camera_entity = commands
+        .spawn((
+            Camera3d::default(),
+            Hdr,
+            Exposure::SUNLIGHT,
+            camera_transform,
+            SystemCamera,
+        ))
+        .id();
+    if let Some(starfield_view) = starfield_view.as_deref() {
+        let (view_input, intensity_scale) = starfield_view.milky_way_layer_input();
+        milky_way::spawn_milky_way_layer(
+            &mut commands,
+            &mut meshes,
+            &mut standard_materials,
+            camera_entity,
+            camera_transform,
+            view_input,
+            intensity_scale,
+        );
+        andromeda::spawn_andromeda_layer(
+            &mut commands,
+            &mut meshes,
+            &mut standard_materials,
+            camera_entity,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

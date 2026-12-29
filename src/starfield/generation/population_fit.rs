@@ -91,6 +91,68 @@ pub(super) fn sample_direction(rng: &mut ChaCha8Rng) -> UnitDirection {
     }
 }
 
+/// Return the fitted Gaia source-count density per steradian relative to the all-sky mean.
+/// Coordinates are Galactic longitude and latitude in degrees. The binned fit is bilinearly
+/// interpolated between cell centers, with longitude wrapping at 0/360 degrees.
+pub(super) fn angular_density_ratio(longitude_deg: f64, latitude_deg: f64) -> f64 {
+    if !longitude_deg.is_finite() || !latitude_deg.is_finite() {
+        return 0.0;
+    }
+
+    let longitude_coordinate = longitude_deg.rem_euclid(360.0) / 30.0 - 0.5;
+    let longitude_floor = longitude_coordinate.floor();
+    let longitude_fraction = longitude_coordinate - longitude_floor;
+    let longitude_lower =
+        (longitude_floor as isize).rem_euclid(ANGULAR_LONGITUDE_BANDS as isize) as usize;
+    let longitude_upper = (longitude_lower + 1) % ANGULAR_LONGITUDE_BANDS;
+
+    let latitude_coordinate = ((latitude_deg.clamp(-90.0, 90.0) + 90.0) / 10.0 - 0.5)
+        .clamp(0.0, (ANGULAR_LATITUDE_BANDS - 1) as f64);
+    let latitude_lower = latitude_coordinate.floor() as usize;
+    let latitude_upper = (latitude_lower + 1).min(ANGULAR_LATITUDE_BANDS - 1);
+    let latitude_fraction = latitude_coordinate - latitude_lower as f64;
+
+    let lower_density = interpolate_longitude_density(
+        latitude_lower,
+        longitude_lower,
+        longitude_upper,
+        longitude_fraction,
+    );
+    let upper_density = interpolate_longitude_density(
+        latitude_upper,
+        longitude_lower,
+        longitude_upper,
+        longitude_fraction,
+    );
+    let density_per_steradian = lower_density + (upper_density - lower_density) * latitude_fraction;
+    let total_count: u64 = ANGULAR_COUNTS
+        .iter()
+        .flatten()
+        .map(|count| u64::from(*count))
+        .sum();
+    let all_sky_mean_per_steradian = total_count as f64 / (4.0 * std::f64::consts::PI);
+    density_per_steradian / all_sky_mean_per_steradian
+}
+
+fn interpolate_longitude_density(
+    latitude_band: usize,
+    longitude_lower: usize,
+    longitude_upper: usize,
+    longitude_fraction: f64,
+) -> f64 {
+    let lower_density = angular_cell_density_per_steradian(latitude_band, longitude_lower);
+    let upper_density = angular_cell_density_per_steradian(latitude_band, longitude_upper);
+    lower_density + (upper_density - lower_density) * longitude_fraction
+}
+
+fn angular_cell_density_per_steradian(latitude_band: usize, longitude_band: usize) -> f64 {
+    let latitude_min_rad = (-90.0 + latitude_band as f64 * 10.0).to_radians();
+    let latitude_max_rad = latitude_min_rad + 10.0_f64.to_radians();
+    let cell_solid_angle =
+        30.0_f64.to_radians() * (latitude_max_rad.sin() - latitude_min_rad.sin());
+    f64::from(ANGULAR_COUNTS[latitude_band][longitude_band]) / cell_solid_angle
+}
+
 pub(super) fn sample_apparent_magnitude_g(rng: &mut ChaCha8Rng) -> f64 {
     let (bin, fraction) =
         sample_weighted_bin_and_fraction(rng, APPARENT_MAGNITUDE_COUNTS.iter().copied());

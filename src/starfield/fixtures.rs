@@ -119,8 +119,10 @@ const FIXTURE_DEFINITIONS: [FixtureDefinition; 8] = [
 const METERS_PER_PARSEC: f64 = 3.085_677_581_491_367e16;
 
 pub(super) fn generate_starfield_fixtures(
-    origin_placement: StarfieldOriginPlacement,
+    playable_region_origin: StarfieldOriginPlacement,
 ) -> Vec<StarfieldFixture> {
+    // Fixture catalog positions stay Sol-relative; the generated playable-region origin is an
+    // explicit input so the realized fixture frame follows each save's provisional placement.
     FIXTURE_DEFINITIONS
         .iter()
         .map(|definition| {
@@ -128,9 +130,9 @@ pub(super) fn generate_starfield_fixtures(
             StarfieldFixture {
                 id: definition.id,
                 position_m: StarfieldPositionM::new(
-                    source_from_sol.x_m - origin_placement.sol_to_origin_m.x_m,
-                    source_from_sol.y_m - origin_placement.sol_to_origin_m.y_m,
-                    source_from_sol.z_m - origin_placement.sol_to_origin_m.z_m,
+                    source_from_sol.x_m - playable_region_origin.sol_to_origin_m.x_m,
+                    source_from_sol.y_m - playable_region_origin.sol_to_origin_m.y_m,
+                    source_from_sol.z_m - playable_region_origin.sol_to_origin_m.z_m,
                 ),
                 representation: definition.representation,
             }

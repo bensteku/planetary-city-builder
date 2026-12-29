@@ -8,10 +8,14 @@ use super::{StarfieldFixture, generate_starfield_fixtures};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-pub const STARFIELD_GENERATOR_VERSION: u32 = 2;
+pub const STARFIELD_GENERATOR_VERSION: u32 = 3;
 pub const STARFIELD_POPULATION_FIT_VERSION: u32 = population_fit::STARFIELD_POPULATION_FIT_VERSION;
 /// Hard ceiling for generated records; visual candidate culling has a separate later budget.
 pub const MAX_STARFIELD_SOURCE_COUNT: u32 = 1_000_000;
+
+pub(super) fn fitted_angular_density_ratio(longitude_deg: f64, latitude_deg: f64) -> f64 {
+    population_fit::angular_density_ratio(longitude_deg, latitude_deg)
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -54,7 +58,8 @@ pub struct StarfieldGenerationSettings {
     pub bounds: SphericalStarfieldBounds,
     pub source_count: u32,
     pub population_fit_version: u32,
-    /// Radial distance of the starfield origin from Sol, sampled in meters.
+    /// Distance from Sol to the playable-region center, sampled in physical meters. The
+    /// provisional startup profile keeps this close to the sum of the settled and playable radii.
     pub origin_distance_from_sol_m: StarfieldDistanceRangeM,
     /// Physical radial envelope of the fitted background population, in meters. The observed
     /// log-distance bin shape is mapped across this interval so its extent remains configurable.

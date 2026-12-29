@@ -2,6 +2,7 @@ use super::super::unresolved_visibility::is_inside_view_clip;
 use super::point_source::PointSourceRenderInput;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 
@@ -53,6 +54,7 @@ pub fn spawn_screen_space_cue_mesh(
         ScreenSpaceCueMesh,
         Mesh3d(mesh),
         MeshMaterial3d(material),
+        NotShadowCaster,
         Transform::IDENTITY,
         Visibility::Visible,
         NoFrustumCulling,

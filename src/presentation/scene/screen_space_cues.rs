@@ -31,7 +31,7 @@ pub(super) use mesh::{ScreenSpaceCueMesh, ScreenSpaceCueScratch, spawn_screen_sp
 pub(in crate::presentation) use point_source::{
     DistantPointSourceRenderInputs as DistantCueInputs, PointSourceIdentity as CueSourceIdentity,
     PointSourceRenderInput as CueRenderInput, SyntheticStarPointMapping, actual_system_point_input,
-    synthetic_star_linear_intensity, synthetic_star_point_input,
+    fixture_star_point_input, synthetic_star_linear_intensity, synthetic_star_point_input,
 };
 
 pub(in crate::presentation) const STAR_POINT_FADE_END_DIAMETER_PX: f32 = 1.5;

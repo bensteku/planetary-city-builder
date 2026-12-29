@@ -12,6 +12,13 @@ pub use generation::{
     StarfieldSettingsError, StarfieldSourceId, SyntheticBackgroundStar, generate_starfield,
 };
 
+/// Observation-fitted Galactic source density per steradian relative to its all-sky mean.
+/// Longitude and latitude inputs are in degrees; this is a visual-population fit, not a physical
+/// stellar mass or radiance field.
+pub(crate) fn fitted_angular_density_ratio(longitude_deg: f64, latitude_deg: f64) -> f64 {
+    generation::fitted_angular_density_ratio(longitude_deg, latitude_deg)
+}
+
 /// A point relative to the generated starfield origin, in physical meters (`f64`).
 ///
 /// Axes use a fixed right-handed galactic orientation: +X toward the Galactic center, +Y toward
@@ -158,8 +165,8 @@ fn rotate_quaternion_vector(
 
 /// Save-level placement of the starfield origin relative to Sol.
 ///
-/// The vector points from Sol to the starfield origin. Global generation samples this once from
-/// the world seed; its distribution is configured in a later starfield step.
+/// The vector points from Sol to the interstellar-region origin. Global generation samples this
+/// once from the world seed, using a direction in the galactic plane and a configured distance.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StarfieldOriginPlacement {
