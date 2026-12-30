@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 use super::super::super::actions::ACTION_SCHEMA_VERSION;
 use super::super::MAX_GLOBAL_CATALOG_QUERY_COUNT;
+use crate::universe::{DEFAULT_GLOBAL_SYSTEM_COUNT, MAX_GLOBAL_SYSTEM_COUNT};
 mod presentation_schema;
 use super::super::super::scene::{
     ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR, COPLANAR_ORBIT_TOLERANCE_RAD,
@@ -168,7 +169,7 @@ pub(in crate::presentation::remote) fn describe(
                     "catalog_start": "optional stable-ID-sorted catalog offset, defaults to 0",
                     "catalog_count": format!("optional number of system summaries, defaults to 32 and is bounded to 1 through {MAX_GLOBAL_CATALOG_QUERY_COUNT}")
                 },
-                "result": "read-only world seed/settings, Earth-relative playable-region placement, starfield provenance, active stable SystemId, and a bounded catalog page with each system's global localization and system-local body/frame identities and counts"
+                "result": format!("read-only world seed/settings, default development population {DEFAULT_GLOBAL_SYSTEM_COUNT}, hard maximum system count {MAX_GLOBAL_SYSTEM_COUNT}, aggregate record/work estimates and budgets, Earth-relative playable-region placement, starfield provenance, active stable SystemId, and a bounded catalog page with each system's global localization and system-local body/frame identities and counts")
             },
             "game.habitability": {
                 "params": {
@@ -390,7 +391,7 @@ pub(in crate::presentation::remote) fn describe(
         },
         "ring_generation_settings": {
             "ring_system_probability": "overrides.ring_system_probability; finite value in 0..=1, default 0.35 per gas giant",
-            "force_innermost_gas_giant_ring": "overrides.force_innermost_gas_giant_ring; boolean, default false; forces the smallest-semimajor-axis gas giant and errors if no stable profile can be generated"
+            "force_innermost_gas_giant_ring": "overrides.force_innermost_gas_giant_ring; boolean, default false; forces the smallest-semimajor-axis gas giant and errors if no gas giant or eligible stable ring profile exists"
         },
         "ring_presentation_schema": {
             "body_field": "bodies[].ring_presentation; null when no ring proxy exists",

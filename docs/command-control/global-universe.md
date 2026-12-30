@@ -4,7 +4,7 @@
 
 ```json
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "catalog_start": 0,
   "catalog_count": 32
 }
@@ -12,7 +12,13 @@
 
 `catalog_start` is an optional zero-based offset into the catalog sorted by stable `SystemId`; it defaults to `0`. `catalog_count` defaults to `32` and must be between `1` and `128`. A start equal to the catalog size returns an empty page; a larger start is rejected.
 
-The result includes the world seed and generator version, the normalized world settings, the Earth-relative playable-region displacement in meters, and starfield seed/version/source-count metadata. Catalog entries include each stable system ID, per-system seed and generator version, global `position_m`, system-to-starfield orientation, and system-local body and orbital-frame IDs and counts.
+The result includes the world seed and generator version, normalized world settings, the Earth-relative playable-region displacement in meters, and starfield seed/version/source-count metadata. `settings.system_count` is the exact requested catalog count; `settings.maximum_system_count` is the per-world budget and must be at least that count and no greater than the hard maximum. Catalog entries include each stable system ID, per-system seed and generator version, global `position_m`, system-to-starfield orientation, and system-local body and orbital-frame IDs and counts.
+
+`limits` reports the development startup default of 32 systems, the hard maximum of 1,024 systems, a 4 GiB estimated retained-record budget, and a 17,000,000,000-unit deterministic work budget. `resource_estimate` reports both estimates for the installed settings. Validation applies them before catalog allocation or any per-system generation. The retained-byte estimate uses configured maximum stars, planets, moons, family grids and grid cells, habitability assessments, and ring gaps. It includes a fixed estimate for catalog-map node overhead, but excludes allocator metadata, temporary generation buffers, starfield storage, and the active render scene.
+
+Startup currently installs a 32-record catalog: the active M1 showcase record plus 31 ordinary seeded records. The `G` shortcut reuses that 32-system setting. Edit `DEFAULT_GLOBAL_SYSTEM_COUNT` to change this development default. `settings.system_count` remains part of the complete typed rebuild action and can be set independently by scenarios and development commands; a future user-facing setting can use the same field.
+
+The work unit is one configured maximum family-grid cell visit for each stellar phase sample and stellar source, plus one possible body record. This models the dominant family-screen traversal as a deterministic proxy; it is not a wall-time promise and does not count every bounded sweep-mask or generation operation. Existing per-system and star-count limits bound those additional operations. A 1,024-system catalog with default system-generation settings fits both budgets; higher-resolution inputs can reduce the supported catalog count.
 
 Use `game.inspect` for the currently active system's detailed local body properties and analytically evaluated positions. Its body IDs use stable domain IDs. `game.universe` contains catalog summaries for unloaded systems and does not create render scenes to answer the query.
 

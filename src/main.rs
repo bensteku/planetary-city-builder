@@ -9,9 +9,11 @@ use planetary_city_builder::{
         StarfieldGenerationSettings, StarfieldPositionM, StarfieldRotation, generate_starfield,
     },
     universe::{
-        ASTRONOMICAL_UNIT_M, CountRange, DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig,
-        GlobalSystemRecord, GlobalUniverse, GlobalUniverseSettings, PlayableRegionPlacement,
-        SystemId, SystemLocalization, ValueRange, generate_system, install_global_system,
+        ASTRONOMICAL_UNIT_M, CountRange, DEFAULT_GLOBAL_SYSTEM_COUNT,
+        DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig, GlobalSystemRecord, GlobalUniverse,
+        GlobalUniverseSettings, MAX_GLOBAL_SYSTEM_COUNT, PlayableRegionPlacement, SystemId,
+        SystemLocalization, ValueRange, generate_global_system_record, generate_system,
+        install_global_system,
     },
 };
 
@@ -87,10 +89,12 @@ fn main() {
     let active_localization =
         SystemLocalization::new(StarfieldPositionM::ORIGIN, StarfieldRotation::IDENTITY)
             .expect("the initial system localization is valid");
+    // The active startup record keeps the showcase profile; the rest of the catalog and future
+    // world rebuilds use ordinary settings that do not require a gas giant in every system.
     let global_settings = GlobalUniverseSettings::new(
-        1,
-        1,
-        generation_config,
+        DEFAULT_GLOBAL_SYSTEM_COUNT,
+        MAX_GLOBAL_SYSTEM_COUNT,
+        GenerationConfig::default(),
         PROVISIONAL_STARFIELD_GENERATION_SETTINGS,
     )
     .expect("the initial global universe settings are valid");
@@ -99,10 +103,18 @@ fn main() {
             .expect("the generated playable region placement is valid");
     let active_record = GlobalSystemRecord::new(active_system, active_localization)
         .expect("the active system record is valid");
+    let mut startup_systems = Vec::with_capacity(DEFAULT_GLOBAL_SYSTEM_COUNT as usize);
+    startup_systems.push(active_record);
+    for catalog_index in 1..global_settings.system_count() {
+        startup_systems.push(
+            generate_global_system_record(seed, catalog_index, global_settings)
+                .expect("the default development population is valid for the startup seed"),
+        );
+    }
     let global_universe = GlobalUniverse::new(
         seed,
         global_settings,
-        vec![active_record],
+        startup_systems,
         generated_starfield.clone(),
         playable_region,
     )

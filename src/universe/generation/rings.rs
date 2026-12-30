@@ -2,8 +2,9 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::super::model::{
-    BodyId, BodyKind, BodyPath, BodyRecord, GRAVITATIONAL_CONSTANT, RING_PROFILE_VERSION,
-    ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
+    BodyId, BodyKind, BodyPath, BodyRecord, GRAVITATIONAL_CONSTANT, MAX_RING_GAPS,
+    RING_PROFILE_VERSION, ResolvedGenerationConfig, RingGap, RingGenerationOutcome, RingMaterial,
+    RingSystemProfile,
 };
 use super::GenerationError;
 use super::orbit_limits;
@@ -14,7 +15,6 @@ use super::random::{GenerationStage, rng_for, sample_log_range, sample_range};
 pub(super) const MIN_INNER_RADIUS_FACTOR: f64 = 1.20;
 pub(super) const MIN_RING_WIDTH_RATIO: f64 = 1.2;
 pub(super) const MAX_ROCHE_EXTENSION_RATIO: f64 = 2.0;
-pub(super) const MAX_GAPS: u8 = 4;
 
 pub(super) fn generate_ring_systems(
     seed: u64,
@@ -165,7 +165,7 @@ fn generate_selected_ring(
     let grain_scale_radial_fraction = profile_rng.random_range(0.001_f32..=0.025);
     let clump_strength = profile_rng.random_range(0.0_f32..=0.75);
     let facet_slope_rad = profile_rng.random_range(0.10_f32..=0.60);
-    let gap_count = structure_rng.random_range(0_u8..=MAX_GAPS);
+    let gap_count = structure_rng.random_range(0_u8..=MAX_RING_GAPS);
     let gaps = sample_gaps(&mut structure_rng, gap_count);
     let mut phase_rng = rng_for(seed, planet.id.path, GenerationStage::RingPhase);
 

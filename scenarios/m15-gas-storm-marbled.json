@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "scenario_id": "m15-gas-storm-marbled-seed42",
   "steps": [
     { "action": { "type": "pause_time" } },

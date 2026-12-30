@@ -24,7 +24,7 @@ For example, the first 256 cells of the primary star's family can be queried wit
 
 ```json
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "family_id": {"kind":"circumstellar","host":"system-1/star"},
   "cell_start": 0,
   "cell_count": 256

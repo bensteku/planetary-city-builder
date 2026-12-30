@@ -3,7 +3,7 @@ use crate::starfield::{
     STARFIELD_POPULATION_FIT_VERSION, SphericalStarfieldBounds, StarfieldDistanceRangeM,
     StarfieldFixtureId, StarfieldGenerationSettings,
 };
-use crate::universe::GenerationConfig;
+use crate::universe::{GenerationConfig, GenerationError};
 
 fn settings(system_count: u32, system_generation: GenerationConfig) -> GlobalUniverseSettings {
     GlobalUniverseSettings::new(
@@ -44,6 +44,28 @@ fn same_seed_and_settings_reproduce_catalog_records() {
         .map(GlobalSystemRecord::id)
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(unique_ids.len(), first.len());
+}
+
+#[test]
+fn named_world_seed_matrix_reconstructs_exact_catalogs() {
+    const WORLD_SEEDS: [u64; 3] = [731, 824, 2_222];
+    const REQUESTED_SYSTEM_COUNT: u32 = 3;
+    let settings = settings(REQUESTED_SYSTEM_COUNT, GenerationConfig::default());
+
+    for world_seed in WORLD_SEEDS {
+        let first = generate_global_system_catalog(world_seed, settings)
+            .expect("first catalog for named world seed");
+        let reconstructed = generate_global_system_catalog(world_seed, settings)
+            .expect("reconstructed catalog for named world seed");
+        let unique_ids = first
+            .iter()
+            .map(GlobalSystemRecord::id)
+            .collect::<std::collections::BTreeSet<_>>();
+
+        assert_eq!(first, reconstructed, "world seed {world_seed}");
+        assert_eq!(first.len(), REQUESTED_SYSTEM_COUNT as usize);
+        assert_eq!(unique_ids.len(), REQUESTED_SYSTEM_COUNT as usize);
+    }
 }
 
 #[test]
@@ -143,4 +165,42 @@ fn starfield_population_size_does_not_perturb_system_catalog_or_world_placement(
         first.starfield().synthetic_stars,
         second.starfield().synthetic_stars
     );
+}
+
+#[test]
+fn generation_error_identifies_the_failing_catalog_slot_and_is_reproducible() {
+    let mut generation = GenerationConfig::default();
+    generation.overrides.gas_giant_probability = Some(0.0);
+    generation.overrides.force_innermost_gas_giant_ring = true;
+    let settings = settings(3, generation);
+
+    let first = generate_global_universe(2_222, settings)
+        .expect_err("forced ring cannot be placed when gas giants are disabled");
+    let second = generate_global_universe(2_222, settings)
+        .expect_err("same unsupported settings must fail again");
+    let independently_requested_slot = generate_global_system_record(2_222, 1, settings)
+        .expect_err("requested slot also reports its own deterministic failure");
+
+    assert_eq!(first, second);
+    let message = first.to_string();
+    assert!(message.contains("catalog slot 0"));
+    assert!(message.contains("system ID"));
+    assert!(matches!(
+        first,
+        GlobalUniverseGenerationError::CatalogGeneration(
+            GlobalCatalogGenerationError::SystemGeneration {
+                catalog_index: 0,
+                system_id,
+                error: GenerationError::MissingForcedRingHost,
+            }
+        ) if system_id.0 != 0
+    ));
+    assert!(matches!(
+        independently_requested_slot,
+        GlobalCatalogGenerationError::SystemGeneration {
+            catalog_index: 1,
+            system_id,
+            error: GenerationError::MissingForcedRingHost,
+        } if system_id.0 != 0
+    ));
 }

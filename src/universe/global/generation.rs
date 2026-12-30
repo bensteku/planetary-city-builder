@@ -31,6 +31,8 @@ pub fn generate_global_universe(
         .validate()
         .map_err(GlobalUniverseGenerationError::InvalidSettings)?;
 
+    let systems = generate_global_system_catalog(world_seed, settings)
+        .map_err(GlobalUniverseGenerationError::CatalogGeneration)?;
     let playable_region_placement = sample_playable_region_placement(world_seed, settings)?;
     // Earth/Sol is a virtual interstellar anchor. It is represented only by starfield fixtures,
     // never by a catalog system or a destination in the interstellar view.
@@ -44,9 +46,6 @@ pub fn generate_global_universe(
         starfield_origin,
     )
     .map_err(GlobalUniverseGenerationError::StarfieldGeneration)?;
-    let systems = generate_global_system_catalog(world_seed, settings)
-        .map_err(GlobalUniverseGenerationError::CatalogGeneration)?;
-
     GlobalUniverse::new(
         world_seed,
         settings,
@@ -77,9 +76,10 @@ pub fn generate_global_system_catalog(
     for catalog_index in 0..system_count {
         let record = generate_record_for_index(world_seed, catalog_index, settings)?;
         if !ids.insert(record.id()) {
-            return Err(GlobalCatalogGenerationError::DuplicateGeneratedSystemId(
-                record.id(),
-            ));
+            return Err(GlobalCatalogGenerationError::DuplicateGeneratedSystemId {
+                catalog_index,
+                system_id: record.id(),
+            });
         }
         records.push(record);
     }
@@ -113,8 +113,14 @@ fn generate_record_for_index(
 ) -> Result<GlobalSystemRecord, GlobalCatalogGenerationError> {
     let id = system_id_for_index(world_seed, catalog_index);
     let system_seed = derive_seed(world_seed, SYSTEM_CONTENT_DOMAIN, id.0);
-    let system = generate_system(id, system_seed, settings.system_generation())
-        .map_err(GlobalCatalogGenerationError::SystemGeneration)?;
+    let system =
+        generate_system(id, system_seed, settings.system_generation()).map_err(|error| {
+            GlobalCatalogGenerationError::SystemGeneration {
+                catalog_index,
+                system_id: id,
+                error,
+            }
+        })?;
 
     let mut placement_rng =
         ChaCha8Rng::seed_from_u64(derive_seed(world_seed, SYSTEM_PLACEMENT_DOMAIN, id.0));
@@ -123,11 +129,20 @@ fn generate_record_for_index(
     let system_to_starfield_rotation = sample_uniform_rotation(&mut placement_rng);
     let localization =
         SystemLocalization::new(position_m, system_to_starfield_rotation).map_err(|error| {
-            GlobalCatalogGenerationError::InvalidGeneratedLocalization { id, error }
+            GlobalCatalogGenerationError::InvalidGeneratedLocalization {
+                catalog_index,
+                system_id: id,
+                error,
+            }
         })?;
 
-    GlobalSystemRecord::new(system, localization)
-        .map_err(GlobalCatalogGenerationError::InvalidGeneratedRecord)
+    GlobalSystemRecord::new(system, localization).map_err(|error| {
+        GlobalCatalogGenerationError::InvalidGeneratedRecord {
+            catalog_index,
+            system_id: id,
+            error,
+        }
+    })
 }
 
 fn system_id_for_index(world_seed: u64, catalog_index: u32) -> SystemId {
@@ -206,13 +221,25 @@ pub enum GlobalCatalogGenerationError {
         index: u32,
         count: u32,
     },
-    SystemGeneration(GenerationError),
+    SystemGeneration {
+        catalog_index: u32,
+        system_id: SystemId,
+        error: GenerationError,
+    },
     InvalidGeneratedLocalization {
-        id: SystemId,
+        catalog_index: u32,
+        system_id: SystemId,
         error: super::SystemLocalizationError,
     },
-    InvalidGeneratedRecord(GlobalUniverseError),
-    DuplicateGeneratedSystemId(SystemId),
+    InvalidGeneratedRecord {
+        catalog_index: u32,
+        system_id: SystemId,
+        error: GlobalUniverseError,
+    },
+    DuplicateGeneratedSystemId {
+        catalog_index: u32,
+        system_id: SystemId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -267,19 +294,44 @@ impl fmt::Display for GlobalCatalogGenerationError {
                 formatter,
                 "catalog index {index} is outside the configured system count {count}"
             ),
-            Self::SystemGeneration(error) => {
-                write!(formatter, "system generation failed: {error}")
-            }
-            Self::InvalidGeneratedLocalization { id, error } => {
+            Self::SystemGeneration {
+                catalog_index,
+                system_id,
+                error,
+            } => write!(
+                formatter,
+                "catalog slot {catalog_index} (system ID {}) generation failed: {error}",
+                system_id.0
+            ),
+            Self::InvalidGeneratedLocalization {
+                catalog_index,
+                system_id,
+                error,
+            } => {
                 write!(
                     formatter,
-                    "generated system {} localization is invalid: {error}",
-                    id.0
+                    "catalog slot {catalog_index} (system ID {}) localization is invalid: {error}",
+                    system_id.0
                 )
             }
-            Self::InvalidGeneratedRecord(error) => error.fmt(formatter),
-            Self::DuplicateGeneratedSystemId(id) => {
-                write!(formatter, "generated duplicate system ID {}", id.0)
+            Self::InvalidGeneratedRecord {
+                catalog_index,
+                system_id,
+                error,
+            } => write!(
+                formatter,
+                "catalog slot {catalog_index} (system ID {}) is invalid: {error}",
+                system_id.0
+            ),
+            Self::DuplicateGeneratedSystemId {
+                catalog_index,
+                system_id,
+            } => {
+                write!(
+                    formatter,
+                    "catalog slot {catalog_index} generated duplicate system ID {}",
+                    system_id.0
+                )
             }
         }
     }
@@ -288,8 +340,9 @@ impl fmt::Display for GlobalCatalogGenerationError {
 impl std::error::Error for GlobalCatalogGenerationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::InvalidSettings(error) | Self::InvalidGeneratedRecord(error) => Some(error),
-            Self::SystemGeneration(error) => Some(error),
+            Self::InvalidSettings(error) => Some(error),
+            Self::InvalidGeneratedRecord { error, .. } => Some(error),
+            Self::SystemGeneration { error, .. } => Some(error),
             Self::InvalidGeneratedLocalization { error, .. } => Some(error),
             _ => None,
         }

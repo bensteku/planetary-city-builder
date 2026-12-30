@@ -1,13 +1,11 @@
 use super::super::model::{
-    BodyRecord, GRAVITATIONAL_CONSTANT, RING_PROFILE_VERSION, RingGenerationOutcome, RingMaterial,
-    RingSystemProfile,
+    BodyRecord, GRAVITATIONAL_CONSTANT, MAX_RING_GAPS, RING_PROFILE_VERSION, RingGenerationOutcome,
+    RingMaterial, RingSystemProfile,
 };
 use super::GenerationError;
 use super::orbit_limits::STABLE_HILL_FRACTION;
 use super::physical::ensure_positive_finite;
-use super::rings::{
-    MAX_GAPS, MAX_ROCHE_EXTENSION_RATIO, MIN_INNER_RADIUS_FACTOR, MIN_RING_WIDTH_RATIO,
-};
+use super::rings::{MAX_ROCHE_EXTENSION_RATIO, MIN_INNER_RADIUS_FACTOR, MIN_RING_WIDTH_RATIO};
 
 pub(super) fn validate_ring_generation(
     host: &BodyRecord,
@@ -128,7 +126,7 @@ fn validate_ring_profile(
         && (0.001..=0.025).contains(&profile.grain_scale_radial_fraction)
         && (0.0..=0.75).contains(&profile.clump_strength)
         && (0.10..=0.60).contains(&profile.facet_slope_rad);
-    let gaps_valid = profile.gaps.len() <= usize::from(MAX_GAPS)
+    let gaps_valid = profile.gaps.len() <= usize::from(MAX_RING_GAPS)
         && profile.gaps.iter().enumerate().all(|(index, gap)| {
             let previous_ends_before =
                 index == 0 || profile.gaps[index - 1].outer_fraction <= gap.inner_fraction;

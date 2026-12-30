@@ -240,6 +240,30 @@ impl ActionQueue {
 #[cfg(all(test, feature = "dev-control"))]
 mod tests {
     use super::*;
+    use crate::starfield::{
+        STARFIELD_POPULATION_FIT_VERSION, SphericalStarfieldBounds, StarfieldDistanceRangeM,
+        StarfieldGenerationSettings,
+    };
+    use crate::universe::{GenerationConfig, GlobalUniverseSettings};
+
+    fn global_settings() -> GlobalUniverseSettings {
+        GlobalUniverseSettings::new(
+            2,
+            4,
+            GenerationConfig::default(),
+            StarfieldGenerationSettings {
+                bounds: SphericalStarfieldBounds {
+                    playable_radius_m: 1.0e6,
+                    background_gap_m: 100.0,
+                },
+                source_count: 0,
+                population_fit_version: STARFIELD_POPULATION_FIT_VERSION,
+                origin_distance_from_sol_m: StarfieldDistanceRangeM::new(1.0e16, 2.0e16),
+                background_distance_from_origin_m: StarfieldDistanceRangeM::new(1_000_100.0, 2.0e6),
+            },
+        )
+        .expect("test global settings are valid")
+    }
 
     #[test]
     fn offline_habitability_scenario_queues_the_shared_toggle_action() {
@@ -266,13 +290,15 @@ mod tests {
 
     #[test]
     fn scenario_queues_global_universe_rebuild_through_the_shared_action() {
+        let settings = global_settings();
         let scenario: ScenarioRequest = serde_json::from_value(serde_json::json!({
             "schema_version": ACTION_SCHEMA_VERSION,
             "scenario_id": "rebuild-world",
             "steps": [{
                 "action": {
                     "type": "rebuild_global_universe",
-                    "world_seed": 7_312
+                    "world_seed": 7_312,
+                    "settings": settings
                 }
             }]
         }))
@@ -289,7 +315,10 @@ mod tests {
         assert_eq!(result.len(), 1);
         assert!(matches!(
             queued.action,
-            GameAction::RebuildGlobalUniverse { world_seed: 7_312 }
+            GameAction::RebuildGlobalUniverse {
+                world_seed: 7_312,
+                settings: queued_settings
+            } if queued_settings == settings
         ));
     }
 }

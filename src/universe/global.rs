@@ -6,26 +6,38 @@ use serde::{Deserialize, Serialize};
 
 use crate::starfield::{
     GeneratedStarfield, StarfieldFrameError, StarfieldOffsetM, StarfieldPositionM,
-    StarfieldRotation, StarfieldSettingsError, StarfieldViewInput,
+    StarfieldRotation, StarfieldViewInput,
 };
 
 use super::model::{GeneratedSystem, GenerationConfig, GenerationConfigError, SystemId};
 
+mod budget;
+mod error;
 mod generation;
+pub use budget::{
+    GlobalCatalogResourceEstimate, MAX_GLOBAL_GENERATION_WORK_UNITS,
+    MAX_GLOBAL_RETAINED_RECORD_BYTES,
+};
+pub use error::GlobalUniverseError;
 pub use generation::{
     GlobalCatalogGenerationError, GlobalUniverseGenerationError, generate_global_system_catalog,
     generate_global_system_record, generate_global_universe,
 };
 
 pub const GLOBAL_UNIVERSE_GENERATOR_VERSION: u32 = 1;
+/// Default development population used when the application starts; change this to retune startup.
+pub const DEFAULT_GLOBAL_SYSTEM_COUNT: u32 = 32;
+/// Application-wide catalog ceiling, enforced before global generation allocates population data.
+pub const MAX_GLOBAL_SYSTEM_COUNT: u32 = 1_024;
 
-/// World-construction inputs. `maximum_system_count` bounds the complete runtime catalog.
+/// World-construction inputs. `maximum_system_count` is the per-world catalog budget and cannot
+/// exceed the application-wide [`MAX_GLOBAL_SYSTEM_COUNT`].
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct GlobalUniverseSettings {
     /// Exact number of generated systems in the catalog.
     system_count: u32,
-    /// Catalog allocation and generation bound for this world.
+    /// Per-world catalog allocation and generation budget, bounded by `MAX_GLOBAL_SYSTEM_COUNT`.
     maximum_system_count: u32,
     system_generation: GenerationConfig,
     /// The origin-distance range places the starfield and playable region relative to the
@@ -68,12 +80,24 @@ impl GlobalUniverseSettings {
         self.starfield_generation
     }
 
+    /// Return deterministic upper estimates for retained system records and catalog work.
+    pub fn resource_estimate(self) -> Result<GlobalCatalogResourceEstimate, GlobalUniverseError> {
+        self.validate()?;
+        budget::estimate(self).map_err(GlobalUniverseError::InvalidSystemGenerationSettings)
+    }
+
     pub fn validate(self) -> Result<(), GlobalUniverseError> {
         if self.system_count == 0 {
             return Err(GlobalUniverseError::EmptyCatalog);
         }
         if self.maximum_system_count == 0 {
             return Err(GlobalUniverseError::EmptyCatalogLimit);
+        }
+        if self.maximum_system_count > MAX_GLOBAL_SYSTEM_COUNT {
+            return Err(GlobalUniverseError::CatalogLimitExceedsAbsoluteMaximum {
+                limit: self.maximum_system_count,
+                maximum: MAX_GLOBAL_SYSTEM_COUNT,
+            });
         }
         if self.system_count > self.maximum_system_count {
             return Err(GlobalUniverseError::SystemCountExceedsLimit {
@@ -89,7 +113,23 @@ impl GlobalUniverseSettings {
         }
         self.starfield_generation
             .validate()
-            .map_err(GlobalUniverseError::InvalidStarfieldSettings)
+            .map_err(GlobalUniverseError::InvalidStarfieldSettings)?;
+
+        let estimate =
+            budget::estimate(self).map_err(GlobalUniverseError::InvalidSystemGenerationSettings)?;
+        if estimate.estimated_retained_record_bytes > MAX_GLOBAL_RETAINED_RECORD_BYTES {
+            return Err(GlobalUniverseError::CatalogRetainedRecordBudgetExceeded {
+                estimated_bytes: estimate.estimated_retained_record_bytes,
+                budget_bytes: MAX_GLOBAL_RETAINED_RECORD_BYTES,
+            });
+        }
+        if estimate.deterministic_work_units > MAX_GLOBAL_GENERATION_WORK_UNITS {
+            return Err(GlobalUniverseError::CatalogWorkBudgetExceeded {
+                estimated_work_units: estimate.deterministic_work_units,
+                budget_work_units: MAX_GLOBAL_GENERATION_WORK_UNITS,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -347,101 +387,6 @@ impl GlobalUniverse {
 
     pub fn playable_region_placement(&self) -> PlayableRegionPlacement {
         self.playable_region_placement
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum GlobalUniverseError {
-    EmptyCatalog,
-    EmptyCatalogLimit,
-    InvalidSystemGenerationSettings(GenerationConfigError),
-    SystemGenerationSettingsNotNormalized,
-    InvalidStarfieldSettings(StarfieldSettingsError),
-    InvalidStarfieldData(StarfieldSettingsError),
-    InvalidPlayableRegionPlacement,
-    SystemCountExceedsLimit {
-        count: usize,
-        limit: u32,
-    },
-    CatalogCountMismatch {
-        actual: usize,
-        expected: u32,
-    },
-    StarfieldSettingsMismatch,
-    PlayableRegionPlacementMismatch,
-    UnknownSystemId(SystemId),
-    InvalidSystemLocalization {
-        id: SystemId,
-        error: SystemLocalizationError,
-    },
-    SystemOutsidePlayableBounds(SystemId),
-    DuplicateSystemId(SystemId),
-}
-
-impl fmt::Display for GlobalUniverseError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyCatalog => formatter.write_str("global system catalog must not be empty"),
-            Self::EmptyCatalogLimit => {
-                formatter.write_str("global system catalog limit must be greater than zero")
-            }
-            Self::InvalidSystemGenerationSettings(error) => {
-                write!(formatter, "invalid system generation settings: {error}")
-            }
-            Self::SystemGenerationSettingsNotNormalized => formatter.write_str(
-                "global system generation settings must use their normalized representation",
-            ),
-            Self::InvalidStarfieldSettings(error) => {
-                write!(formatter, "invalid starfield generation settings: {error}")
-            }
-            Self::InvalidStarfieldData(error) => {
-                write!(formatter, "invalid generated starfield data: {error}")
-            }
-            Self::InvalidPlayableRegionPlacement => formatter.write_str(
-                "Earth-relative playable-region displacement must contain finite, representable meter coordinates",
-            ),
-            Self::SystemCountExceedsLimit { count, limit } => write!(
-                formatter,
-                "system catalog contains {count} records, exceeding its configured limit {limit}"
-            ),
-            Self::CatalogCountMismatch { actual, expected } => write!(
-                formatter,
-                "system catalog contains {actual} records, but settings require {expected}"
-            ),
-            Self::StarfieldSettingsMismatch => formatter.write_str(
-                "generated starfield settings do not match global universe settings",
-            ),
-            Self::PlayableRegionPlacementMismatch => formatter.write_str(
-                "playable-region placement does not match the virtual starfield anchor",
-            ),
-            Self::UnknownSystemId(id) => {
-                write!(formatter, "global system catalog has no system with ID {}", id.0)
-            }
-            Self::InvalidSystemLocalization { id, error } => {
-                write!(formatter, "system {} has invalid localization: {error}", id.0)
-            }
-            Self::SystemOutsidePlayableBounds(id) => write!(
-                formatter,
-                "system {} is outside the configured playable-region sphere",
-                id.0
-            ),
-            Self::DuplicateSystemId(id) => {
-                write!(formatter, "system catalog contains duplicate system ID {}", id.0)
-            }
-        }
-    }
-}
-
-impl std::error::Error for GlobalUniverseError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidSystemGenerationSettings(error) => Some(error),
-            Self::InvalidStarfieldSettings(error) | Self::InvalidStarfieldData(error) => {
-                Some(error)
-            }
-            Self::InvalidSystemLocalization { error, .. } => Some(error),
-            _ => None,
-        }
     }
 }
 

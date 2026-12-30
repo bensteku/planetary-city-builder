@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::universe::{
-    BodyId, GenerationConfig, MAX_BODY_MASS_KG, MAX_BODY_RADIUS_M, MIN_BODY_RADIUS_M,
-    OrbitElements, OrbitalFrameId, SpinState,
+    BodyId, GenerationConfig, GlobalUniverseSettings, MAX_BODY_MASS_KG, MAX_BODY_RADIUS_M,
+    MIN_BODY_RADIUS_M, OrbitElements, OrbitalFrameId, SpinState,
 };
 
 use super::super::ScaleMode;
 
 #[cfg(feature = "dev-control")]
-pub(crate) const ACTION_SCHEMA_VERSION: u32 = 6;
+pub(crate) const ACTION_SCHEMA_VERSION: u32 = 7;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
 const MAX_ZOOM_STEPS: f32 = 1_000.0;
 const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;
@@ -117,6 +117,7 @@ pub(crate) enum GameAction {
     },
     RebuildGlobalUniverse {
         world_seed: u64,
+        settings: GlobalUniverseSettings,
     },
 }
 
@@ -156,8 +157,10 @@ impl GameAction {
             | Self::SetScaleMode { .. }
             | Self::TogglePause
             | Self::PauseTime
-            | Self::ResumeTime
-            | Self::RebuildGlobalUniverse { .. } => Ok(()),
+            | Self::ResumeTime => Ok(()),
+            Self::RebuildGlobalUniverse { settings, .. } => settings
+                .validate()
+                .map_err(|error| format!("invalid global universe settings: {error}")),
             Self::SetAmbientLight {
                 color_srgb,
                 brightness,
@@ -231,6 +234,30 @@ impl GameAction {
 #[cfg(test)]
 mod tests {
     use super::GameAction;
+    use crate::starfield::{
+        STARFIELD_POPULATION_FIT_VERSION, SphericalStarfieldBounds, StarfieldDistanceRangeM,
+        StarfieldGenerationSettings,
+    };
+    use crate::universe::{GenerationConfig, GlobalUniverseSettings};
+
+    fn valid_global_settings() -> GlobalUniverseSettings {
+        GlobalUniverseSettings::new(
+            1,
+            1,
+            GenerationConfig::default(),
+            StarfieldGenerationSettings {
+                bounds: SphericalStarfieldBounds {
+                    playable_radius_m: 1.0e6,
+                    background_gap_m: 100.0,
+                },
+                source_count: 0,
+                population_fit_version: STARFIELD_POPULATION_FIT_VERSION,
+                origin_distance_from_sol_m: StarfieldDistanceRangeM::new(1.0e16, 2.0e16),
+                background_distance_from_origin_m: StarfieldDistanceRangeM::new(1_000_100.0, 2.0e6),
+            },
+        )
+        .expect("test global settings are valid")
+    }
 
     #[test]
     fn habitability_overlay_action_is_fieldless_and_valid() {
@@ -245,21 +272,41 @@ mod tests {
     }
 
     #[test]
-    fn rebuild_global_universe_action_round_trips_with_world_seed() {
+    fn rebuild_global_universe_action_round_trips_with_world_seed_and_settings() {
+        let settings = valid_global_settings();
         let payload = serde_json::json!({
             "type": "rebuild_global_universe",
-            "world_seed": 9_124
+            "world_seed": 9_124,
+            "settings": settings
         });
         let action: GameAction = serde_json::from_value(payload.clone()).expect("typed action");
         assert!(matches!(
             action,
-            GameAction::RebuildGlobalUniverse { world_seed: 9_124 }
+            GameAction::RebuildGlobalUniverse {
+                world_seed: 9_124,
+                settings: action_settings
+            } if action_settings == settings
         ));
         assert!(action.validate().is_ok());
         assert_eq!(
             serde_json::to_value(action).expect("serialize action"),
             payload
         );
+    }
+
+    #[test]
+    fn rebuild_global_universe_action_rejects_settings_over_the_application_limit() {
+        let mut settings =
+            serde_json::to_value(valid_global_settings()).expect("settings serialize to JSON");
+        settings["maximum_system_count"] = serde_json::json!(1_025);
+        let settings: GlobalUniverseSettings =
+            serde_json::from_value(settings).expect("settings deserialize before validation");
+        let action = GameAction::RebuildGlobalUniverse {
+            world_seed: 9_124,
+            settings,
+        };
+
+        assert!(action.validate().is_err());
     }
 }
 

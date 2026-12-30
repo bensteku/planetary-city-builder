@@ -4,7 +4,10 @@ use serde_json::{Value, json};
 
 use super::super::actions::ACTION_SCHEMA_VERSION;
 use super::rejected;
-use crate::universe::{GeneratedSystemMetadata, GlobalUniverse};
+use crate::universe::{
+    DEFAULT_GLOBAL_SYSTEM_COUNT, GeneratedSystemMetadata, GlobalUniverse,
+    MAX_GLOBAL_GENERATION_WORK_UNITS, MAX_GLOBAL_RETAINED_RECORD_BYTES, MAX_GLOBAL_SYSTEM_COUNT,
+};
 
 const DEFAULT_CATALOG_COUNT: u16 = 32;
 pub(super) const MAX_CATALOG_QUERY_COUNT: u16 = 128;
@@ -99,12 +102,26 @@ pub(super) fn inspect_global_universe(
     let starfield = universe.starfield();
     let sol_to_origin = starfield.origin_placement.sol_to_origin_m;
     let playable_region = universe.playable_region_placement().earth_to_center_m();
+    let resource_estimate = universe
+        .settings()
+        .resource_estimate()
+        .expect("installed global universe settings have passed validation");
 
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
         "world_seed": universe.world_seed(),
         "generator_version": universe.generator_version(),
         "settings": universe.settings(),
+        "limits": {
+            "default_system_count": DEFAULT_GLOBAL_SYSTEM_COUNT,
+            "hard_maximum_system_count": MAX_GLOBAL_SYSTEM_COUNT,
+            "estimated_retained_record_bytes": MAX_GLOBAL_RETAINED_RECORD_BYTES,
+            "deterministic_work_units": MAX_GLOBAL_GENERATION_WORK_UNITS
+        },
+        "resource_estimate": {
+            "estimated_retained_record_bytes": resource_estimate.estimated_retained_record_bytes,
+            "deterministic_work_units": resource_estimate.deterministic_work_units
+        },
         "playable_region_placement": {
             "earth_to_center_m": [
                 playable_region.x_m,

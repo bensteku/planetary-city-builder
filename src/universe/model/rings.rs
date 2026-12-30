@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 pub const RING_PROFILE_VERSION: u32 = 2;
+/// Maximum number of generated gaps retained by one ring profile.
+pub const MAX_RING_GAPS: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

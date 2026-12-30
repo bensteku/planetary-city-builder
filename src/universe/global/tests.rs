@@ -346,6 +346,52 @@ fn settings_reject_zero_catalog_limit() {
 }
 
 #[test]
+fn settings_accept_catalog_limit_at_application_maximum() {
+    let settings = GlobalUniverseSettings::new(
+        1,
+        MAX_GLOBAL_SYSTEM_COUNT,
+        GenerationConfig::default(),
+        starfield_settings(0),
+    )
+    .expect("application maximum is inclusive");
+
+    assert_eq!(settings.maximum_system_count(), MAX_GLOBAL_SYSTEM_COUNT);
+}
+
+#[test]
+fn default_development_population_is_32_and_can_grow_to_the_hard_ceiling() {
+    assert_eq!(DEFAULT_GLOBAL_SYSTEM_COUNT, 32);
+    let settings = GlobalUniverseSettings::new(
+        DEFAULT_GLOBAL_SYSTEM_COUNT,
+        MAX_GLOBAL_SYSTEM_COUNT,
+        GenerationConfig::default(),
+        starfield_settings(0),
+    )
+    .expect("default development population settings are valid");
+
+    assert_eq!(settings.system_count(), 32);
+    assert_eq!(settings.maximum_system_count(), MAX_GLOBAL_SYSTEM_COUNT);
+}
+
+#[test]
+fn settings_reject_catalog_limit_above_application_maximum() {
+    let requested_limit = MAX_GLOBAL_SYSTEM_COUNT + 1;
+
+    assert_eq!(
+        GlobalUniverseSettings::new(
+            1,
+            requested_limit,
+            GenerationConfig::default(),
+            starfield_settings(0),
+        ),
+        Err(GlobalUniverseError::CatalogLimitExceedsAbsoluteMaximum {
+            limit: requested_limit,
+            maximum: MAX_GLOBAL_SYSTEM_COUNT,
+        })
+    );
+}
+
+#[test]
 fn settings_reject_catalog_counts_above_the_configured_limit() {
     assert_eq!(
         GlobalUniverseSettings::new(3, 2, GenerationConfig::default(), starfield_settings(0),),

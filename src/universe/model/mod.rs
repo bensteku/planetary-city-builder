@@ -37,7 +37,8 @@ pub use identity::{BodyId, BodyPath, OrbitalFrameId, SystemId};
 pub use major_moon::MajorMoonPopulationOutcome;
 pub use minor_moon::{MinorMoonMaterial, MinorMoonOrbitClass, MinorMoonProperties};
 pub use rings::{
-    RING_PROFILE_VERSION, RingGap, RingGenerationOutcome, RingMaterial, RingSystemProfile,
+    MAX_RING_GAPS, RING_PROFILE_VERSION, RingGap, RingGenerationOutcome, RingMaterial,
+    RingSystemProfile,
 };
 pub use stellar_classification::{
     LuminosityClass, SpectralClass, SpectralSubtype, SpectralType, StellarClassification,

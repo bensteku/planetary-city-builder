@@ -107,14 +107,20 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             break;
         };
         let mut defer_completion = false;
-        let result = if let GameAction::RebuildGlobalUniverse { world_seed } = command.action {
+        let result = if let GameAction::RebuildGlobalUniverse {
+            world_seed,
+            settings,
+        } = command.action
+        {
             if pending_replacement.0.is_some() {
                 Err("a scene replacement is already pending".to_owned())
+            } else if global_universe.is_none() {
+                Err("global universe state is not installed".to_owned())
             } else {
                 let generation_start = Instant::now();
                 let generated = build_global_universe_replacement(
                     world_seed,
-                    global_universe.as_deref(),
+                    settings,
                     system_metadata.id,
                     starfield_view_config.as_deref(),
                 );
@@ -247,7 +253,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
 
 fn build_global_universe_replacement(
     world_seed: u64,
-    current_universe: Option<&GlobalUniverse>,
+    settings: crate::universe::GlobalUniverseSettings,
     current_system_id: crate::universe::SystemId,
     current_starfield_view: Option<&StarfieldViewConfig>,
 ) -> Result<
@@ -258,9 +264,6 @@ fn build_global_universe_replacement(
     ),
     String,
 > {
-    let settings = current_universe
-        .ok_or_else(|| "global universe state is not installed".to_owned())?
-        .settings();
     let current_starfield_view = current_starfield_view
         .ok_or_else(|| "starfield view configuration is not installed".to_owned())?;
     let universe = generate_global_universe(world_seed, settings)

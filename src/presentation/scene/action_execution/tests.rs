@@ -58,7 +58,7 @@ fn reconstruction_reuses_settings_and_preserves_a_catalog_system_id() {
     let current_view = starfield_view(&current, current_id);
 
     let (rebuilt, active_system, _) =
-        build_global_universe_replacement(731, Some(&current), current_id, Some(&current_view))
+        build_global_universe_replacement(731, settings, current_id, Some(&current_view))
             .expect("global universe reconstruction succeeds");
 
     assert_eq!(rebuilt, current);
@@ -68,18 +68,86 @@ fn reconstruction_reuses_settings_and_preserves_a_catalog_system_id() {
 
 #[test]
 fn reconstruction_uses_first_stable_catalog_id_when_current_id_is_absent() {
-    let current = generate_global_universe(731, settings(2)).expect("current universe is valid");
+    let reconstruction_settings = settings(2);
+    let current =
+        generate_global_universe(731, reconstruction_settings).expect("current universe is valid");
     let current_view = starfield_view(
         &current,
         current.systems().next().expect("catalog is nonempty").id(),
     );
 
-    let (rebuilt, active_system, _) =
-        build_global_universe_replacement(732, Some(&current), SystemId(0), Some(&current_view))
-            .expect("global universe reconstruction succeeds");
+    let (rebuilt, active_system, _) = build_global_universe_replacement(
+        732,
+        reconstruction_settings,
+        SystemId(0),
+        Some(&current_view),
+    )
+    .expect("global universe reconstruction succeeds");
 
     assert_eq!(
         active_system.id,
         rebuilt.systems().next().expect("catalog is nonempty").id()
     );
+}
+
+#[test]
+fn reconstruction_uses_settings_supplied_by_the_action() {
+    let current = generate_global_universe(731, settings(2)).expect("current universe is valid");
+    let current_id = current.systems().next().expect("catalog is nonempty").id();
+    let current_view = starfield_view(&current, current_id);
+    let requested_settings = settings(3);
+
+    let (rebuilt, _, _) =
+        build_global_universe_replacement(732, requested_settings, current_id, Some(&current_view))
+            .expect("global universe reconstruction succeeds");
+
+    assert_eq!(rebuilt.settings(), requested_settings);
+    assert_eq!(rebuilt.system_count(), 3);
+}
+
+#[test]
+fn failed_global_rebuild_preparation_leaves_installed_universe_and_view_unchanged() {
+    let installed = generate_global_universe(731, settings(2)).expect("current universe is valid");
+    let installed_world_seed = installed.world_seed();
+    let installed_settings = installed.settings();
+    let installed_starfield = installed.starfield().clone();
+    let installed_placement = installed.playable_region_placement();
+    let installed_records = installed
+        .systems()
+        .map(|record| (record.id(), record.system().clone(), record.localization()))
+        .collect::<Vec<_>>();
+    let current_id = installed
+        .systems()
+        .next()
+        .expect("catalog is nonempty")
+        .id();
+    let current_view = starfield_view(&installed, current_id);
+    let current_view_settings = current_view.presentation_settings();
+    let mut failing_generation = GenerationConfig::default();
+    failing_generation.overrides.gas_giant_probability = Some(0.0);
+    failing_generation.overrides.force_innermost_gas_giant_ring = true;
+    let failing_settings = GlobalUniverseSettings::new(
+        3,
+        4,
+        failing_generation,
+        installed.settings().starfield_generation(),
+    )
+    .expect("settings pass validation and fail at deterministic system generation");
+
+    let result =
+        build_global_universe_replacement(2_222, failing_settings, current_id, Some(&current_view));
+
+    assert!(matches!(result, Err(error) if error.contains("catalog slot 0")));
+    assert_eq!(installed.world_seed(), installed_world_seed);
+    assert_eq!(installed.settings(), installed_settings);
+    assert_eq!(installed.starfield(), &installed_starfield);
+    assert_eq!(installed.playable_region_placement(), installed_placement);
+    assert_eq!(
+        installed
+            .systems()
+            .map(|record| (record.id(), record.system().clone(), record.localization()))
+            .collect::<Vec<_>>(),
+        installed_records
+    );
+    assert_eq!(current_view.presentation_settings(), current_view_settings);
 }

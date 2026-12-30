@@ -7,7 +7,7 @@ use crate::presentation::{
     actions::{ActionQueue, GameAction},
     navigation::{NavigationMode, NavigationState, PickRay, pick_body},
 };
-use crate::universe::{GenerationConfig, SandboxClock};
+use crate::universe::{GenerationConfig, GlobalUniverse, SandboxClock};
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
@@ -31,6 +31,7 @@ pub(super) struct NavigationInput<'w, 's> {
     navigation: ResMut<'w, NavigationState>,
     actions: ResMut<'w, ActionQueue>,
     presentation: Res<'w, PresentationState>,
+    global_universe: Option<Res<'w, GlobalUniverse>>,
 }
 
 pub(super) fn process_navigation_input(input: NavigationInput) {
@@ -45,6 +46,7 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         mut navigation,
         mut actions,
         presentation,
+        global_universe,
     } = input;
     let (camera, _, projection) = *camera;
     let logical_viewport = camera
@@ -64,7 +66,15 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
 
     if keyboard.just_pressed(KeyCode::KeyG) {
         match SysRng.try_next_u64() {
-            Ok(world_seed) => actions.push_local(GameAction::RebuildGlobalUniverse { world_seed }),
+            Ok(world_seed) => match global_universe.as_deref() {
+                Some(universe) => actions.push_local(GameAction::RebuildGlobalUniverse {
+                    world_seed,
+                    settings: universe.settings(),
+                }),
+                None => error!(
+                    "could not rebuild global universe: global universe state is not installed"
+                ),
+            },
             Err(error) => {
                 error!(
                     "could not draw a random global-universe seed from the operating system: {error}"
