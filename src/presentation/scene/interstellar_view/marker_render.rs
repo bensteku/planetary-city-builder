@@ -1,5 +1,9 @@
 use super::marker_catalog::{InterstellarMarkerMaterialCache, SystemMarker};
-use super::{INTERSTELLAR_RENDER_LAYER, marker_catalog::SystemMarkerDerivation};
+use super::{
+    INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE, INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
+    INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, INTERSTELLAR_RENDER_LAYER,
+    marker_catalog::SystemMarkerDerivation,
+};
 use crate::presentation::scene::{
     accretion_disk_setup::spawn_accretion_disk_proxy,
     appearance::{
@@ -121,12 +125,19 @@ pub(super) fn spawn_central_object_marker(
         if body.kind == BodyKind::NeutronStar
             && let Some(profile) = surface.pulsar_profile
         {
-            let beam_length = profile.beam_length_display_units(0.0, 1.0);
+            let interstellar_beam_profile =
+                crate::presentation::scene::appearance::NeutronStarPulsarProfile {
+                    beam_max_phase_delay_periods: profile.beam_max_phase_delay_periods
+                        * INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE,
+                    beam_irregularity_fraction: profile.beam_irregularity_fraction
+                        * INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE,
+                    ..profile
+                };
             let material = assets.pulsar_beams.add(pulsar_beam_material(
-                profile,
+                interstellar_beam_profile,
                 central_input.profile_seed,
                 0.0,
-                beam_length,
+                INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
                 1.0,
             ));
             material_cache.pulsar_beams.push(material.clone());

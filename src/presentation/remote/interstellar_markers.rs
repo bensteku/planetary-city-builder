@@ -9,7 +9,9 @@ use super::super::{
     scene::{
         DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION,
         INTERSTELLAR_DISPLAY_UNITS_AT_REFERENCE_DISTANCE, INTERSTELLAR_DISTANCE_PRESENTATION_SCALE,
-        InterstellarViewState, MAX_INTERSTELLAR_RADIUS_DISPLAY_UNITS, STAR_POINT_CUE_DIAMETER_PX,
+        INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE, INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
+        INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, InterstellarViewState,
+        MAX_INTERSTELLAR_RADIUS_DISPLAY_UNITS, STAR_POINT_CUE_DIAMETER_PX,
         SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS, SystemCamera, SystemCenterMarkerComponent,
         SystemCenterMarkerComposition, SystemMarker, pick_system_marker,
     },
@@ -123,6 +125,11 @@ pub(super) fn query_interstellar_markers(
         },
         "camera_reference_plane": "fixed_galactic_xy",
         "camera_catalog_fit_fraction": INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION,
+        "pulsar_beam_presentation": {
+            "length_body_radii": INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
+            "profile_phase_delay_scale": INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE,
+            "profile_irregularity_scale": INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE
+        },
         "camera": camera,
         "marker_start": request.marker_start,
         "marker_count": marker_slice.len(),

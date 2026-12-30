@@ -131,7 +131,9 @@ pub(in crate::presentation) use interstellar_placement::{
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use interstellar_view::{
-    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, SystemMarker, pick_system_marker,
+    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE,
+    INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII, INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE,
+    SystemMarker, pick_system_marker,
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use interstellar_view::{

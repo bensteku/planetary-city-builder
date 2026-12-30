@@ -17,6 +17,12 @@ pub(in crate::presentation) use picking::pick_system_marker;
 pub(super) const SYSTEM_WORLD_RENDER_LAYER: usize = 0;
 pub(super) const INTERSTELLAR_RENDER_LAYER: usize = 2;
 pub(super) const INTERSTELLAR_OVERLAY_RENDER_LAYER: usize = 3;
+/// Beam extension on each pole in local central-object body-radius units.
+pub(in crate::presentation) const INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII: f32 = 18.0;
+/// Dimensionless scale from seeded profile phase-delay periods to the interstellar material.
+pub(in crate::presentation) const INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE: f64 = 0.10;
+/// Dimensionless scale from seeded profile beam irregularity to the interstellar material.
+pub(in crate::presentation) const INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE: f32 = 0.20;
 
 pub(super) fn background_render_layers() -> RenderLayers {
     RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER).with(INTERSTELLAR_RENDER_LAYER)
