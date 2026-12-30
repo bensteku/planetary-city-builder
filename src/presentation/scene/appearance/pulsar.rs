@@ -184,6 +184,7 @@ impl NeutronStarPulsarProfile {
             .clamp(star_floor, MAX_PULSAR_BEAM_LENGTH_DISPLAY_UNITS)
     }
 
+    #[cfg(feature = "dev-control")]
     pub(in crate::presentation::scene) fn magnetic_axis_at_elapsed_seconds(
         self,
         elapsed_seconds: f64,
@@ -207,6 +208,7 @@ impl NeutronStarPulsarProfile {
         DQuat::from_axis_angle(self.spin_axis_system, phase)
     }
 
+    #[cfg(feature = "dev-control")]
     pub(in crate::presentation) fn hotspot_centers_at_elapsed_seconds(
         self,
         elapsed_seconds: f64,

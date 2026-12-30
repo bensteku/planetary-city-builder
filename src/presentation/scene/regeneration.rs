@@ -4,18 +4,30 @@ use super::{
         StarAtmosphereMaterial, StarSurfaceMaterial,
     },
     geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
+    interstellar_view::InterstellarViewState,
     starfield_view::StarfieldViewConfig,
     state::{
         PendingReplacement, PendingSystemReplacement, PresentationState, RegenerationDiagnostics,
         SharedSphereMeshes, StarLight,
     },
     system_presentation::populate_presentation,
+    transition_blend,
 };
-use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
+use crate::presentation::{
+    DisplayScale,
+    actions::{ActionQueue, GameAction, PresentationViewMode},
+    navigation::NavigationState,
+};
 use crate::universe::{GeneratedSystemMetadata, GlobalUniverse, HabitabilityScreenRuntime};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use std::time::Instant;
+
+#[derive(SystemParam)]
+pub(super) struct ReplacementSceneExtras<'w, 's> {
+    star_lights: Query<'w, 's, Entity, With<StarLight>>,
+    source_scene_capture: transition_blend::SourceSceneCapture<'w, 's>,
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_pending_regeneration(
@@ -33,7 +45,7 @@ pub(super) fn apply_pending_regeneration(
     mut materials: ResMut<Assets<SolarMappedMaterial>>,
     star_materials: StarPresentationAssets,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
-    star_lights: Query<Entity, With<StarLight>>,
+    replacement_scene_extras: ReplacementSceneExtras,
     #[cfg(feature = "dev-control")] mut actions: ResMut<ActionQueue>,
     #[cfg(not(feature = "dev-control"))] _actions: ResMut<ActionQueue>,
 ) {
@@ -43,11 +55,16 @@ pub(super) fn apply_pending_regeneration(
         pulsar_beams: mut pulsar_beam_materials,
         accretion_disks: mut accretion_disk_materials,
     } = star_materials;
+    let ReplacementSceneExtras {
+        star_lights,
+        source_scene_capture,
+    } = replacement_scene_extras;
     let SystemMetadataParams {
         mut metadata,
         mut habitability_screen,
         global_universe,
         starfield_view_config,
+        mut view_state,
     } = system_metadata;
     let Some(replacement) = pending.0.take() else {
         return;
@@ -57,6 +74,7 @@ pub(super) fn apply_pending_regeneration(
         action,
         global_universe: replacement_universe,
         starfield_view_config: replacement_starfield_view,
+        progressive_system_handoff,
         #[cfg(feature = "dev-control")]
         request_id,
     } = replacement;
@@ -77,6 +95,7 @@ pub(super) fn apply_pending_regeneration(
         None
     };
     if let Some(error) = replacement_error {
+        view_state.rollback_prepared_system_handoff(system.id);
         warn!("game action rejected during scene replacement: {error}");
         #[cfg(feature = "dev-control")]
         actions.complete(request_id, action, Err(error));
@@ -85,11 +104,32 @@ pub(super) fn apply_pending_regeneration(
         return;
     }
 
+    if progressive_system_handoff {
+        if let Some(source_view) = starfield_view_config.as_deref().cloned() {
+            let target_view = replacement_starfield_view
+                .as_ref()
+                .map(StarfieldViewConfig::view_input)
+                .unwrap_or_else(|| source_view.view_input());
+            view_state.begin_starfield_camera_path(source_view, target_view);
+        }
+        transition_blend::capture_source_view(source_scene_capture);
+    }
+
+    // View-mode handoffs already come from GlobalUniverse. Rewriting the record would mark the
+    // resource changed and rebuild markers, which would cancel the active transition.
     if let Some(mut universe) = global_universe {
         if let Some(replacement_universe) = replacement_universe {
             *universe = replacement_universe;
-        } else if let Err(error) = universe.replace_system_data(system.clone()) {
+        } else if !matches!(
+            action,
+            GameAction::SetViewMode {
+                mode: PresentationViewMode::System,
+                ..
+            }
+        ) && let Err(error) = universe.replace_system_data(system.clone())
+        {
             let error = error.to_string();
+            view_state.rollback_prepared_system_handoff(system.id);
             warn!("game action rejected during scene replacement: {error}");
             #[cfg(feature = "dev-control")]
             actions.complete(request_id, action, Err(error));
@@ -211,6 +251,17 @@ pub(super) fn apply_pending_regeneration(
         diagnostics.replacement_ms.unwrap_or_default(),
     );
     *navigation = NavigationState::default();
+    if progressive_system_handoff
+        || matches!(
+            action,
+            crate::presentation::actions::GameAction::SetViewMode {
+                mode: crate::presentation::actions::PresentationViewMode::System,
+                ..
+            }
+        )
+    {
+        view_state.complete_prepared_system_handoff(system.id, progressive_system_handoff);
+    }
 
     #[cfg(feature = "dev-control")]
     actions.complete(request_id, action, Ok(()));
@@ -225,6 +276,7 @@ pub(super) struct SystemMetadataParams<'w> {
     habitability_screen: ResMut<'w, HabitabilityScreenRuntime>,
     global_universe: Option<ResMut<'w, GlobalUniverse>>,
     starfield_view_config: Option<ResMut<'w, StarfieldViewConfig>>,
+    view_state: ResMut<'w, InterstellarViewState>,
 }
 
 #[derive(SystemParam)]

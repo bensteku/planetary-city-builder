@@ -2,6 +2,7 @@ use super::{INTERSTELLAR_OVERLAY_RENDER_LAYER, InterstellarViewState};
 use crate::presentation::{
     actions::PresentationViewMode,
     scene::{
+        gizmo_overlay::SystemGizmoOverlayCamera,
         interstellar_placement::SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS,
         state::{SystemCamera, UiOverlayState},
     },
@@ -68,7 +69,7 @@ pub(in crate::presentation::scene) fn spawn_locked_system_indicator(
 }
 
 pub(in crate::presentation::scene) fn update_locked_system_indicator(
-    camera: Single<(&Camera, &Transform, &Projection), With<SystemCamera>>,
+    camera: Single<(&Camera, &Transform, &Projection), With<SystemGizmoOverlayCamera>>,
     indicator: Single<
         (
             &mut Transform,
@@ -76,7 +77,7 @@ pub(in crate::presentation::scene) fn update_locked_system_indicator(
             &mut Gizmo,
             &LockedSystemIndicator,
         ),
-        Without<SystemCamera>,
+        (Without<SystemCamera>, Without<SystemGizmoOverlayCamera>),
     >,
     view_state: Res<InterstellarViewState>,
     ui_overlays: Res<UiOverlayState>,
@@ -86,7 +87,8 @@ pub(in crate::presentation::scene) fn update_locked_system_indicator(
         hide_indicator(&indicator.hidden_handle, &mut gizmo, &mut visibility);
         return;
     };
-    if view_state.mode != PresentationViewMode::Interstellar
+    let source_view_active = view_state.source_blend_progress().is_some();
+    if (view_state.mode != PresentationViewMode::Interstellar && !source_view_active)
         || !ui_overlays.mode.shows_selection_indicator()
         || lock.marker_opacity() <= 0.0
     {

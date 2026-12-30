@@ -12,6 +12,7 @@ use bevy::prelude::Vec3;
 /// Adds deterministic, irregular point populations through the common background-star renderer.
 pub(super) fn append_cluster_point_sources(
     starfield_view: &StarfieldViewConfig,
+    view_input: crate::starfield::StarfieldViewInput,
     camera_position: Vec3,
     proxy_depth: f32,
     mapping: SyntheticStarPointMapping,
@@ -20,7 +21,9 @@ pub(super) fn append_cluster_point_sources(
 ) -> usize {
     let mut added = 0;
     for profile in CLUSTER_PROFILES {
-        let Some((view_input, fixture)) = starfield_view.fixture_for_view(profile.id) else {
+        let Some((view_input, fixture)) =
+            starfield_view.fixture_for_view_at(profile.id, view_input)
+        else {
             continue;
         };
         for member_index in 0..profile.member_count {

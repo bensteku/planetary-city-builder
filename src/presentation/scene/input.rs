@@ -5,7 +5,7 @@ use super::{
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
 };
 use crate::presentation::{
-    actions::{ActionQueue, GameAction, PresentationViewMode},
+    actions::{ActionQueue, GameAction, PresentationViewMode, ViewTransitionPolicy},
     navigation::{NavigationMode, NavigationState, PickRay, pick_body},
 };
 use crate::universe::{GenerationConfig, GlobalUniverse, SandboxClock};
@@ -62,11 +62,11 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         .logical_viewport_size()
         .unwrap_or_else(|| window.size());
     let requested_view_mode = if keyboard.just_pressed(KeyCode::KeyM) {
-        let mode = match view_state.mode {
-            PresentationViewMode::System => PresentationViewMode::Interstellar,
-            PresentationViewMode::Interstellar => PresentationViewMode::System,
-        };
-        actions.push_local(GameAction::SetViewMode { mode });
+        let mode = view_state.opposite_view_mode();
+        actions.push_local(GameAction::SetViewMode {
+            mode,
+            transition_policy: ViewTransitionPolicy::Animated,
+        });
         Some(mode)
     } else {
         None

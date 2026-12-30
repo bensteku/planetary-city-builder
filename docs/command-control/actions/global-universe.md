@@ -4,7 +4,7 @@
 
 ```json
 {
-  "schema_version": 7,
+  "schema_version": 8,
   "request_id": "world-rebuild-01",
   "action": {
     "type": "rebuild_global_universe",

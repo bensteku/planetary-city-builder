@@ -70,6 +70,9 @@ pub(super) fn spawn_central_object_marker(
         assets.solar_mapped,
         assets.star_surface,
     );
+    let base_transform = Transform::from_translation(component_position)
+        .with_rotation(component_rotation)
+        .with_scale(Vec3::splat(component_radius));
     let entity = commands
         .spawn((
             Name::new(format!(
@@ -79,13 +82,13 @@ pub(super) fn spawn_central_object_marker(
             SystemMarker {
                 system_id: marker.system_id,
                 body_id: component.body_id,
+                base_transform,
+                base_scale: component_radius,
             },
             Mesh3d(assets.sphere_meshes.levels[0].clone()),
             RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
             NotShadowCaster,
-            Transform::from_translation(component_position)
-                .with_rotation(component_rotation)
-                .with_scale(Vec3::splat(component_radius)),
+            base_transform,
             if visible {
                 Visibility::Visible
             } else {

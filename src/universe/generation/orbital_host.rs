@@ -1,4 +1,4 @@
-use super::super::model::{BodyKind, BodyRecord, OrbitalFrameId, OrbitalFrameRecord};
+use super::super::model::{BodyRecord, OrbitalFrameId, OrbitalFrameRecord};
 use super::GenerationError;
 
 pub(super) fn stellar_orbital_host_mass_kg(

@@ -8,7 +8,7 @@ use crate::universe::{
 use super::super::ScaleMode;
 
 #[cfg(feature = "dev-control")]
-pub(crate) const ACTION_SCHEMA_VERSION: u32 = 7;
+pub(crate) const ACTION_SCHEMA_VERSION: u32 = 8;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
 const MAX_ZOOM_STEPS: f32 = 1_000.0;
 const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;
@@ -29,6 +29,14 @@ impl PresentationViewMode {
             Self::Interstellar => "interstellar",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ViewTransitionPolicy {
+    #[default]
+    Immediate,
+    Animated,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -93,6 +101,8 @@ pub(crate) enum GameAction {
     },
     SetViewMode {
         mode: PresentationViewMode,
+        #[serde(default)]
+        transition_policy: ViewTransitionPolicy,
     },
     SelectSystem {
         system_id: SystemId,

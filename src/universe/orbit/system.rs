@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::super::model::{BodyId, BodyKind, BodyRecord, OrbitalFrameId, OrbitalFrameRecord};
+use super::super::model::{BodyId, BodyRecord, OrbitalFrameId, OrbitalFrameRecord};
 use super::kepler::{OrbitEvaluationError, OrbitalPosition};
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -136,6 +136,7 @@ impl AccretionDiskVisualProfile {
             .min(MAX_OUTER_RADIUS_DISPLAY_UNITS)
     }
 
+    #[cfg(feature = "dev-control")]
     pub(in crate::presentation) fn inner_radius_display_units(
         self,
         outer_radius_display_units: f32,
@@ -143,6 +144,7 @@ impl AccretionDiskVisualProfile {
         outer_radius_display_units * self.inner_radius_fraction
     }
 
+    #[cfg(feature = "dev-control")]
     pub(in crate::presentation) fn thickness_display_units(
         self,
         outer_radius_display_units: f32,

@@ -104,7 +104,32 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     }
 
     **camera_render_layers = RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER);
-    let active_camera_transform = camera_transform(&navigation, &presentation);
+    let overview_transform = camera_transform(&navigation, &presentation);
+    let logical_viewport_size = camera
+        .logical_viewport_size()
+        .unwrap_or(Vec2::new(1280.0, 720.0));
+    let vertical_fov_rad = match &**projection {
+        Projection::Perspective(perspective) => perspective.fov,
+        _ => std::f32::consts::FRAC_PI_4,
+    };
+    let system_lock = view_state.system_lock();
+    let bridge_active = view_state.system_camera_bridge_active()
+        || system_lock.is_some_and(|lock| lock.approach_progress > 0.0);
+    let active_camera_transform = if bridge_active {
+        system_lock
+            .and_then(|lock| {
+                view_state.system_camera_bridge_transform(
+                    lock.approach_progress,
+                    overview_transform,
+                    &presentation,
+                    vertical_fov_rad,
+                    logical_viewport_size,
+                )
+            })
+            .unwrap_or(overview_transform)
+    } else {
+        overview_transform
+    };
     presentation.render_frame.camera_local_transform = active_camera_transform;
     **transform = active_camera_transform;
     if let Projection::Perspective(perspective) = &mut **projection {
@@ -151,6 +176,10 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
 
     let (indicator_transform, indicator_visibility, indicator_gizmo, indicator) =
         &mut *selection_indicator;
+    if view_state.source_blend_progress().is_some() {
+        set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
+        return;
+    }
     if !ui_overlays.mode.shows_selection_indicator() {
         set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, false);
         return;

@@ -4,7 +4,7 @@
 
 ```json
 {
-  "schema_version": 7
+  "schema_version": 8
 }
 ```
 

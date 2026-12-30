@@ -3,18 +3,24 @@ use bevy::{math::DVec3, prelude::*};
 mod soft_acquisition;
 
 use super::marker_catalog::SystemMarkerDerivation;
-use crate::presentation::actions::PresentationViewMode;
+use crate::presentation::{actions::PresentationViewMode, navigation::CameraPose};
 use crate::universe::SystemId;
+pub(in crate::presentation) use soft_acquisition::InterstellarSoftAcquisition;
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) use soft_acquisition::{
     INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
     INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES,
     INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS,
-    INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND, InterstellarSoftAcquisition,
+    INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND,
 };
 
 /// Camera-to-target distance in interstellar display units (`DU`) that begins system locking.
 pub(in crate::presentation) const INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU: f64 = 12.0;
 const MAX_PENDING_APPROACH_WHEEL_STEPS: f32 = 1_000.0;
+/// Dimensionless normalized approach progress consumed by one wheel step.
+pub(in crate::presentation) const INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP: f32 = 0.18;
+/// Normalized approach progress traversed per presentation-time second by animated travel and queued wheel input.
+pub(in crate::presentation) const INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::presentation) enum SystemSelectionSource {
@@ -30,6 +36,7 @@ pub(in crate::presentation) enum InterstellarTransitionDriver {
 }
 
 impl InterstellarTransitionDriver {
+    #[cfg(feature = "dev-control")]
     pub(in crate::presentation) const fn as_str(self) -> &'static str {
         match self {
             Self::Wheel => "wheel",
@@ -39,6 +46,7 @@ impl InterstellarTransitionDriver {
 }
 
 impl SystemSelectionSource {
+    #[cfg(feature = "dev-control")]
     pub(in crate::presentation) const fn as_str(self) -> &'static str {
         match self {
             Self::Manual => "manual",
@@ -55,6 +63,9 @@ pub(in crate::presentation) struct InterstellarSystemLock {
     pub(in crate::presentation) approach_progress: f32,
     pub(in crate::presentation) pending_wheel_steps: f32,
     pub(in crate::presentation) driver: Option<InterstellarTransitionDriver>,
+    pub(in crate::presentation) animated_target_progress: Option<f32>,
+    pub(in crate::presentation) system_overview_pose: Option<CameraPose>,
+    pub(in crate::presentation) last_progress_direction: Option<i8>,
 }
 
 impl InterstellarSystemLock {
@@ -70,6 +81,9 @@ impl InterstellarSystemLock {
             approach_progress: 0.0,
             pending_wheel_steps: 0.0,
             driver: None,
+            animated_target_progress: None,
+            system_overview_pose: None,
+            last_progress_direction: None,
         }
     }
 
@@ -79,6 +93,10 @@ impl InterstellarSystemLock {
             MAX_PENDING_APPROACH_WHEEL_STEPS,
         );
         self.driver = Some(InterstellarTransitionDriver::Wheel);
+        self.animated_target_progress = None;
+        if wheel_steps != 0.0 {
+            self.last_progress_direction = Some(if wheel_steps > 0.0 { 1 } else { -1 });
+        }
     }
 
     pub(in crate::presentation) fn marker_opacity(self) -> f32 {
@@ -138,6 +156,10 @@ impl super::InterstellarViewState {
                 return;
             }
             self.system_lock = None;
+            self.prepared_system_handoff = None;
+            self.prepared_selection_for = None;
+            self.prepared_selection_before = None;
+            self.clear_system_camera_bridge();
             self.camera
                 .zoom(wheel_steps, self.extent_du, vertical_fov_rad, aspect_ratio);
             return;
@@ -183,10 +205,7 @@ impl super::InterstellarViewState {
         ) else {
             return;
         };
-        if lock.source == SystemSelectionSource::Automatic {
-            self.selected_system_id = Some(lock.system_id);
-            self.selected_system_source = Some(SystemSelectionSource::Automatic);
-        }
+        self.capture_system_camera_bridge(camera, transform, viewport_size, lock.system_id);
         if self.soft_acquisition.is_none() {
             let origin_camera_target_du =
                 self.camera
@@ -217,6 +236,9 @@ impl super::InterstellarViewState {
     ) {
         // A catalog rebuild changes marker positions and invalidates transient camera targeting.
         self.soft_acquisition = None;
+        self.prepared_system_handoff = None;
+        self.prepared_selection_for = None;
+        self.prepared_selection_before = None;
         self.system_lock = None;
         let has_marker = |system_id| markers.iter().any(|marker| marker.system_id == system_id);
         if self

@@ -8,7 +8,9 @@ use super::geometry::{MinorBodyInteractionEnvelope, SPHERE_LOD_LEVEL_COUNT};
 use super::ring_wake_diagnostics::RingWakeDiagnostics;
 use super::starfield_view::StarfieldViewConfig;
 use super::unresolved_visibility::UnresolvedMarkerEvaluationStatus;
-use crate::universe::{BodyId, BodyKind, GeneratedSystem, GlobalUniverse, OrbitalFrameId};
+use crate::universe::{
+    BodyId, BodyKind, GeneratedSystem, GlobalUniverse, OrbitalFrameId, SystemId,
+};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -114,8 +116,24 @@ pub(in crate::presentation::scene) struct PendingReplacement {
     pub(in crate::presentation::scene) action: GameAction,
     pub(in crate::presentation::scene) global_universe: Option<GlobalUniverse>,
     pub(in crate::presentation::scene) starfield_view_config: Option<StarfieldViewConfig>,
+    pub(in crate::presentation::scene) progressive_system_handoff: bool,
     #[cfg(feature = "dev-control")]
     pub(in crate::presentation::scene) request_id: Option<String>,
+}
+
+pub(in crate::presentation::scene) struct PreparedSystemHandoff {
+    pub(in crate::presentation::scene) system_id: SystemId,
+    pub(in crate::presentation::scene) scene: PreparedSystemScene,
+}
+
+pub(in crate::presentation::scene) enum PreparedSystemScene {
+    AlreadyActive {
+        starfield_view_config: StarfieldViewConfig,
+    },
+    Replacement {
+        system: GeneratedSystem,
+        starfield_view_config: StarfieldViewConfig,
+    },
 }
 
 #[derive(Resource, Default)]

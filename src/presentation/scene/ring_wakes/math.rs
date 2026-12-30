@@ -9,6 +9,7 @@ pub(in crate::presentation) const COPLANAR_ORBIT_TOLERANCE_RAD: f64 = 0.1_f64.to
 pub(in crate::presentation) const RELATIVE_FLOW_DIRECTION_DEADBAND_SPEED_FRACTION: f64 = 1.0e-4;
 /// A wake fades to zero as its rendered body/host/orbit mapping drifts 25% from physical scale.
 pub(in crate::presentation) const PHYSICAL_SCALE_TOLERANCE: f64 = 0.25;
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const SCALE_MEASUREMENT_ROUNDOFF: f64 = f32::EPSILON as f64 * 8.0;
 
 pub(super) fn generated_ring_profile(

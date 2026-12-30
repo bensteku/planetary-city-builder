@@ -1,5 +1,7 @@
 use super::interstellar_view::{INTERSTELLAR_OVERLAY_RENDER_LAYER, InterstellarViewState};
-use super::state::SystemCamera;
+use super::{
+    interstellar_view::INTERSTELLAR_RENDER_LAYER, navigation::vertical_fov, state::SystemCamera,
+};
 use crate::presentation::actions::PresentationViewMode;
 use bevy::{camera::CameraOutputMode, render::render_resource::BlendState};
 use bevy::{camera::visibility::RenderLayers, gizmos::config::GizmoConfigStore, prelude::*};
@@ -24,47 +26,76 @@ impl Plugin for SystemGizmoOverlayPlugin {
         }
 
         app.add_systems(
-            PostUpdate,
-            synchronize_overlay_projection.after(TransformSystems::Propagate),
+            Update,
+            synchronize_overlay_camera
+                .after(super::navigation::update_navigation_camera)
+                .before(super::interstellar_view::update_locked_system_indicator),
         );
     }
 }
 
-pub(super) fn spawn_camera(commands: &mut Commands, parent: Entity, projection: &Projection) {
-    let overlay_camera = commands
-        .spawn((
-            Camera3d::default(),
-            Camera {
-                order: 1,
-                clear_color: ClearColorConfig::Custom(Color::NONE),
-                output_mode: CameraOutputMode::Write {
-                    blend_state: Some(BlendState::ALPHA_BLENDING),
-                    clear_color: ClearColorConfig::None,
-                },
-                ..default()
+pub(super) fn spawn_camera(commands: &mut Commands, projection: &Projection, transform: Transform) {
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            output_mode: CameraOutputMode::Write {
+                blend_state: Some(BlendState::ALPHA_BLENDING),
+                clear_color: ClearColorConfig::None,
             },
-            projection.clone(),
-            RenderLayers::layer(SYSTEM_OVERLAY_LAYER),
-            SystemGizmoOverlayCamera,
-        ))
-        .id();
-    commands.entity(parent).add_child(overlay_camera);
+            ..default()
+        },
+        projection.clone(),
+        transform,
+        RenderLayers::layer(SYSTEM_OVERLAY_LAYER),
+        SystemGizmoOverlayCamera,
+    ));
 }
 
-fn synchronize_overlay_projection(
-    system_camera: Single<&Projection, (With<SystemCamera>, Without<SystemGizmoOverlayCamera>)>,
+pub(super) fn synchronize_overlay_camera(
+    system_camera: Single<
+        (&Camera, &Transform, &Projection),
+        (With<SystemCamera>, Without<SystemGizmoOverlayCamera>),
+    >,
     overlay_camera: Single<
-        (&mut Camera, &mut Projection, &mut RenderLayers),
+        (
+            &mut Camera,
+            &mut Transform,
+            &mut Projection,
+            &mut RenderLayers,
+        ),
         (With<SystemGizmoOverlayCamera>, Without<SystemCamera>),
     >,
-    view_state: Res<InterstellarViewState>,
+    mut view_state: ResMut<InterstellarViewState>,
 ) {
-    let (mut camera, mut projection, mut render_layers) = overlay_camera.into_inner();
-    let overlay_layer = match view_state.mode {
-        PresentationViewMode::System => SYSTEM_OVERLAY_LAYER,
-        PresentationViewMode::Interstellar => INTERSTELLAR_OVERLAY_RENDER_LAYER,
+    let (system_camera, system_transform, system_projection) = system_camera.into_inner();
+    let (mut camera, mut transform, mut projection, mut render_layers) =
+        overlay_camera.into_inner();
+    let viewport = system_camera
+        .physical_viewport_size()
+        .unwrap_or(UVec2::new(1280, 720));
+    let fov = vertical_fov(system_projection);
+    let aspect_ratio = viewport.x.max(1) as f32 / viewport.y.max(1) as f32;
+    let source_view = view_state.source_camera_view(fov, aspect_ratio);
+    let overlay_layer = if let Some((source_transform, source_far_plane)) = source_view {
+        *transform = source_transform;
+        let mut source_projection = system_projection.clone();
+        if let Projection::Perspective(perspective) = &mut source_projection {
+            perspective.near = 0.1;
+            perspective.far = source_far_plane.max(100.0);
+        }
+        *projection = source_projection;
+        RenderLayers::layer(INTERSTELLAR_RENDER_LAYER).with(INTERSTELLAR_OVERLAY_RENDER_LAYER)
+    } else {
+        *transform = *system_transform;
+        *projection = system_projection.clone();
+        let layer = match view_state.mode {
+            PresentationViewMode::System => SYSTEM_OVERLAY_LAYER,
+            PresentationViewMode::Interstellar => INTERSTELLAR_OVERLAY_RENDER_LAYER,
+        };
+        RenderLayers::layer(layer)
     };
     camera.is_active = true;
-    *render_layers = RenderLayers::layer(overlay_layer);
-    *projection = system_camera.into_inner().clone();
+    *render_layers = overlay_layer;
 }

@@ -9,7 +9,8 @@ pub(super) fn spawn_starfield_layers(
     camera_transform: Transform,
     starfield_view: &StarfieldViewConfig,
 ) {
-    let (view_input, milky_way_intensity_scale) = starfield_view.milky_way_layer_input();
+    let (view_input, milky_way_intensity_scale) =
+        starfield_view.milky_way_layer_input(starfield_view.view_input());
     milky_way::spawn_milky_way_layer(
         commands,
         meshes,

@@ -38,7 +38,10 @@ use self::habitability::habitability_inspection_json;
 use self::star::star_presentation_json;
 use self::star_activity::star_activity_inspection_json;
 use self::starfield_exposure::starfield_exposure_json;
-use super::{minor_body_render_mesh_diagnostic, navigation_mode_name, rejected};
+use super::{
+    interstellar_markers::interstellar_transition_json, minor_body_render_mesh_diagnostic,
+    navigation_mode_name, rejected,
+};
 use crate::universe::{
     BodyKind, BodyRecord, GeneratedSystemMetadata, HabitabilityScreenRuntime,
     STELLAR_REFERENCE_DATA_VERSION, SandboxClock,
@@ -399,6 +402,8 @@ pub(super) fn inspect_scene(
         "navigation": {
             "mode": navigation_mode_name(navigation.mode),
             "presentation_view_mode": view_state.mode().as_str(),
+            "active_system_id": metadata.id.0,
+            "interstellar_transition": interstellar_transition_json(view_state),
             "selected_body_id": navigation.selected_body,
             "camera": camera_state_json(navigation, camera_transform),
             "render_frame": render_frame_json(presentation),

@@ -5,7 +5,7 @@ use super::{
     habitability_overlay::HabitabilityOverlayState,
     interstellar_view::InterstellarViewState,
     minor_body_regeneration::regenerate_focused_minor_body_appearance,
-    navigation::focused_minor_body_id,
+    navigation::{focused_minor_body_id, vertical_fov},
     ring_motion::RingMotionClock,
     starfield_view::StarfieldViewConfig,
     state::{
@@ -13,6 +13,7 @@ use super::{
         RegenerationDiagnostics, SceneCameraSingle, UiOverlayState,
     },
     system_generation::generate_system_with_console_progress,
+    system_handoff::{prepare_locked_system_handoff, prepare_system_view_mode},
 };
 use crate::presentation::{
     DisplayScale,
@@ -21,7 +22,7 @@ use crate::presentation::{
 };
 use crate::universe::{
     BodyRecord, GeneratedSystemMetadata, GlobalUniverse, HabitabilityScreenRuntime,
-    OrbitalFrameRecord, SandboxClock, SystemId, generate_global_universe,
+    OrbitalFrameRecord, SandboxClock, generate_global_universe,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -45,7 +46,7 @@ pub(super) struct GameActionExecution<'w, 's> {
     view_state: ResMut<'w, InterstellarViewState>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
     global_universe: Option<Res<'w, GlobalUniverse>>,
-    starfield_view_config: Option<Res<'w, StarfieldViewConfig>>,
+    starfield_view_config: Option<ResMut<'w, StarfieldViewConfig>>,
     habitability_screen: ResMut<'w, HabitabilityScreenRuntime>,
     minor_body_mesh_cache: ResMut<'w, MinorBodyShapeMeshCache>,
     meshes: ResMut<'w, Assets<Mesh>>,
@@ -88,7 +89,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut view_state,
         system_metadata,
         global_universe,
-        starfield_view_config,
+        mut starfield_view_config,
         mut habitability_screen,
         mut minor_body_mesh_cache,
         mut meshes,
@@ -110,7 +111,9 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             break;
         };
         let mut defer_completion = false;
-        let result = if let GameAction::RebuildGlobalUniverse {
+        let should_prepare_locked_target =
+            matches!(command.action, GameAction::ZoomCamera { .. }) && view_state.is_interstellar();
+        let mut result = if let GameAction::RebuildGlobalUniverse {
             world_seed,
             settings,
         } = command.action
@@ -136,6 +139,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                             action: command.action,
                             global_universe: Some(universe),
                             starfield_view_config: Some(starfield_view_config),
+                            progressive_system_handoff: false,
                             #[cfg(feature = "dev-control")]
                             request_id: command.request_id.clone(),
                         });
@@ -169,6 +173,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                             action: command.action,
                             global_universe: None,
                             starfield_view_config: None,
+                            progressive_system_handoff: false,
                             #[cfg(feature = "dev-control")]
                             request_id: command.request_id.clone(),
                         });
@@ -179,44 +184,100 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 }
             }
         } else if let GameAction::SetViewMode {
-            mode: crate::presentation::actions::PresentationViewMode::System,
+            mode,
+            transition_policy,
         } = command.action
-            && view_state.is_interstellar()
-            && let Some(selected_system_id) = view_state.selected_system_id()
         {
             if pending_replacement.0.is_some() {
                 Err("a scene replacement is already pending".to_owned())
-            } else if selected_system_id == system_metadata.id {
-                view_state.set_mode(crate::presentation::actions::PresentationViewMode::System);
-                Ok(())
             } else {
                 let preparation_start = Instant::now();
                 #[cfg(feature = "dev-control")]
                 let request_id = command.request_id.clone();
                 #[cfg(not(feature = "dev-control"))]
                 let request_id = None;
-                let result = global_universe
-                    .as_deref()
-                    .ok_or_else(|| "global universe state is not installed".to_owned())
-                    .and_then(|universe| {
-                        prepare_selected_system_handoff(
-                            command.action,
-                            selected_system_id,
-                            universe,
-                            starfield_view_config.as_deref(),
-                            request_id,
+                let frame_result = match (transition_policy, mode) {
+                    (
+                        crate::presentation::actions::ViewTransitionPolicy::Immediate,
+                        crate::presentation::actions::PresentationViewMode::System,
+                    ) if view_state.is_interstellar() => prepare_system_view_mode(
+                        command.action,
+                        false,
+                        request_id,
+                        &mut view_state,
+                        &system_metadata,
+                        global_universe.as_deref(),
+                        starfield_view_config.as_deref_mut(),
+                    ),
+                    (crate::presentation::actions::ViewTransitionPolicy::Immediate, target) => {
+                        view_state.set_immediate_transition_endpoint(target);
+                        Ok(None)
+                    }
+                    (
+                        crate::presentation::actions::ViewTransitionPolicy::Animated,
+                        crate::presentation::actions::PresentationViewMode::System,
+                    ) if view_state.is_interstellar() => {
+                        let start = view_state.begin_animated_entry(
+                            camera,
+                            logical_viewport,
+                            vertical_fov(projection),
+                            physical_viewport.x as f32 / physical_viewport.y.max(1) as f32,
+                        );
+                        match start {
+                            Ok((_, created_lock)) => {
+                                let result = prepare_system_view_mode(
+                                    command.action,
+                                    true,
+                                    request_id,
+                                    &mut view_state,
+                                    &system_metadata,
+                                    global_universe.as_deref(),
+                                    starfield_view_config.as_deref_mut(),
+                                );
+                                if result.is_err() && created_lock {
+                                    view_state.cancel_unprepared_animated_lock();
+                                }
+                                result
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                    (
+                        crate::presentation::actions::ViewTransitionPolicy::Animated,
+                        crate::presentation::actions::PresentationViewMode::System,
+                    ) => {
+                        view_state.set_animated_target(1.0);
+                        Ok(None)
+                    }
+                    (
+                        crate::presentation::actions::ViewTransitionPolicy::Animated,
+                        crate::presentation::actions::PresentationViewMode::Interstellar,
+                    ) if view_state.is_interstellar() => {
+                        view_state.set_animated_target(0.0);
+                        Ok(None)
+                    }
+                    (
+                        crate::presentation::actions::ViewTransitionPolicy::Animated,
+                        crate::presentation::actions::PresentationViewMode::Interstellar,
+                    ) => view_state
+                        .begin_animated_return(
+                            camera,
+                            logical_viewport,
+                            vertical_fov(projection),
+                            physical_viewport.x as f32 / physical_viewport.y.max(1) as f32,
+                            system_metadata.id,
                         )
-                    });
+                        .map(|()| None),
+                };
                 diagnostics.generation_ms =
                     Some(preparation_start.elapsed().as_secs_f64() * 1_000.0);
-                match result {
-                    Ok(replacement) => {
+                match frame_result {
+                    Ok(Some(replacement)) => {
                         pending_replacement.0 = Some(replacement);
-                        view_state
-                            .set_mode(crate::presentation::actions::PresentationViewMode::System);
                         defer_completion = true;
                         Ok(())
                     }
+                    Ok(None) => Ok(()),
                     Err(error) => Err(error),
                 }
             }
@@ -273,6 +334,62 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 &body_records,
             )
         };
+        if result.is_ok()
+            && should_prepare_locked_target
+            && let Some(lock) = view_state.system_lock()
+            && view_state.prepared_system_handoff(lock.system_id).is_none()
+        {
+            let preparation_start = Instant::now();
+            let prepared = prepare_locked_system_handoff(
+                &mut view_state,
+                &system_metadata,
+                global_universe.as_deref(),
+                starfield_view_config.as_deref(),
+            );
+            diagnostics.generation_ms = Some(preparation_start.elapsed().as_secs_f64() * 1_000.0);
+            result = match prepared {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    view_state.rollback_prepared_system_handoff(lock.system_id);
+                    Err(error)
+                }
+            };
+        }
+        if result.is_ok()
+            && should_prepare_locked_target
+            && view_state.is_interstellar()
+            && pending_replacement.0.is_none()
+            && view_state
+                .system_lock()
+                .is_some_and(|lock| lock.pending_wheel_steps > 0.0)
+        {
+            let internal_handoff = GameAction::SetViewMode {
+                mode: crate::presentation::actions::PresentationViewMode::System,
+                transition_policy: crate::presentation::actions::ViewTransitionPolicy::Immediate,
+            };
+            match prepare_system_view_mode(
+                internal_handoff,
+                true,
+                None,
+                &mut view_state,
+                &system_metadata,
+                global_universe.as_deref(),
+                starfield_view_config.as_deref_mut(),
+            ) {
+                Ok(Some(replacement)) => {
+                    let mut replacement = replacement;
+                    replacement.action = command.action;
+                    #[cfg(feature = "dev-control")]
+                    {
+                        replacement.request_id = command.request_id.clone();
+                    }
+                    pending_replacement.0 = Some(replacement);
+                    defer_completion = true;
+                }
+                Ok(None) => {}
+                Err(error) => result = Err(error),
+            }
+        }
         if let Err(message) = &result {
             warn!("game action rejected: {message}");
         }
@@ -296,38 +413,6 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
     if habitability_screen.bypass_change_detection().poll_rebuild() {
         habitability_screen.set_changed();
     }
-}
-
-fn prepare_selected_system_handoff(
-    action: GameAction,
-    selected_system_id: SystemId,
-    universe: &GlobalUniverse,
-    current_starfield_view: Option<&StarfieldViewConfig>,
-    request_id: Option<String>,
-) -> Result<PendingReplacement, String> {
-    let record = universe.system(selected_system_id).ok_or_else(|| {
-        format!(
-            "selected system {} is absent from the global catalog",
-            selected_system_id.0
-        )
-    })?;
-    let mut starfield_view = current_starfield_view
-        .cloned()
-        .ok_or_else(|| "starfield view configuration is not installed".to_owned())?;
-    starfield_view
-        .set_view_input(record.localization().starfield_view_input())
-        .map_err(|error| format!("selected system starfield view failed: {error}"))?;
-    #[cfg(not(feature = "dev-control"))]
-    let _ = request_id;
-
-    Ok(PendingReplacement {
-        system: record.system().clone(),
-        action,
-        global_universe: None,
-        starfield_view_config: Some(starfield_view),
-        #[cfg(feature = "dev-control")]
-        request_id,
-    })
 }
 
 fn build_global_universe_replacement(

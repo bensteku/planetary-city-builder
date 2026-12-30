@@ -7,7 +7,8 @@ use std::time::Instant;
 use super::super::{
     actions::{ACTION_SCHEMA_VERSION, PresentationViewMode},
     scene::{
-        DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION,
+        DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND,
+        INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP, INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION,
         INTERSTELLAR_DISPLAY_UNITS_AT_REFERENCE_DISTANCE, INTERSTELLAR_DISTANCE_PRESENTATION_SCALE,
         INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE, INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
         INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
@@ -15,6 +16,9 @@ use super::super::{
         INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS,
         INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU, INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND,
         InterstellarTransitionDriver, InterstellarViewState, MAX_INTERSTELLAR_RADIUS_DISPLAY_UNITS,
+        ORBIT_INDICATOR_REVEAL_DELAY, ORBIT_INDICATOR_REVEAL_DURATION, ORBITING_BODY_EXTENT_SPAN,
+        ORBITING_BODY_REVEAL_DURATION, ORBITING_BODY_REVEAL_START, SECONDARY_CENTER_EXTENT_SPAN,
+        SECONDARY_CENTER_REVEAL_DURATION, SECONDARY_CENTER_REVEAL_START,
         STAR_POINT_CUE_DIAMETER_PX, SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS, SystemCamera,
         SystemCenterMarkerComponent, SystemCenterMarkerComposition, SystemMarker,
         pick_system_marker,
@@ -124,6 +128,19 @@ pub(super) fn query_interstellar_markers(
             "driver": lock.driver.map(InterstellarTransitionDriver::as_str)
         })
     });
+    let target_preparation = (view_state.mode() == PresentationViewMode::Interstellar)
+        .then(|| view_state.system_lock())
+        .flatten()
+        .map(|lock| {
+            json!({
+                "system_id": lock.system_id.0,
+                "status": if view_state.is_system_handoff_prepared(lock.system_id) {
+                    "ready"
+                } else {
+                    "not_ready"
+                }
+            })
+        });
     let soft_acquisition = view_state.soft_acquisition().map(|acquisition| {
         json!({
             "system_id": acquisition.system_id.0,
@@ -140,6 +157,8 @@ pub(super) fn query_interstellar_markers(
         "selected_system_selection_source": view_state.selected_system_source().map(|source| source.as_str()),
         "system_lock_distance_display_units": INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
         "system_lock": system_lock,
+        "interstellar_transition": interstellar_transition_json(view_state),
+        "target_preparation": target_preparation,
         "soft_acquisition": soft_acquisition,
         "system_acquisition_tuning": {
             "distance_band_outer_display_units": INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
@@ -180,6 +199,91 @@ pub(super) fn query_interstellar_markers(
             "pick_sample_count": profile.pick_sample_count
         }
     }))
+}
+
+pub(super) fn interstellar_transition_json(view_state: &InterstellarViewState) -> Value {
+    let lock = view_state.system_lock();
+    let phase = lock.map_or("unlocked", |lock| {
+        if lock.approach_progress <= 0.0 {
+            if lock
+                .animated_target_progress
+                .is_some_and(|target| target > 0.0)
+                || lock.pending_wheel_steps > 0.0
+                || view_state.mode() == PresentationViewMode::System
+            {
+                "approaching"
+            } else {
+                "locked"
+            }
+        } else if lock.approach_progress >= 1.0 {
+            if lock.driver.is_some() && lock.animated_target_progress == Some(0.0) {
+                "returning"
+            } else if view_state.mode() == PresentationViewMode::System {
+                "system"
+            } else {
+                "returning"
+            }
+        } else {
+            let returning = match lock.driver {
+                Some(InterstellarTransitionDriver::Wheel) => lock.pending_wheel_steps < 0.0,
+                Some(InterstellarTransitionDriver::AnimatedAction) => lock
+                    .animated_target_progress
+                    .is_some_and(|target| target < lock.approach_progress),
+                None => false,
+            };
+            if returning {
+                "returning"
+            } else {
+                "approaching"
+            }
+        }
+    });
+    let settled_view_mode = lock
+        .and_then(|lock| {
+            ((lock.approach_progress <= 0.0
+                && view_state.mode() == PresentationViewMode::Interstellar)
+                || (lock.approach_progress >= 1.0
+                    && view_state.mode() == PresentationViewMode::System))
+                .then(|| view_state.mode().as_str())
+        })
+        .or_else(|| lock.is_none().then(|| view_state.mode().as_str()));
+
+    json!({
+        "settled_view_mode": settled_view_mode,
+        "view_mode": view_state.mode().as_str(),
+        "lock_phase": phase,
+        "locked_system_id": lock.map(|lock| lock.system_id.0),
+        "target_selection_source": lock.map(|lock| lock.source.as_str()),
+        "center_distance_viewport_heights": lock.and_then(|lock| lock.center_distance_viewport_heights),
+        "progress": lock.map(|lock| lock.approach_progress),
+        "last_progress_direction": lock.and_then(|lock| {
+            lock.last_progress_direction.map(|direction| {
+                if direction > 0 {
+                    "toward_system"
+                } else {
+                    "toward_interstellar"
+                }
+            })
+        }),
+        "driver": lock.and_then(|lock| lock.driver.map(InterstellarTransitionDriver::as_str)),
+        "pending_wheel_steps": lock.map(|lock| lock.pending_wheel_steps),
+        "animated_target_progress": lock.and_then(|lock| lock.animated_target_progress),
+        "tuning": {
+            "lock_distance_display_units": INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
+            "progress_per_wheel_step": INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP,
+            "progress_per_presentation_second": INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND,
+            "reveal": {
+                "secondary_center_start_progress": SECONDARY_CENTER_REVEAL_START,
+                "secondary_center_extent_span": SECONDARY_CENTER_EXTENT_SPAN,
+                "secondary_center_duration": SECONDARY_CENTER_REVEAL_DURATION,
+                "orbiting_body_start_progress": ORBITING_BODY_REVEAL_START,
+                "orbiting_body_extent_span": ORBITING_BODY_EXTENT_SPAN,
+                "orbiting_body_duration": ORBITING_BODY_REVEAL_DURATION,
+                "orbit_indicator_delay": ORBIT_INDICATOR_REVEAL_DELAY,
+                "orbit_indicator_duration": ORBIT_INDICATOR_REVEAL_DURATION
+            }
+        }
+    })
 }
 
 fn measure_pick_at_view_center(world: &mut World) -> Value {

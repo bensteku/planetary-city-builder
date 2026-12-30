@@ -131,6 +131,7 @@ impl InterstellarViewState {
         } else {
             self.soft_acquisition = Some(acquisition);
         }
+        self.refresh_locked_camera_bridge(camera, viewport_size, vertical_fov_rad);
     }
 
     pub(super) fn acquire_soft_target(

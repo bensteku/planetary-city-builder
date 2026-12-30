@@ -111,20 +111,33 @@ pub(in crate::presentation::scene) fn apply_game_action(
     body_records: &Query<&BodyRecord>,
 ) -> Result<(), String> {
     action.validate()?;
+    let transition_progress = view_state.system_lock().map(|lock| lock.approach_progress);
+    if transition_progress.is_some_and(|progress| progress > 0.0 && progress < 1.0)
+        && matches!(
+            action,
+            GameAction::OrbitCamera { .. } | GameAction::PanCamera { .. }
+        )
+    {
+        return Ok(());
+    }
     if view_state.is_interstellar() {
         match action {
             GameAction::OrbitCamera { delta_physical_px } => {
                 view_state.orbit_camera(
+                    camera,
                     Vec2::from_array(delta_physical_px),
                     physical_viewport,
+                    logical_viewport,
                     vertical_fov(projection),
                 );
                 return Ok(());
             }
             GameAction::PanCamera { delta_physical_px } => {
                 view_state.pan_camera(
+                    camera,
                     Vec2::from_array(delta_physical_px),
                     physical_viewport,
+                    logical_viewport,
                     vertical_fov(projection),
                 );
                 return Ok(());
@@ -158,6 +171,27 @@ pub(in crate::presentation::scene) fn apply_game_action(
             body_candidates(presentation),
         ),
         GameAction::ZoomCamera { wheel_steps } => {
+            let mut system_wheel_steps = wheel_steps;
+            if transition_progress.is_some_and(|progress| progress < 1.0) {
+                view_state.queue_transition_wheel(wheel_steps);
+                return Ok(());
+            }
+            if transition_progress == Some(1.0) && wheel_steps < 0.0 {
+                if navigation.mode != crate::presentation::navigation::NavigationMode::Overview {
+                    navigation.return_to_overview();
+                    view_state.queue_transition_wheel(wheel_steps);
+                    return Ok(());
+                }
+                let (system_steps, transition_steps) =
+                    view_state.split_system_zoom_out(wheel_steps, navigation.pose.distance);
+                system_wheel_steps = system_steps;
+                if transition_steps < 0.0 {
+                    view_state.queue_transition_wheel(transition_steps);
+                }
+                if system_wheel_steps == 0.0 {
+                    return Ok(());
+                }
+            }
             let current_camera_transform = camera_transform(navigation, presentation);
             let centered_body = camera
                 .viewport_to_world(
@@ -204,7 +238,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 .unwrap_or(10.0);
             let overview_maximum_distance = navigation.overview_max_distance();
             navigation.zoom(
-                wheel_steps,
+                system_wheel_steps,
                 anchor_position,
                 presentation.render_frame.origin_display,
                 overview_minimum_distance,
@@ -297,7 +331,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 },
             );
         }
-        GameAction::SetViewMode { mode } => view_state.set_mode(mode),
+        GameAction::SetViewMode { mode, .. } => view_state.set_mode(mode),
         GameAction::SelectSystem { system_id } => {
             if view_state.system_lock().is_some() {
                 return Err("system selection cannot change while a system is locked".to_owned());

@@ -1,8 +1,11 @@
 use super::{
+    interstellar_view::InterstellarViewState, starfield_view::StarfieldViewConfig,
+    state::SystemCamera,
+};
+use super::{
     starfield_dust::{DustCloudMask, transmission},
     starfield_exposure::StarfieldBackgroundMaterialBase,
 };
-use super::{starfield_view::StarfieldViewConfig, state::SystemCamera};
 use crate::starfield::{
     StarfieldOffsetM, StarfieldRotation, StarfieldViewInput, fitted_angular_density_ratio,
 };
@@ -81,6 +84,7 @@ pub(super) fn spawn_milky_way_layer(
 pub(super) fn update_milky_way_layer_transform(
     camera: Single<(&Transform, &Projection), (With<SystemCamera>, Without<MilkyWayDiffuseLayer>)>,
     starfield_view: Res<StarfieldViewConfig>,
+    view_state: Res<InterstellarViewState>,
     mut layer: Single<
         (&mut MilkyWayDiffuseLayer, &mut Transform),
         (With<MilkyWayDiffuseLayer>, Without<SystemCamera>),
@@ -95,14 +99,15 @@ pub(super) fn update_milky_way_layer_transform(
         return;
     }
 
-    let (view_input, _) = starfield_view.milky_way_layer_input();
+    let active_view_input = view_state.transition_starfield_view_input(starfield_view.view_input());
+    let (view_input, _) = starfield_view.milky_way_layer_input(active_view_input);
     let starfield_to_system = starfield_to_system_rotation(view_input.system_to_starfield_rotation);
     let (layer_state, layer_transform) = &mut *layer;
-    if layer_state.last_view_input != view_input {
+    if layer_state.last_view_input != view_input && view_state.source_blend_progress().is_none() {
         if let Some(mut mesh) = meshes.get_mut(&layer_state.mesh) {
             *mesh = milky_way_sky_mesh(
                 layer_state.intensity_scale,
-                &starfield_view.dust_cloud_masks(),
+                &starfield_view.dust_cloud_masks_at(active_view_input),
             );
         }
         layer_state.last_view_input = view_input;

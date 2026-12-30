@@ -102,6 +102,19 @@ impl ActionQueue {
         });
     }
 
+    pub(crate) fn push_local_front(&mut self, action: GameAction) -> bool {
+        if self.pending.len() >= MAX_QUEUED_ACTIONS || action.validate().is_err() {
+            return false;
+        }
+        self.pending.push_front(QueuedAction {
+            #[cfg(feature = "dev-control")]
+            request_id: None,
+            action,
+            wait_frames_before: 0,
+        });
+        true
+    }
+
     pub(crate) fn pop_next_for_frame(&mut self) -> Option<QueuedAction> {
         let front = self.pending.front_mut()?;
         if front.wait_frames_before > 0 {

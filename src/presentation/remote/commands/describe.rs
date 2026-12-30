@@ -161,7 +161,7 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene and camera/navigation state, including active system/interstellar presentation view, dynamic overview maximum zoom distance and whether overview is at that limit; UI-overlay mode and visibility, potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
+                "result": "read-only scene and camera/navigation state, including active system identity, settled presentation view and interstellar transition phase, target/source, normalized progress, driver and tuning; dynamic overview maximum zoom distance and whether overview is at that limit; UI-overlay mode and visibility, potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
             },
             "game.universe": {
                 "params": {
@@ -178,7 +178,7 @@ pub(in crate::presentation::remote) fn describe(
                     "marker_count": format!("optional number of marker derivations, defaults to 32 and is bounded to 1 through {MAX_MARKER_QUERY_COUNT}"),
                     "measure_pick_at_view_center": "optional boolean, defaults to false; measures one read-only hit test through the current interstellar camera at viewport center"
                 },
-                "result": "read-only presentation view, selected system identity, current interstellar camera pose, and a bounded page of generated marker placements and center appearance/composition derivation; optionally includes a center-pick timing sample"
+                "result": "read-only presentation view, selected and locked system identity/source, transition phase/progress/tuning, current interstellar camera pose, and a bounded page of generated marker placements and center appearance/composition derivation; optionally includes a center-pick timing sample"
             },
             "game.habitability": {
                 "params": {
@@ -225,7 +225,7 @@ pub(in crate::presentation::remote) fn describe(
             "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",
             "R": "generate a new complete system from the default generation config and an operating-system-random seed; replaces the current system and returns the camera to overview",
             "G": "rebuild the global universe from an operating-system-random world seed and the currently installed global settings; replaces the active system and starfield data",
-            "M": "switch instantly between system and interstellar views; returning from interstellar installs the selected generated system when one is selected, preserving simulation time",
+            "M": "animate between system and interstellar views; entering system targets the locked or manually selected system, then the nearest projected marker; pressing M during travel reverses direction and simulation time is preserved",
             "Space": "pause or resume the simulation without changing the selected speed"
         },
         "physical_units": {

@@ -89,6 +89,15 @@ pub(super) fn update_orbit_visuals(
         let Some(orbit) = body.orbit else {
             continue;
         };
+        let orbit_reveal = view_state.orbit_indicator_reveal_weight(
+            body_link.body_id,
+            body_link.kind,
+            presentation.orbit_bounds[index],
+            presentation.system_pan_radius,
+        );
+        if orbit_reveal <= f32::EPSILON {
+            continue;
+        }
         let is_moon = matches!(
             body.kind,
             BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
@@ -225,7 +234,10 @@ pub(super) fn update_orbit_visuals(
             },
             &mut orbit_points,
         );
-        gizmos.linestrip(orbit_points.iter().copied(), orbit_color(body_link.kind));
+        gizmos.linestrip(
+            orbit_points.iter().copied(),
+            with_reveal_opacity(orbit_color(body_link.kind), orbit_reveal),
+        );
     }
 
     let visible_frame_count = if ui_overlays.mode.shows_orbit_indicators() {
@@ -244,6 +256,13 @@ pub(super) fn update_orbit_visuals(
         let (Some(parent_index), Some(orbit)) = (frame_link.parent_frame_index, frame.orbit) else {
             continue;
         };
+        let frame_reveal = view_state.frame_orbit_indicator_reveal_weight(
+            presentation.frame_orbit_bounds[index],
+            presentation.system_pan_radius,
+        );
+        if frame_reveal <= f32::EPSILON {
+            continue;
+        }
         let parent_system_display_position =
             presentation.frame_system_display_positions[parent_index];
         let orbit_clearance_scale = frame_link.orbit_clearance_scale;
@@ -271,7 +290,10 @@ pub(super) fn update_orbit_visuals(
             },
             &mut orbit_points,
         );
-        gizmos.linestrip(orbit_points.iter().copied(), orbit_color(BodyKind::Star));
+        gizmos.linestrip(
+            orbit_points.iter().copied(),
+            with_reveal_opacity(orbit_color(BodyKind::Star), frame_reveal),
+        );
     }
 
     for (star_light, mut transform, mut light) in &mut star_lights {
@@ -307,6 +329,11 @@ pub(super) fn update_orbit_visuals(
             }
         }
     }
+}
+
+fn with_reveal_opacity(color: Color, reveal: f32) -> Color {
+    let color = color.to_srgba();
+    Color::srgba(color.red, color.green, color.blue, color.alpha * reveal)
 }
 
 fn star_light_range_display_units(star_position: DVec3, presentation: &PresentationState) -> f32 {

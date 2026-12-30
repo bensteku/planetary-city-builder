@@ -2,8 +2,8 @@ mod profile;
 
 use self::profile::andromeda_profile_mesh;
 use super::{
-    starfield_exposure::StarfieldBackgroundMaterialBase, starfield_view::StarfieldViewConfig,
-    state::SystemCamera,
+    interstellar_view::InterstellarViewState, starfield_exposure::StarfieldBackgroundMaterialBase,
+    starfield_view::StarfieldViewConfig, state::SystemCamera,
 };
 use crate::starfield::StarfieldOffsetM;
 use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
@@ -55,6 +55,7 @@ pub(super) fn spawn_andromeda_layer(
 pub(super) fn update_andromeda_layer_transform(
     camera: Single<(&Transform, &Projection), (With<SystemCamera>, Without<AndromedaDiffuseLayer>)>,
     starfield_view: Res<StarfieldViewConfig>,
+    view_state: Res<InterstellarViewState>,
     mut layer: Single<
         (&mut Transform, &mut Visibility),
         (With<AndromedaDiffuseLayer>, Without<SystemCamera>),
@@ -70,9 +71,11 @@ pub(super) fn update_andromeda_layer_transform(
         return;
     }
 
-    let Some((view_input, fixture)) =
-        starfield_view.fixture_for_view(crate::starfield::StarfieldFixtureId::Andromeda)
-    else {
+    let active_view_input = view_state.transition_starfield_view_input(starfield_view.view_input());
+    let Some((view_input, fixture)) = starfield_view.fixture_for_view_at(
+        crate::starfield::StarfieldFixtureId::Andromeda,
+        active_view_input,
+    ) else {
         *layer.1 = Visibility::Hidden;
         return;
     };

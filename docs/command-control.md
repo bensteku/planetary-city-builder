@@ -16,7 +16,7 @@ Every request uses an outer envelope like this example:
   "id": 1,
   "method": "game.action",
   "params": {
-    "schema_version": 7,
+    "schema_version": 8,
     "request_id": "focus-01",
     "action": { "type": "focus_body", "body_id": "system-1/planet-0" }
   }
@@ -28,17 +28,17 @@ Every request uses an outer envelope like this example:
 | Method | `params` shape | Purpose |
 |---|---|---|
 | `game.describe` | `{}` | Runtime method, unit, setting and inspection metadata. |
-| `game.inspect` | `{"schema_version": 7}` | Read-only current scene and simulation state, including UI-overlay mode, habitability overlay state and bounded summaries. |
-| `game.universe` | `{"schema_version": 7,"catalog_start":0,"catalog_count":32}` | Read world provenance and a bounded stable-ID-sorted catalog page. `catalog_count` must be 1–128. |
-| `game.markers` | `{"schema_version": 7,"marker_start":0,"marker_count":32,"measure_pick_at_view_center":false}` | Read the active presentation view, selected system identity, interstellar camera pose and a bounded stable-ID-sorted marker derivation page; optionally measure the picker at viewport center. `marker_count` must be 1–128. |
-| `game.habitability` | `{"schema_version": 7,"family_id":{...},"cell_start":0,"cell_count":256}` | Read a bounded row-major slice of one family grid. `cell_count` must be 1–1,024. |
-| `game.performance` | `{"schema_version": 7}` | Read the frame count and bounded recent frame-time history for release workload profiling. |
-| `game.action` | `{"schema_version": 7,"request_id":"unique-id","action":{...}}` | Submit one typed action. |
-| `game.command_status` | `{"schema_version": 7,"request_id":"id"}` or `{"schema_version": 7,"request_ids":["id",...]}` | Read queued, completed, rejected or unknown results. Batch requests accept 1–128 IDs. |
-| `game.run_scenario` | `{"schema_version": 7,"scenario_id":"unique-id","steps":[{"wait_frames_before":0,"action":{...}}]}` | Queue an ordered list of typed actions. The frame wait is optional. |
-| `game.capture` | `{"schema_version": 7,"file_name":"scene.png"}` | Schedule a primary-window PNG capture. See the [capture handbook](capture-handbook.md) for its procedure and authorization rule. |
+| `game.inspect` | `{"schema_version": 8}` | Read-only current scene and simulation state, including settled presentation view and interstellar transition phase, target, progress and tuning, plus UI-overlay mode, habitability state and bounded summaries. |
+| `game.universe` | `{"schema_version": 8,"catalog_start":0,"catalog_count":32}` | Read world provenance and a bounded stable-ID-sorted catalog page. `catalog_count` must be 1–128. |
+| `game.markers` | `{"schema_version": 8,"marker_start":0,"marker_count":32,"measure_pick_at_view_center":false}` | Read the active presentation view, selected and locked system identity, interstellar camera pose, transition phase/progress/tuning, and a bounded stable-ID-sorted marker page; optionally measure the picker at viewport center. `marker_count` must be 1–128. |
+| `game.habitability` | `{"schema_version": 8,"family_id":{...},"cell_start":0,"cell_count":256}` | Read a bounded row-major slice of one family grid. `cell_count` must be 1–1,024. |
+| `game.performance` | `{"schema_version": 8}` | Read the frame count and bounded recent frame-time history for release workload profiling. |
+| `game.action` | `{"schema_version": 8,"request_id":"unique-id","action":{...}}` | Submit one typed action. |
+| `game.command_status` | `{"schema_version": 8,"request_id":"id"}` or `{"schema_version": 8,"request_ids":["id",...]}` | Read queued, completed, rejected or unknown results. Batch requests accept 1–128 IDs. |
+| `game.run_scenario` | `{"schema_version": 8,"scenario_id":"unique-id","steps":[{"wait_frames_before":0,"action":{...}}]}` | Queue an ordered list of typed actions. The frame wait is optional. |
+| `game.capture` | `{"schema_version": 8,"file_name":"scene.png"}` | Schedule a primary-window PNG capture. See the [capture handbook](capture-handbook.md) for its procedure and authorization rule. |
 
-Action requests and results use schema version `7`. An action is applied by the same executor used by normal controls and scenario steps. A successful submission returns `queued`; poll `game.command_status` before relying on the result. `game.describe` is the runtime reference for the current method and setting metadata.
+Action requests and results use schema version `8`. An action is applied by the same executor used by normal controls and scenario steps. A successful submission returns `queued`; poll `game.command_status` before relying on the result. `game.describe` is the runtime reference for the current method and setting metadata.
 
 ## Available actions
 
@@ -51,7 +51,7 @@ The action object is tagged by `type`; listed fields are the additional keys for
 | `focus_body`, `look_at_body`, `regenerate_minor_body_appearance` | `body_id` |
 | `cycle_major_body_look_target`, `return_to_overview`, `clear_selection`, `toggle_ui_overlays`, `toggle_habitability_overlay`, `cycle_scale_mode` | none |
 | `set_scale_mode` | `mode`: `adaptive`, `presentation` or `physical` |
-| `set_view_mode` | `mode`: `system` or `interstellar` |
+| `set_view_mode` | `mode`: `system` or `interstellar`; optional `transition_policy`: `immediate` or `animated` (defaults to `immediate`) |
 | `select_system` | `system_id`: numeric stable `SystemId` from the generated catalog |
 | `clear_system_selection` | none |
 | `cycle_simulation_speed`, `cycle_cloud_wind_speed_multiplier`, `toggle_pause`, `pause_time`, `resume_time` | none |

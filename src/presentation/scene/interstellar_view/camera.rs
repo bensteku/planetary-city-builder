@@ -21,7 +21,6 @@ const MOUSE_ZOOM_LOG_STEP: f64 = 0.18;
 /// Fraction of the vertical view span moved by a full-height drag.
 const PAN_VIEW_SPAN_FRACTION: f64 = 0.5;
 
-#[cfg(any(feature = "dev-control", test))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::presentation) struct InterstellarCameraSnapshot {
     pub(in crate::presentation) target_du: DVec3,
@@ -208,7 +207,6 @@ impl InterstellarCamera {
         Some((f64::from(wheel_steps) - steps_to_threshold).max(0.0) as f32)
     }
 
-    #[cfg(any(feature = "dev-control", test))]
     pub(super) fn snapshot(&self) -> Option<InterstellarCameraSnapshot> {
         self.pose.map(|pose| InterstellarCameraSnapshot {
             target_du: pose.target_du,
@@ -216,6 +214,15 @@ impl InterstellarCamera {
             pitch_rad: pose.pitch_rad,
             distance_du: pose.distance_du,
         })
+    }
+
+    pub(super) fn restore(&mut self, snapshot: InterstellarCameraSnapshot) {
+        self.pose = Some(InterstellarCameraPose {
+            target_du: snapshot.target_du,
+            yaw_rad: snapshot.yaw_rad,
+            pitch_rad: snapshot.pitch_rad,
+            distance_du: snapshot.distance_du,
+        });
     }
 
     pub(super) fn reset(&mut self) {

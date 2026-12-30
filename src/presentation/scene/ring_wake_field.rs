@@ -34,29 +34,38 @@ pub(in crate::presentation) const WAKE_FLOW_LONGITUDINAL_PUSH_GAIN: f32 = 2.5;
 /// Initial response scale for the analytic radial expansion and Kepler shear map.
 pub(in crate::presentation) const WAKE_FLOW_RESPONSE_FRACTION: f32 = 0.15;
 /// Conservative inflation of the fitted moon envelope for continuous contact diversion.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_MOON_CONTACT_CLEARANCE_FACTOR: f32 = 1.15;
 /// Cross-track recovery radius of the bounded contact-diversion flow.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_MOON_CONTACT_CROSS_TRACK_RECOVERY_RADII: f32 = 4.0;
 /// Leading contact-diversion recovery radius along the signed wake-motion axis.
 pub(in crate::presentation) const WAKE_MOON_CONTACT_LEADING_RECOVERY_RADII: f32 = 6.0;
 /// Trailing contact-diversion recovery radius along the signed wake-motion axis.
 pub(in crate::presentation) const WAKE_MOON_CONTACT_TRAILING_RECOVERY_RADII: f32 = 12.0;
 /// Bound the shear derivative so its along-track map remains strictly increasing.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_MAX_FLOW_SHEAR_STRENGTH: f32 = 0.8;
 /// Bound the radial-map derivative away from zero throughout its recovery envelope.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_MAX_FLOW_EXPANSION_STRENGTH: f32 = 3.0;
 /// Strengthen radial site spreading independently of the along-track wave response.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_FLOW_EXPANSION_STRENGTH_MULTIPLIER: f32 = 4.0;
 /// Gaussian along-track width as a fraction of the shear-recovery radius.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_SHEAR_SIGMA_RECOVERY_FRACTION: f32 = 0.45;
 /// Iterations for each scalar inverse in the analytic site map.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_MAP_INVERSE_ITERATIONS: i32 = 4;
 /// Conservative support margin for the bounded analytic site map.
 pub(in crate::presentation) const WAKE_SUPPORT_DISPLACEMENT_BOUND_FLOW_SCALE_FRACTION: f32 = 1.5;
 /// Spread core expansion over the moon-visible shoulder before returning to identity.
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_EXPANSION_RECOVERY_RADII: f32 = 3.0;
 /// Smoothly restore optional site additions outside the sparse wake interior.
 pub(in crate::presentation) const WAKE_CORE_SITE_ADDITION_RECOVERY_START_RADII: f32 = 0.70;
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) const WAKE_CORE_SITE_ADDITION_RECOVERY_END_RADII: f32 = 1.05;
 /// The Gaussian shear is near baseline by this head-radius scale.
 pub(in crate::presentation) const WAKE_FLOW_RECOVERY_RADII: f32 = 3.0;

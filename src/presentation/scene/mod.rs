@@ -54,9 +54,11 @@ mod stellar_eclipse;
 mod stellar_shadow;
 mod stellar_visual_scale;
 mod system_generation;
+mod system_handoff;
 mod system_presentation;
 #[cfg(test)]
 mod tests;
+mod transition_blend;
 mod unresolved_visibility;
 
 pub use starfield_view::{
@@ -131,17 +133,21 @@ pub(in crate::presentation) use interstellar_placement::{
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use interstellar_view::{
-    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE,
-    INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII, INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE,
-    SystemMarker, pick_system_marker,
-};
-#[cfg(feature = "dev-control")]
-pub(in crate::presentation) use interstellar_view::{
+    INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND, INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP,
     INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
     INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES,
     INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS, INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
     INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND, InterstellarTransitionDriver,
-    InterstellarViewState, SystemMarkerDerivation,
+    InterstellarViewState, ORBIT_INDICATOR_REVEAL_DELAY, ORBIT_INDICATOR_REVEAL_DURATION,
+    ORBITING_BODY_EXTENT_SPAN, ORBITING_BODY_REVEAL_DURATION, ORBITING_BODY_REVEAL_START,
+    SECONDARY_CENTER_EXTENT_SPAN, SECONDARY_CENTER_REVEAL_DURATION, SECONDARY_CENTER_REVEAL_START,
+    SystemMarkerDerivation,
+};
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use interstellar_view::{
+    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE,
+    INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII, INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE,
+    SystemMarker, pick_system_marker,
 };
 pub(super) use ring_motion::RingMotionClock;
 #[cfg(feature = "dev-control")]
@@ -271,20 +277,35 @@ impl Plugin for SystemScenePlugin {
                 position_update::update_scene_positions,
                 stellar_shadow::rebuild_stellar_shadow_index,
                 navigation::advance_navigation_state,
-                proxy_update::update_body_proxies,
-                pulsar_beam_update::update_pulsar_beams,
-                orbit_visuals::update_orbit_visuals,
-                navigation::update_navigation_camera,
-                interstellar_view::update_locked_system_indicator,
-                habitability_overlay::update_habitability_overlay,
-                ring_visuals::update_ring_proxies,
+                interstellar_view::advance_interstellar_transition,
             )
                 .chain(),
         )
         .add_systems(
             Update,
+            (
+                proxy_update::update_body_proxies,
+                pulsar_beam_update::update_pulsar_beams,
+                orbit_visuals::update_orbit_visuals,
+                navigation::update_navigation_camera,
+                transition_blend::update_source_view_blend,
+                interstellar_view::update_locked_system_indicator,
+                habitability_overlay::update_habitability_overlay,
+                ring_visuals::update_ring_proxies,
+            )
+                .chain()
+                .after(interstellar_view::advance_interstellar_transition),
+        )
+        .add_systems(
+            Update,
             accretion_disk_update::update_accretion_disks
                 .after(pulsar_beam_update::update_pulsar_beams),
+        )
+        .add_systems(
+            Update,
+            interstellar_view::apply_system_content_reveal
+                .after(ring_visuals::update_ring_proxies)
+                .after(accretion_disk_update::update_accretion_disks),
         )
         .add_systems(
             PostUpdate,

@@ -1,7 +1,7 @@
 use std::fmt;
 
 use super::super::model::{
-    BodyId, BodyKind, BodyRecord, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,
+    BodyId, BodyRecord, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,
     HabitabilityScreenSettingsError, MAX_STARS, OrbitalFamilyId, OrbitalFamilyKind,
     OrbitalFamilyScreen, OrbitalFrameRecord, PlanetHabitabilityAssessment,
     ResolvedGenerationConfig,

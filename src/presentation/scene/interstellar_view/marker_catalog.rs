@@ -51,6 +51,8 @@ impl InterstellarMarkerMaterialCache {
 pub(in crate::presentation) struct SystemMarker {
     pub(in crate::presentation::scene) system_id: SystemId,
     pub(in crate::presentation::scene) body_id: BodyId,
+    pub(in crate::presentation::scene) base_transform: Transform,
+    pub(in crate::presentation::scene) base_scale: f32,
 }
 
 pub(in crate::presentation) struct SystemMarkerDerivation {
@@ -76,7 +78,8 @@ pub(in crate::presentation::scene) fn synchronize_marker_catalog(
     let Some(global_universe) = global_universe else {
         return;
     };
-    let interstellar_visible = view_state.is_interstellar();
+    let interstellar_visible =
+        view_state.is_interstellar() || view_state.source_blend_progress().is_some();
     if view_state.catalog_initialized && !global_universe.is_changed() {
         for (_, mut visibility) in &mut existing_markers {
             *visibility = if interstellar_visible {

@@ -2,8 +2,8 @@ mod profile;
 
 use self::profile::{GALAXY_PROFILES, GalaxyProfile, profile_mesh};
 use super::{
-    starfield_exposure::StarfieldBackgroundMaterialBase, starfield_view::StarfieldViewConfig,
-    state::SystemCamera,
+    interstellar_view::InterstellarViewState, starfield_exposure::StarfieldBackgroundMaterialBase,
+    starfield_view::StarfieldViewConfig, state::SystemCamera,
 };
 use crate::starfield::{StarfieldOffsetM, StarfieldPositionM};
 use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
@@ -50,9 +50,11 @@ pub(super) fn spawn_other_galaxy_layers(
 pub(super) fn update_other_galaxy_layer_transforms(
     camera: Single<(&Transform, &Projection), (With<SystemCamera>, Without<OtherGalaxyLayer>)>,
     starfield_view: Res<StarfieldViewConfig>,
+    view_state: Res<InterstellarViewState>,
     mut layers: Query<(&OtherGalaxyLayer, &mut Transform, &mut Visibility), Without<SystemCamera>>,
 ) {
     let (camera_transform, projection) = *camera;
+    let active_view_input = view_state.transition_starfield_view_input(starfield_view.view_input());
     let Projection::Perspective(perspective) = projection else {
         for (_, _, mut visibility) in &mut layers {
             *visibility = Visibility::Hidden;
@@ -67,7 +69,9 @@ pub(super) fn update_other_galaxy_layer_transforms(
     }
 
     for (layer, mut transform, mut visibility) in &mut layers {
-        let Some((view_input, fixture)) = starfield_view.fixture_for_view(layer.0.id) else {
+        let Some((view_input, fixture)) =
+            starfield_view.fixture_for_view_at(layer.0.id, active_view_input)
+        else {
             *visibility = Visibility::Hidden;
             continue;
         };
