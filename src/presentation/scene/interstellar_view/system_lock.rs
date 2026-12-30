@@ -16,10 +16,7 @@ pub(in crate::presentation) use soft_acquisition::{
 
 /// Camera-to-target distance in interstellar display units (`DU`) that begins system locking.
 pub(in crate::presentation) const INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU: f64 = 12.0;
-const MAX_PENDING_APPROACH_WHEEL_STEPS: f32 = 1_000.0;
-/// Dimensionless normalized approach progress consumed by one wheel step.
-pub(in crate::presentation) const INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP: f32 = 0.18;
-/// Normalized approach progress traversed per presentation-time second by animated travel and queued wheel input.
+/// Normalized approach progress traversed per presentation-time second by animated travel.
 pub(in crate::presentation) const INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,7 +28,6 @@ pub(in crate::presentation) enum SystemSelectionSource {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[allow(dead_code)]
 pub(in crate::presentation) enum InterstellarTransitionDriver {
-    Wheel,
     AnimatedAction,
 }
 
@@ -39,7 +35,6 @@ impl InterstellarTransitionDriver {
     #[cfg(feature = "dev-control")]
     pub(in crate::presentation) const fn as_str(self) -> &'static str {
         match self {
-            Self::Wheel => "wheel",
             Self::AnimatedAction => "animated_action",
         }
     }
@@ -61,7 +56,6 @@ pub(in crate::presentation) struct InterstellarSystemLock {
     pub(in crate::presentation) source: SystemSelectionSource,
     pub(in crate::presentation) center_distance_viewport_heights: Option<f32>,
     pub(in crate::presentation) approach_progress: f32,
-    pub(in crate::presentation) pending_wheel_steps: f32,
     pub(in crate::presentation) driver: Option<InterstellarTransitionDriver>,
     pub(in crate::presentation) animated_target_progress: Option<f32>,
     pub(in crate::presentation) system_overview_pose: Option<CameraPose>,
@@ -79,23 +73,10 @@ impl InterstellarSystemLock {
             source,
             center_distance_viewport_heights,
             approach_progress: 0.0,
-            pending_wheel_steps: 0.0,
             driver: None,
             animated_target_progress: None,
             system_overview_pose: None,
             last_progress_direction: None,
-        }
-    }
-
-    pub(super) fn queue_wheel_steps(&mut self, wheel_steps: f32) {
-        self.pending_wheel_steps = (self.pending_wheel_steps + wheel_steps).clamp(
-            -MAX_PENDING_APPROACH_WHEEL_STEPS,
-            MAX_PENDING_APPROACH_WHEEL_STEPS,
-        );
-        self.driver = Some(InterstellarTransitionDriver::Wheel);
-        self.animated_target_progress = None;
-        if wheel_steps != 0.0 {
-            self.last_progress_direction = Some(if wheel_steps > 0.0 { 1 } else { -1 });
         }
     }
 
@@ -147,12 +128,10 @@ impl super::InterstellarViewState {
             return;
         }
         if let Some(lock) = &mut self.system_lock {
-            if wheel_steps > 0.0 {
-                lock.queue_wheel_steps(wheel_steps);
+            if lock.driver.is_some() || lock.approach_progress > 0.0 {
                 return;
             }
-            if lock.approach_progress > 0.0 {
-                lock.queue_wheel_steps(wheel_steps);
+            if wheel_steps > 0.0 {
                 return;
             }
             self.system_lock = None;
@@ -181,15 +160,15 @@ impl super::InterstellarViewState {
             aspect_ratio,
         );
 
-        let Some(residual_steps) = self.camera.zoom_to_system_lock(
+        if !self.camera.zoom_to_system_lock(
             wheel_steps,
             self.extent_du,
             vertical_fov_rad,
             aspect_ratio,
             INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
-        ) else {
+        ) {
             return;
-        };
+        }
         let (transform, _) = self
             .camera
             .transform(self.extent_du, vertical_fov_rad, aspect_ratio);
@@ -222,12 +201,6 @@ impl super::InterstellarViewState {
             ));
         }
         self.system_lock = Some(lock);
-        if residual_steps > 0.0 {
-            self.system_lock
-                .as_mut()
-                .expect("new system lock is present")
-                .queue_wheel_steps(residual_steps);
-        }
     }
 
     pub(in crate::presentation::scene) fn handle_marker_catalog_rebuild(

@@ -111,6 +111,17 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             break;
         };
         let mut defer_completion = false;
+        let zoom_starts_system_entry = matches!(
+            command.action,
+            GameAction::ZoomCamera { wheel_steps } if wheel_steps > 0.0
+        ) && view_state.is_interstellar()
+            && view_state.waiting_at_system_entry_threshold();
+        let zoom_starts_interstellar_return = matches!(
+            command.action,
+            GameAction::ZoomCamera { wheel_steps } if wheel_steps < 0.0
+        ) && !view_state.is_interstellar()
+            && navigation.mode == crate::presentation::navigation::NavigationMode::Overview
+            && view_state.at_system_return_threshold(navigation.pose.distance);
         let should_prepare_locked_target =
             matches!(command.action, GameAction::ZoomCamera { .. }) && view_state.is_interstellar();
         let mut result = if let GameAction::RebuildGlobalUniverse {
@@ -356,39 +367,17 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             };
         }
         if result.is_ok()
-            && should_prepare_locked_target
-            && view_state.is_interstellar()
-            && pending_replacement.0.is_none()
-            && view_state
-                .system_lock()
-                .is_some_and(|lock| lock.pending_wheel_steps > 0.0)
+            && (zoom_starts_system_entry || zoom_starts_interstellar_return)
+            && !actions.push_local_front(GameAction::SetViewMode {
+                mode: if zoom_starts_system_entry {
+                    crate::presentation::actions::PresentationViewMode::System
+                } else {
+                    crate::presentation::actions::PresentationViewMode::Interstellar
+                },
+                transition_policy: crate::presentation::actions::ViewTransitionPolicy::Animated,
+            })
         {
-            let internal_handoff = GameAction::SetViewMode {
-                mode: crate::presentation::actions::PresentationViewMode::System,
-                transition_policy: crate::presentation::actions::ViewTransitionPolicy::Immediate,
-            };
-            match prepare_system_view_mode(
-                internal_handoff,
-                true,
-                None,
-                &mut view_state,
-                &system_metadata,
-                global_universe.as_deref(),
-                starfield_view_config.as_deref_mut(),
-            ) {
-                Ok(Some(replacement)) => {
-                    let mut replacement = replacement;
-                    replacement.action = command.action;
-                    #[cfg(feature = "dev-control")]
-                    {
-                        replacement.request_id = command.request_id.clone();
-                    }
-                    pending_replacement.0 = Some(replacement);
-                    defer_completion = true;
-                }
-                Ok(None) => {}
-                Err(error) => result = Err(error),
-            }
+            warn!("could not queue animated view transition after zoom reached its lock threshold");
         }
         if let Err(message) = &result {
             warn!("game action rejected: {message}");

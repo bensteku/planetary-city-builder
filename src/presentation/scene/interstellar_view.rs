@@ -12,11 +12,12 @@ mod starfield_transition;
 mod system_lock;
 mod transition_control;
 mod transition_reveal;
-#[cfg(feature = "dev-control")]
-pub(in crate::presentation) use camera::INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION;
 use camera::InterstellarCamera;
 #[cfg(feature = "dev-control")]
-pub(in crate::presentation) use camera::InterstellarCameraSnapshot;
+pub(in crate::presentation) use camera::{
+    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP,
+    InterstellarCameraSnapshot,
+};
 use camera_bridge::SystemCameraBridge;
 pub(in crate::presentation::scene) use locked_indicator::spawn_locked_system_indicator;
 pub(in crate::presentation::scene) use locked_indicator::update_locked_system_indicator;
@@ -25,8 +26,7 @@ pub(in crate::presentation) use marker_catalog::{SystemMarker, SystemMarkerDeriv
 pub(in crate::presentation) use picking::pick_system_marker;
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use system_lock::{
-    INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND, INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP,
-    INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
+    INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND, INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
     INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES,
     INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS, INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
     INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND, InterstellarTransitionDriver,
@@ -254,7 +254,6 @@ impl InterstellarViewState {
             && lock.system_id == system_id
         {
             lock.approach_progress = 1.0;
-            lock.pending_wheel_steps = 0.0;
             lock.animated_target_progress = None;
             lock.driver = None;
         }
@@ -269,7 +268,6 @@ impl InterstellarViewState {
         if let Some(lock) = &mut self.system_lock
             && lock.system_id == system_id
         {
-            lock.pending_wheel_steps = 0.0;
             lock.driver = None;
         }
         if self.prepared_selection_for != Some(system_id) {

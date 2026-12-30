@@ -13,7 +13,7 @@ pub(in crate::presentation) const INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU: f
 pub(in crate::presentation) const INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS: f32 =
     0.25;
 /// Exponential soft-aim response in inverse presentation seconds.
-pub(in crate::presentation) const INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND: f32 = 4.0;
+pub(in crate::presentation) const INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND: f32 = 1.0;
 /// Maximum number of zoom-path projection poses tested per wheel action.
 pub(in crate::presentation) const INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES: usize = 8;
 /// Dimensionless log ratio between adjacent camera distances when sampling a zoom path.

@@ -8,7 +8,9 @@ pub(super) const BASE_MAX_CAMERA_DISTANCE: f32 = 2_000.0;
 const DEFAULT_OVERVIEW_DISTANCE: f32 = 180.0;
 /// Maximum full-system diameter as a fraction of the limiting viewport dimension.
 const SYSTEM_OVERVIEW_DIAMETER_VIEW_FRACTION: f32 = 0.8;
-const MOUSE_ZOOM_LOG_STEP: f32 = 0.18;
+/// Dimensionless coefficient mapping wheel steps to the natural-log ratio of system-camera distance
+/// (display units after / display units before).
+pub(crate) const SYSTEM_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP: f32 = 0.18;
 // A full-height drag moves the target by half the vertical view span.
 const PAN_SPEED_FACTOR: f32 = 0.5;
 const DEFAULT_SYSTEM_ELEVATION_RAD: f32 = std::f32::consts::FRAC_PI_6;
@@ -85,8 +87,9 @@ impl CameraPose {
     pub(super) fn zoom(&mut self, scroll_steps: f32, minimum_distance: f32, maximum_distance: f32) {
         let minimum_distance = minimum_distance.max(1.0e-12);
         let maximum_distance = maximum_distance.max(minimum_distance);
-        self.distance = (self.distance * (-scroll_steps * MOUSE_ZOOM_LOG_STEP).exp())
-            .clamp(minimum_distance, maximum_distance);
+        self.distance = (self.distance
+            * (-scroll_steps * SYSTEM_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP).exp())
+        .clamp(minimum_distance, maximum_distance);
     }
 
     pub(crate) fn screen_axes(self) -> (Vec3, Vec3) {

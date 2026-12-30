@@ -115,18 +115,20 @@ pub(super) fn apply_pending_regeneration(
         transition_blend::capture_source_view(source_scene_capture);
     }
 
-    // View-mode handoffs already come from GlobalUniverse. Rewriting the record would mark the
-    // resource changed and rebuild markers, which would cancel the active transition.
+    // Progressive handoffs install a record already owned by GlobalUniverse. Writing it back
+    // marks the resource changed and rebuilds markers, which cancels the active transition.
     if let Some(mut universe) = global_universe {
         if let Some(replacement_universe) = replacement_universe {
             *universe = replacement_universe;
-        } else if !matches!(
-            action,
-            GameAction::SetViewMode {
-                mode: PresentationViewMode::System,
-                ..
-            }
-        ) && let Err(error) = universe.replace_system_data(system.clone())
+        } else if !progressive_system_handoff
+            && !matches!(
+                action,
+                GameAction::SetViewMode {
+                    mode: PresentationViewMode::System,
+                    ..
+                }
+            )
+            && let Err(error) = universe.replace_system_data(system.clone())
         {
             let error = error.to_string();
             view_state.rollback_prepared_system_handoff(system.id);

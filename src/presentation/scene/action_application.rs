@@ -173,21 +173,15 @@ pub(in crate::presentation::scene) fn apply_game_action(
         GameAction::ZoomCamera { wheel_steps } => {
             let mut system_wheel_steps = wheel_steps;
             if transition_progress.is_some_and(|progress| progress < 1.0) {
-                view_state.queue_transition_wheel(wheel_steps);
                 return Ok(());
             }
             if transition_progress == Some(1.0) && wheel_steps < 0.0 {
                 if navigation.mode != crate::presentation::navigation::NavigationMode::Overview {
                     navigation.return_to_overview();
-                    view_state.queue_transition_wheel(wheel_steps);
                     return Ok(());
                 }
-                let (system_steps, transition_steps) =
+                system_wheel_steps =
                     view_state.split_system_zoom_out(wheel_steps, navigation.pose.distance);
-                system_wheel_steps = system_steps;
-                if transition_steps < 0.0 {
-                    view_state.queue_transition_wheel(transition_steps);
-                }
                 if system_wheel_steps == 0.0 {
                     return Ok(());
                 }

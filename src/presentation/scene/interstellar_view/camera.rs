@@ -17,7 +17,9 @@ const DEFAULT_CAMERA_YAW_RAD: f64 = std::f64::consts::PI;
 const DEFAULT_CAMERA_PITCH_RAD: f64 = 20.0 * std::f64::consts::PI / 180.0;
 const GALACTIC_NORTH_CAMERA_UP: Vec3 = Vec3::Z;
 const ORBIT_PITCH_LIMIT_RAD: f64 = 1.45;
-const MOUSE_ZOOM_LOG_STEP: f64 = 0.18;
+/// Dimensionless coefficient mapping wheel steps to the natural-log ratio of interstellar camera
+/// distance (`DU` after / `DU` before).
+pub(in crate::presentation) const INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP: f64 = 0.08;
 /// Fraction of the vertical view span moved by a full-height drag.
 const PAN_VIEW_SPAN_FRACTION: f64 = 0.5;
 
@@ -78,8 +80,9 @@ impl InterstellarCamera {
         aspect_ratio: f32,
     ) -> f64 {
         let pose = self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
-        (pose.distance_du * (-f64::from(wheel_steps) * MOUSE_ZOOM_LOG_STEP).exp())
-            .clamp(MIN_CAMERA_DISTANCE_DU, MAX_CAMERA_DISTANCE_DU)
+        (pose.distance_du
+            * (-f64::from(wheel_steps) * INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP).exp())
+        .clamp(MIN_CAMERA_DISTANCE_DU, MAX_CAMERA_DISTANCE_DU)
     }
 
     pub(super) fn current_distance_du(
@@ -172,7 +175,7 @@ impl InterstellarCamera {
     ) {
         let pose = self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
         pose.distance_du = (pose.distance_du
-            * (-f64::from(wheel_steps) * MOUSE_ZOOM_LOG_STEP).exp())
+            * (-f64::from(wheel_steps) * INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP).exp())
         .clamp(MIN_CAMERA_DISTANCE_DU, MAX_CAMERA_DISTANCE_DU);
     }
 
@@ -183,28 +186,27 @@ impl InterstellarCamera {
         vertical_fov_rad: f32,
         aspect_ratio: f32,
         lock_distance_du: f64,
-    ) -> Option<f32> {
+    ) -> bool {
         let pose = self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
         let requested_distance_du = (pose.distance_du
-            * (-f64::from(wheel_steps) * MOUSE_ZOOM_LOG_STEP).exp())
+            * (-f64::from(wheel_steps) * INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP).exp())
         .clamp(MIN_CAMERA_DISTANCE_DU, MAX_CAMERA_DISTANCE_DU);
 
         if wheel_steps <= 0.0 {
             pose.distance_du = requested_distance_du;
-            return None;
+            return false;
         }
         if pose.distance_du <= lock_distance_du {
             pose.distance_du = lock_distance_du;
-            return Some(wheel_steps);
+            return true;
         }
         if requested_distance_du > lock_distance_du {
             pose.distance_du = requested_distance_du;
-            return None;
+            return false;
         }
 
-        let steps_to_threshold = (pose.distance_du / lock_distance_du).ln() / MOUSE_ZOOM_LOG_STEP;
         pose.distance_du = lock_distance_du;
-        Some((f64::from(wheel_steps) - steps_to_threshold).max(0.0) as f32)
+        true
     }
 
     pub(super) fn snapshot(&self) -> Option<InterstellarCameraSnapshot> {

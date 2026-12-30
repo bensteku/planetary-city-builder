@@ -8,7 +8,7 @@ use super::super::{
     actions::{ACTION_SCHEMA_VERSION, PresentationViewMode},
     scene::{
         DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND,
-        INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP, INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION,
+        INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP,
         INTERSTELLAR_DISPLAY_UNITS_AT_REFERENCE_DISTANCE, INTERSTELLAR_DISTANCE_PRESENTATION_SCALE,
         INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE, INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
         INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
@@ -124,7 +124,6 @@ pub(super) fn query_interstellar_markers(
             "center_distance_viewport_heights": lock.center_distance_viewport_heights,
             "approach_progress": lock.approach_progress,
             "marker_opacity": lock.marker_opacity(),
-            "pending_wheel_steps": lock.pending_wheel_steps,
             "driver": lock.driver.map(InterstellarTransitionDriver::as_str)
         })
     });
@@ -208,7 +207,6 @@ pub(super) fn interstellar_transition_json(view_state: &InterstellarViewState) -
             if lock
                 .animated_target_progress
                 .is_some_and(|target| target > 0.0)
-                || lock.pending_wheel_steps > 0.0
                 || view_state.mode() == PresentationViewMode::System
             {
                 "approaching"
@@ -224,13 +222,10 @@ pub(super) fn interstellar_transition_json(view_state: &InterstellarViewState) -
                 "returning"
             }
         } else {
-            let returning = match lock.driver {
-                Some(InterstellarTransitionDriver::Wheel) => lock.pending_wheel_steps < 0.0,
-                Some(InterstellarTransitionDriver::AnimatedAction) => lock
+            let returning = lock.driver.is_some()
+                && lock
                     .animated_target_progress
-                    .is_some_and(|target| target < lock.approach_progress),
-                None => false,
-            };
+                    .is_some_and(|target| target < lock.approach_progress);
             if returning {
                 "returning"
             } else {
@@ -266,11 +261,10 @@ pub(super) fn interstellar_transition_json(view_state: &InterstellarViewState) -
             })
         }),
         "driver": lock.and_then(|lock| lock.driver.map(InterstellarTransitionDriver::as_str)),
-        "pending_wheel_steps": lock.map(|lock| lock.pending_wheel_steps),
         "animated_target_progress": lock.and_then(|lock| lock.animated_target_progress),
         "tuning": {
             "lock_distance_display_units": INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
-            "progress_per_wheel_step": INTERSTELLAR_APPROACH_PROGRESS_PER_WHEEL_STEP,
+            "camera_log_distance_per_wheel_step": INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP,
             "progress_per_presentation_second": INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND,
             "reveal": {
                 "secondary_center_start_progress": SECONDARY_CENTER_REVEAL_START,

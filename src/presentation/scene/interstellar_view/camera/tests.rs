@@ -5,8 +5,8 @@ use bevy::{
 
 use super::{
     CAMERA_FRAME_MARGIN_DU, DEFAULT_CAMERA_PITCH_RAD, DEFAULT_CAMERA_YAW_RAD,
-    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, InterstellarCamera, MAX_CAMERA_DISTANCE_DU,
-    MIN_CAMERA_DISTANCE_DU, ORBIT_PITCH_LIMIT_RAD,
+    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP,
+    InterstellarCamera, MAX_CAMERA_DISTANCE_DU, MIN_CAMERA_DISTANCE_DU, ORBIT_PITCH_LIMIT_RAD,
 };
 use crate::presentation::scene::interstellar_placement::SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS;
 
@@ -98,7 +98,12 @@ fn zoom_is_exponential_and_clamped_to_safe_interstellar_bounds() {
         .distance_du;
     camera.zoom(1.0, 80.0, VERTICAL_FOV_RAD, 16.0 / 9.0);
     let zoomed_in = camera.snapshot().expect("zoom initializes camera state");
-    assert!((zoomed_in.distance_du - initial_distance * (-0.18_f64).exp()).abs() < 1.0e-10);
+    assert!(
+        (zoomed_in.distance_du
+            - initial_distance * (-INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP).exp())
+        .abs()
+            < 1.0e-10
+    );
 
     camera.zoom(1_000.0, 80.0, VERTICAL_FOV_RAD, 16.0 / 9.0);
     assert_eq!(
