@@ -11,9 +11,9 @@ use super::super::{
     actions::{ACTION_SCHEMA_VERSION, ActionQueue},
     navigation::NavigationState,
     scene::{
-        CloudWindSpeedMultiplier, HabitabilityOverlayState, MINOR_BODY_LOD_LEVEL_COUNT,
-        MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache,
-        PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
+        CloudWindSpeedMultiplier, HabitabilityOverlayState, InterstellarViewState,
+        MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING,
+        MinorBodyShapeMeshCache, PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
         RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
         StarfieldExposureState, SystemCamera, UiOverlayState, central_object_presentation_input,
         evaluate_jet_phases, evaluate_storm_motion, minor_body_shape_axis_scales,
@@ -93,6 +93,7 @@ pub(super) fn inspect_scene(
     let ambient_light = world.resource::<bevy::prelude::GlobalAmbientLight>();
     let presentation = world.resource::<PresentationState>();
     let ui_overlays = world.resource::<UiOverlayState>();
+    let view_state = world.resource::<InterstellarViewState>();
     let habitability_overlay = world.resource::<HabitabilityOverlayState>();
     let minor_shape_cache = world.resource::<MinorBodyShapeMeshCache>();
     let metadata = world.resource::<GeneratedSystemMetadata>();
@@ -396,6 +397,7 @@ pub(super) fn inspect_scene(
         "schema_version": ACTION_SCHEMA_VERSION,
         "navigation": {
             "mode": navigation_mode_name(navigation.mode),
+            "presentation_view_mode": view_state.mode().as_str(),
             "selected_body_id": navigation.selected_body,
             "camera": camera_state_json(navigation, camera_transform),
             "render_frame": render_frame_json(presentation),

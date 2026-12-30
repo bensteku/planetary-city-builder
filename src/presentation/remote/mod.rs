@@ -13,6 +13,7 @@ use self::{
     global_universe::{MAX_CATALOG_QUERY_COUNT, inspect_global_universe},
     habitability::query_habitability,
     inspection::inspect_scene,
+    interstellar_markers::{MAX_MARKER_QUERY_COUNT, query_interstellar_markers},
     mesh_diagnostics::minor_body_render_mesh_diagnostic,
     performance::inspect_performance,
 };
@@ -23,19 +24,21 @@ mod commands;
 mod global_universe;
 mod habitability;
 mod inspection;
+mod interstellar_markers;
 mod mesh_diagnostics;
 mod performance;
 
 pub(super) const MAX_HABITABILITY_QUERY_CELLS: usize = habitability::MAX_HABITABILITY_QUERY_CELLS;
 pub(super) const MAX_GLOBAL_CATALOG_QUERY_COUNT: u16 = MAX_CATALOG_QUERY_COUNT;
 
-const GAME_METHODS: [&str; 9] = [
+const GAME_METHODS: [&str; 10] = [
     "game.describe",
     "game.action",
     "game.run_scenario",
     "game.command_status",
     "game.inspect",
     "game.universe",
+    "game.markers",
     "game.habitability",
     "game.performance",
     "game.capture",
@@ -51,6 +54,7 @@ pub fn install_http_control(app: &mut App) {
             .with_method_main("game.command_status", command_status)
             .with_method_main("game.inspect", inspect_scene)
             .with_method_main("game.universe", inspect_global_universe)
+            .with_method_main("game.markers", query_interstellar_markers)
             .with_method_main("game.habitability", query_habitability)
             .with_method_main("game.performance", inspect_performance)
             .with_method_main("game.capture", capture_scene),

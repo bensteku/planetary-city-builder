@@ -19,9 +19,11 @@ pub use global::{
     DEFAULT_GLOBAL_SYSTEM_COUNT, GLOBAL_UNIVERSE_GENERATOR_VERSION, GlobalCatalogGenerationError,
     GlobalCatalogResourceEstimate, GlobalSystemRecord, GlobalUniverse, GlobalUniverseError,
     GlobalUniverseGenerationError, GlobalUniverseSettings, MAX_GLOBAL_GENERATION_WORK_UNITS,
-    MAX_GLOBAL_RETAINED_RECORD_BYTES, MAX_GLOBAL_SYSTEM_COUNT, PlayableRegionPlacement,
-    SystemLocalization, SystemLocalizationError, generate_global_system_catalog,
-    generate_global_system_record, generate_global_universe,
+    MAX_GLOBAL_RETAINED_RECORD_BYTES, MAX_GLOBAL_SYSTEM_COUNT, MAX_SYSTEM_POSITION_PLANE_TILT_RAD,
+    PlayableRegionPlacement, SYSTEM_POSITION_DISTRIBUTION_VERSION,
+    SYSTEM_POSITION_LONG_AXIS_STARFIELD_XYZ, SYSTEM_POSITION_SEMI_AXIS_FACTORS, SystemLocalization,
+    SystemLocalizationError, generate_global_system_catalog, generate_global_system_record,
+    generate_global_universe, system_position_distribution_rotation,
 };
 pub use habitability_runtime::{HabitabilityScreenFreshness, HabitabilityScreenRuntime};
 pub use model::{

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::universe::{
     BodyId, GenerationConfig, GlobalUniverseSettings, MAX_BODY_MASS_KG, MAX_BODY_RADIUS_M,
-    MIN_BODY_RADIUS_M, OrbitElements, OrbitalFrameId, SpinState,
+    MIN_BODY_RADIUS_M, OrbitElements, OrbitalFrameId, SpinState, SystemId,
 };
 
 use super::super::ScaleMode;
@@ -12,6 +12,24 @@ pub(crate) const ACTION_SCHEMA_VERSION: u32 = 7;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
 const MAX_ZOOM_STEPS: f32 = 1_000.0;
 const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PresentationViewMode {
+    #[default]
+    System,
+    Interstellar,
+}
+
+impl PresentationViewMode {
+    #[cfg(feature = "dev-control")]
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Interstellar => "interstellar",
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +91,13 @@ pub(crate) enum GameAction {
     SetScaleMode {
         mode: ScaleMode,
     },
+    SetViewMode {
+        mode: PresentationViewMode,
+    },
+    SelectSystem {
+        system_id: SystemId,
+    },
+    ClearSystemSelection,
     TogglePause,
     PauseTime,
     ResumeTime,
@@ -155,6 +180,9 @@ impl GameAction {
             | Self::CycleSimulationSpeed
             | Self::CycleCloudWindSpeedMultiplier
             | Self::SetScaleMode { .. }
+            | Self::SetViewMode { .. }
+            | Self::SelectSystem { .. }
+            | Self::ClearSystemSelection
             | Self::TogglePause
             | Self::PauseTime
             | Self::ResumeTime => Ok(()),

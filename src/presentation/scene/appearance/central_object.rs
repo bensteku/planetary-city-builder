@@ -5,6 +5,12 @@ use crate::universe::{
 };
 use bevy::prelude::Color;
 
+mod marker_inputs;
+pub(in crate::presentation) use marker_inputs::{
+    SystemCenterMarkerComponent, SystemCenterMarkerComposition, central_object_marker_inputs,
+    compose_system_center_marker,
+};
+
 pub(in crate::presentation) const CENTRAL_OBJECT_PRESENTATION_VERSION: u32 = 1;
 
 const NEUTRON_STAR_COLOR_MIN_TEMPERATURE_K: f64 = 100_000.0;
@@ -32,7 +38,7 @@ pub(in crate::presentation) struct CentralObjectPresentationInput {
 }
 
 impl CentralObjectPresentationInput {
-    pub(in crate::presentation::scene) fn display_color_srgb(self) -> [f32; 3] {
+    pub(in crate::presentation) fn display_color_srgb(self) -> [f32; 3] {
         match self.kind {
             BodyKind::NeutronStar => neutron_star_display_color_srgb(
                 self.effective_temperature_k

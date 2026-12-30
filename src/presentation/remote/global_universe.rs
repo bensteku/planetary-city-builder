@@ -7,6 +7,9 @@ use super::rejected;
 use crate::universe::{
     DEFAULT_GLOBAL_SYSTEM_COUNT, GeneratedSystemMetadata, GlobalUniverse,
     MAX_GLOBAL_GENERATION_WORK_UNITS, MAX_GLOBAL_RETAINED_RECORD_BYTES, MAX_GLOBAL_SYSTEM_COUNT,
+    MAX_SYSTEM_POSITION_PLANE_TILT_RAD, SYSTEM_POSITION_DISTRIBUTION_VERSION,
+    SYSTEM_POSITION_LONG_AXIS_STARFIELD_XYZ, SYSTEM_POSITION_SEMI_AXIS_FACTORS,
+    system_position_distribution_rotation,
 };
 
 const DEFAULT_CATALOG_COUNT: u16 = 32;
@@ -106,11 +109,24 @@ pub(super) fn inspect_global_universe(
         .settings()
         .resource_estimate()
         .expect("installed global universe settings have passed validation");
+    let region_rotation = system_position_distribution_rotation(universe.world_seed());
 
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
         "world_seed": universe.world_seed(),
         "generator_version": universe.generator_version(),
+        "system_position_distribution": {
+            "version": SYSTEM_POSITION_DISTRIBUTION_VERSION,
+            "semi_axis_factors_xyz": SYSTEM_POSITION_SEMI_AXIS_FACTORS,
+            "base_long_axis_starfield_xyz": SYSTEM_POSITION_LONG_AXIS_STARFIELD_XYZ,
+            "region_to_starfield_rotation_xyzw": [
+                region_rotation.x,
+                region_rotation.y,
+                region_rotation.z,
+                region_rotation.w
+            ],
+            "maximum_galactic_plane_tilt_rad": MAX_SYSTEM_POSITION_PLANE_TILT_RAD
+        },
         "settings": universe.settings(),
         "limits": {
             "default_system_count": DEFAULT_GLOBAL_SYSTEM_COUNT,

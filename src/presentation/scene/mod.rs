@@ -10,6 +10,7 @@ mod black_hole_lensing;
 mod body_edit;
 mod body_positions;
 mod camera_aim;
+mod central_object_render;
 mod focused_major_moon_positions;
 mod frame_edit;
 mod frame_positions;
@@ -18,6 +19,8 @@ mod gizmo_overlay;
 mod habitability_invalidation;
 mod habitability_overlay;
 mod input;
+mod interstellar_placement;
+mod interstellar_view;
 mod milky_way;
 mod minor_body_regeneration;
 mod navigation;
@@ -50,6 +53,7 @@ mod stellar_eclipse;
 mod stellar_shadow;
 mod stellar_visual_scale;
 mod system_generation;
+mod system_presentation;
 #[cfg(test)]
 mod tests;
 mod unresolved_visibility;
@@ -94,6 +98,10 @@ pub(super) use appearance::{
     sunspot_region_weight,
 };
 #[cfg(feature = "dev-control")]
+pub(in crate::presentation) use appearance::{
+    SystemCenterMarkerComponent, SystemCenterMarkerComposition,
+};
+#[cfg(feature = "dev-control")]
 #[cfg(feature = "dev-control")]
 pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
 #[cfg(feature = "dev-control")]
@@ -114,6 +122,20 @@ pub(super) use geometry::{
 };
 #[cfg(feature = "dev-control")]
 pub(super) use habitability_overlay::HabitabilityOverlayState;
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use interstellar_placement::{
+    DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_DISPLAY_UNITS_AT_REFERENCE_DISTANCE,
+    INTERSTELLAR_DISTANCE_PRESENTATION_SCALE, MAX_INTERSTELLAR_RADIUS_DISPLAY_UNITS,
+    SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS,
+};
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use interstellar_view::{
+    INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, SystemMarker, pick_system_marker,
+};
+#[cfg(feature = "dev-control")]
+pub(in crate::presentation) use interstellar_view::{
+    InterstellarViewState, SystemMarkerDerivation,
+};
 pub(super) use ring_motion::RingMotionClock;
 #[cfg(feature = "dev-control")]
 pub(super) use ring_motion::{
@@ -156,7 +178,7 @@ pub(super) use starfield_exposure::StarfieldExposureState;
 #[cfg(feature = "dev-control")]
 pub(super) use state::RingPresentationTelemetry;
 #[cfg(feature = "dev-control")]
-pub(super) use state::SystemCamera;
+pub(in crate::presentation) use state::SystemCamera;
 pub(super) use state::{PresentationState, RegenerationDiagnostics, UiOverlayState};
 #[cfg(feature = "dev-control")]
 pub(super) use stellar_eclipse::STAR_POINT_FADE_START_DIAMETER_PX;
@@ -208,6 +230,8 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<NavigationState>()
         .init_resource::<ActionQueue>()
         .init_resource::<PresentationState>()
+        .init_resource::<interstellar_view::InterstellarViewState>()
+        .init_resource::<interstellar_view::InterstellarMarkerMaterialCache>()
         .init_resource::<UiOverlayState>()
         .init_resource::<habitability_overlay::HabitabilityOverlayState>()
         .init_resource::<MinorBodyShapeMeshCache>()
@@ -236,6 +260,7 @@ impl Plugin for SystemScenePlugin {
                 input::process_navigation_input,
                 action_execution::process_game_actions,
                 regeneration::apply_pending_regeneration,
+                interstellar_view::synchronize_marker_catalog,
                 position_update::update_scene_positions,
                 stellar_shadow::rebuild_stellar_shadow_index,
                 navigation::advance_navigation_state,

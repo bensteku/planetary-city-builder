@@ -1,14 +1,23 @@
 use super::super::camera_aim::camera_transform;
+use super::super::interstellar_placement::SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS;
+use super::super::interstellar_view::{
+    INTERSTELLAR_RENDER_LAYER, InterstellarViewState, SYSTEM_WORLD_RENDER_LAYER,
+};
 use super::super::state::{
     MutableSceneCamera, MutableSelectionIndicator, PresentationState, SelectionIndicator,
     UiOverlayState,
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
+    actions::PresentationViewMode,
     navigation::{NavigationMode, NavigationState},
 };
 use crate::universe::{BodyKind, BodyRecord};
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+
+/// Dimensionless multiplier from marker-envelope DU to selection-ring radius DU.
+const INTERSTELLAR_SELECTION_RING_ENVELOPE_SCALE: f32 = 1.6;
 
 pub(in crate::presentation::scene) fn update_navigation_camera(
     display_scale: Res<DisplayScale>,
@@ -18,9 +27,73 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     mut camera: MutableSceneCamera,
     mut selection_indicator: MutableSelectionIndicator,
     ui_overlays: Res<UiOverlayState>,
+    mut view_state: ResMut<InterstellarViewState>,
+    mut camera_render_layers: Single<&mut RenderLayers, With<super::super::state::SystemCamera>>,
 ) {
     let (camera, transform, projection) = &mut *camera;
     let camera = *camera;
+    if view_state.mode == PresentationViewMode::Interstellar {
+        **camera_render_layers = RenderLayers::layer(INTERSTELLAR_RENDER_LAYER);
+        let viewport = camera
+            .physical_viewport_size()
+            .unwrap_or_else(|| UVec2::new(1280, 720));
+        let vertical_fov = match &**projection {
+            Projection::Perspective(perspective) => perspective.fov,
+            _ => std::f32::consts::FRAC_PI_4,
+        };
+        let aspect_ratio = viewport.x.max(1) as f32 / viewport.y.max(1) as f32;
+        let (interstellar_transform, far_plane) =
+            view_state.camera_transform(vertical_fov, aspect_ratio);
+        presentation.render_frame.camera_local_transform = interstellar_transform;
+        **transform = interstellar_transform;
+        if let Projection::Perspective(perspective) = &mut **projection {
+            perspective.near = 0.1;
+            perspective.far = far_plane.max(100.0);
+        }
+        let (indicator_transform, indicator_visibility, indicator_gizmo, indicator) =
+            &mut *selection_indicator;
+        if !ui_overlays.mode.shows_selection_indicator() {
+            set_selection_indicator_visible(
+                indicator,
+                indicator_gizmo,
+                indicator_visibility,
+                false,
+            );
+            return;
+        }
+        let Some(selected_position) =
+            view_state.selected_marker_position_relative_to_catalog_center()
+        else {
+            set_selection_indicator_visible(
+                indicator,
+                indicator_gizmo,
+                indicator_visibility,
+                false,
+            );
+            return;
+        };
+
+        set_selection_indicator_visible(indicator, indicator_gizmo, indicator_visibility, true);
+        indicator_transform.translation = selected_position;
+        indicator_transform.rotation = interstellar_transform.rotation;
+        let depth = interstellar_transform
+            .translation
+            .distance(selected_position)
+            .max(0.05);
+        let logical_viewport_height = camera.logical_viewport_size().map_or(720.0, |size| size.y);
+        let fov = match &**projection {
+            Projection::Perspective(perspective) => perspective.fov,
+            _ => std::f32::consts::FRAC_PI_4,
+        };
+        let minimum_radius =
+            8.0 * 2.0 * depth * (fov * 0.5).tan() / logical_viewport_height.max(1.0);
+        let marker_radius = SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS as f32
+            * INTERSTELLAR_SELECTION_RING_ENVELOPE_SCALE;
+        indicator_transform.scale = Vec3::splat(marker_radius.max(minimum_radius));
+        return;
+    }
+
+    **camera_render_layers = RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER);
     let active_camera_transform = camera_transform(&navigation, &presentation);
     presentation.render_frame.camera_local_transform = active_camera_transform;
     **transform = active_camera_transform;

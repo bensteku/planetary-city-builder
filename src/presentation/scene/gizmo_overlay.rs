@@ -1,4 +1,6 @@
+use super::interstellar_view::{INTERSTELLAR_OVERLAY_RENDER_LAYER, InterstellarViewState};
 use super::state::SystemCamera;
+use crate::presentation::actions::PresentationViewMode;
 use bevy::{camera::CameraOutputMode, render::render_resource::BlendState};
 use bevy::{camera::visibility::RenderLayers, gizmos::config::GizmoConfigStore, prelude::*};
 
@@ -52,9 +54,17 @@ pub(super) fn spawn_camera(commands: &mut Commands, parent: Entity, projection: 
 fn synchronize_overlay_projection(
     system_camera: Single<&Projection, (With<SystemCamera>, Without<SystemGizmoOverlayCamera>)>,
     overlay_camera: Single<
-        &mut Projection,
+        (&mut Camera, &mut Projection, &mut RenderLayers),
         (With<SystemGizmoOverlayCamera>, Without<SystemCamera>),
     >,
+    view_state: Res<InterstellarViewState>,
 ) {
-    *overlay_camera.into_inner() = system_camera.into_inner().clone();
+    let (mut camera, mut projection, mut render_layers) = overlay_camera.into_inner();
+    let overlay_layer = match view_state.mode {
+        PresentationViewMode::System => SYSTEM_OVERLAY_LAYER,
+        PresentationViewMode::Interstellar => INTERSTELLAR_OVERLAY_RENDER_LAYER,
+    };
+    camera.is_active = true;
+    *render_layers = RenderLayers::layer(overlay_layer);
+    *projection = system_camera.into_inner().clone();
 }

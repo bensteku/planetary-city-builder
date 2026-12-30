@@ -5,6 +5,7 @@ use super::{
     },
     geometry::{adaptive_orbit_path_points, localize_orbit_path_point, orbit_color},
     gizmo_overlay::SystemOverlayGizmoConfig,
+    interstellar_view::InterstellarViewState,
     ring_aware_orbits::{
         MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
     },
@@ -33,6 +34,7 @@ pub(super) fn update_orbit_visuals(
     window: PrimaryWindowSingle,
     presentation: Res<PresentationState>,
     ui_overlays: Res<UiOverlayState>,
+    view_state: Res<InterstellarViewState>,
     metadata: Res<GeneratedSystemMetadata>,
     body_records: Query<&BodyRecord>,
     frame_records: Query<&OrbitalFrameRecord>,
@@ -40,6 +42,9 @@ pub(super) fn update_orbit_visuals(
     mut gizmos: Gizmos<SystemOverlayGizmoConfig>,
     mut orbit_points: Local<Vec<Vec3>>,
 ) {
+    if view_state.is_interstellar() {
+        return;
+    }
     let (camera, _, _) = *camera;
     let camera_transform = GlobalTransform::from(presentation.render_frame.camera_local_transform);
     let viewport_size = camera

@@ -37,6 +37,7 @@ pub(super) fn spawn_nebula_layers(
             StarfieldBackgroundMaterialBase::new(Color::WHITE),
             Mesh3d(meshes.add(nebula_mesh(profile))),
             MeshMaterial3d(material.clone()),
+            super::interstellar_view::background_render_layers(),
             Transform::IDENTITY,
             Visibility::Hidden,
             NotShadowCaster,

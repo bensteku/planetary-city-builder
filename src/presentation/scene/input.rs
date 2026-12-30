@@ -1,10 +1,11 @@
 use super::{
     camera_aim::camera_transform,
+    interstellar_view::{InterstellarViewState, SystemMarker, pick_system_marker},
     navigation::{body_candidates, vertical_fov},
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
 };
 use crate::presentation::{
-    actions::{ActionQueue, GameAction},
+    actions::{ActionQueue, GameAction, PresentationViewMode},
     navigation::{NavigationMode, NavigationState, PickRay, pick_body},
 };
 use crate::universe::{GenerationConfig, GlobalUniverse, SandboxClock};
@@ -12,6 +13,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{MouseMotion, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use rand::{TryRng, rngs::SysRng};
+#[cfg(feature = "dev-control")]
+use std::time::Instant;
 
 pub(super) fn advance_sandbox_clock(time: Res<Time<Real>>, mut clock: ResMut<SandboxClock>) {
     if let Err(error) = clock.advance(time.delta_secs_f64()) {
@@ -32,6 +35,8 @@ pub(super) struct NavigationInput<'w, 's> {
     actions: ResMut<'w, ActionQueue>,
     presentation: Res<'w, PresentationState>,
     global_universe: Option<Res<'w, GlobalUniverse>>,
+    view_state: ResMut<'w, InterstellarViewState>,
+    markers: Query<'w, 's, (&'static SystemMarker, &'static GlobalTransform)>,
 }
 
 pub(super) fn process_navigation_input(input: NavigationInput) {
@@ -47,11 +52,25 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         mut actions,
         presentation,
         global_universe,
+        view_state,
+        markers,
     } = input;
-    let (camera, _, projection) = *camera;
+    #[cfg(feature = "dev-control")]
+    let mut view_state = view_state;
+    let (camera, camera_global_transform, projection) = *camera;
     let logical_viewport = camera
         .logical_viewport_size()
         .unwrap_or_else(|| window.size());
+    let requested_view_mode = if keyboard.just_pressed(KeyCode::KeyM) {
+        let mode = match view_state.mode {
+            PresentationViewMode::System => PresentationViewMode::Interstellar,
+            PresentationViewMode::Interstellar => PresentationViewMode::System,
+        };
+        actions.push_local(GameAction::SetViewMode { mode });
+        Some(mode)
+    } else {
+        None
+    };
     if keyboard.just_pressed(KeyCode::KeyR) {
         match SysRng.try_next_u64() {
             Ok(seed) => actions.push_local(GameAction::RegenerateSystem {
@@ -123,6 +142,89 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
 
     if keyboard.just_pressed(KeyCode::Space) {
         actions.push_local(GameAction::TogglePause);
+    }
+
+    if requested_view_mode.unwrap_or(view_state.mode) == PresentationViewMode::Interstellar {
+        if requested_view_mode == Some(PresentationViewMode::Interstellar) {
+            let _ = mouse_motion.read().count();
+            let _ = mouse_wheel.read().count();
+            navigation.left_dragged = false;
+            navigation.left_drag_accumulated = Vec2::ZERO;
+            navigation.left_drag_distance = 0.0;
+            return;
+        }
+
+        if mouse_buttons.just_pressed(MouseButton::Left) {
+            navigation.left_dragged = false;
+            navigation.left_drag_accumulated = Vec2::ZERO;
+            navigation.left_drag_distance = 0.0;
+        }
+        let (mouse_delta_physical, mouse_path_length) = mouse_motion
+            .read()
+            .fold((Vec2::ZERO, 0.0), |(sum, distance), event| {
+                (sum + event.delta, distance + event.delta.length())
+            });
+        if (mouse_buttons.pressed(MouseButton::Left)
+            || mouse_buttons.just_released(MouseButton::Left))
+            && mouse_path_length > 0.0
+        {
+            navigation.left_drag_distance += mouse_path_length;
+            if navigation.left_drag_distance >= 5.0 {
+                navigation.left_dragged = true;
+            }
+        }
+        if mouse_buttons.pressed(MouseButton::Left) && mouse_delta_physical != Vec2::ZERO {
+            navigation.left_drag_accumulated += mouse_delta_physical;
+            if navigation.left_dragged {
+                actions.push_local(GameAction::OrbitCamera {
+                    delta_physical_px: navigation.left_drag_accumulated.to_array(),
+                });
+                navigation.left_drag_accumulated = Vec2::ZERO;
+            }
+        }
+        if mouse_buttons.pressed(MouseButton::Right) && mouse_delta_physical != Vec2::ZERO {
+            actions.push_local(GameAction::PanCamera {
+                delta_physical_px: mouse_delta_physical.to_array(),
+            });
+        }
+        let scroll_steps = mouse_wheel.read().fold(0.0, |sum, event| {
+            sum + match event.unit {
+                MouseScrollUnit::Line => event.y,
+                MouseScrollUnit::Pixel => event.y / *scroll_pixels_per_line,
+            }
+        });
+        if scroll_steps != 0.0 {
+            actions.push_local(GameAction::ZoomCamera {
+                wheel_steps: scroll_steps,
+            });
+        }
+        if mouse_buttons.just_released(MouseButton::Left) {
+            if !navigation.left_dragged
+                && let Some(cursor_position) = window.cursor_position()
+            {
+                #[cfg(feature = "dev-control")]
+                let pick_started = Instant::now();
+                let selected = pick_system_marker(
+                    camera,
+                    camera_global_transform,
+                    cursor_position,
+                    markers.iter(),
+                );
+                #[cfg(feature = "dev-control")]
+                view_state.record_pick_test(pick_started.elapsed().as_secs_f64() * 1_000.0);
+                match selected {
+                    Some(system_id) => {
+                        info!("selected generated system marker {:?}", system_id);
+                        actions.push_local(GameAction::SelectSystem { system_id });
+                    }
+                    None => actions.push_local(GameAction::ClearSystemSelection),
+                }
+            }
+            navigation.left_dragged = false;
+            navigation.left_drag_accumulated = Vec2::ZERO;
+            navigation.left_drag_distance = 0.0;
+        }
+        return;
     }
 
     if mouse_buttons.just_pressed(MouseButton::Left) {

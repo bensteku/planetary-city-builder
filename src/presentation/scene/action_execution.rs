@@ -3,6 +3,7 @@ use super::{
     appearance::{CloudWindSpeedMultiplier, SolarMappedMaterial},
     geometry::MinorBodyShapeMeshCache,
     habitability_overlay::HabitabilityOverlayState,
+    interstellar_view::InterstellarViewState,
     minor_body_regeneration::regenerate_focused_minor_body_appearance,
     navigation::focused_minor_body_id,
     ring_motion::RingMotionClock,
@@ -20,7 +21,7 @@ use crate::presentation::{
 };
 use crate::universe::{
     BodyRecord, GeneratedSystemMetadata, GlobalUniverse, HabitabilityScreenRuntime,
-    OrbitalFrameRecord, SandboxClock, generate_global_universe,
+    OrbitalFrameRecord, SandboxClock, SystemId, generate_global_universe,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -41,6 +42,7 @@ pub(super) struct GameActionExecution<'w, 's> {
     presentation: ResMut<'w, PresentationState>,
     ui_overlays: ResMut<'w, UiOverlayState>,
     habitability_overlay: ResMut<'w, HabitabilityOverlayState>,
+    view_state: ResMut<'w, InterstellarViewState>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
     global_universe: Option<Res<'w, GlobalUniverse>>,
     starfield_view_config: Option<Res<'w, StarfieldViewConfig>>,
@@ -83,6 +85,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut presentation,
         mut ui_overlays,
         mut habitability_overlay,
+        mut view_state,
         system_metadata,
         global_universe,
         starfield_view_config,
@@ -175,6 +178,48 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                     Err(error) => Err(format!("system generation failed: {error}")),
                 }
             }
+        } else if let GameAction::SetViewMode {
+            mode: crate::presentation::actions::PresentationViewMode::System,
+        } = command.action
+            && view_state.is_interstellar()
+            && let Some(selected_system_id) = view_state.selected_system_id()
+        {
+            if pending_replacement.0.is_some() {
+                Err("a scene replacement is already pending".to_owned())
+            } else if selected_system_id == system_metadata.id {
+                view_state.set_mode(crate::presentation::actions::PresentationViewMode::System);
+                Ok(())
+            } else {
+                let preparation_start = Instant::now();
+                #[cfg(feature = "dev-control")]
+                let request_id = command.request_id.clone();
+                #[cfg(not(feature = "dev-control"))]
+                let request_id = None;
+                let result = global_universe
+                    .as_deref()
+                    .ok_or_else(|| "global universe state is not installed".to_owned())
+                    .and_then(|universe| {
+                        prepare_selected_system_handoff(
+                            command.action,
+                            selected_system_id,
+                            universe,
+                            starfield_view_config.as_deref(),
+                            request_id,
+                        )
+                    });
+                diagnostics.generation_ms =
+                    Some(preparation_start.elapsed().as_secs_f64() * 1_000.0);
+                match result {
+                    Ok(replacement) => {
+                        pending_replacement.0 = Some(replacement);
+                        view_state
+                            .set_mode(crate::presentation::actions::PresentationViewMode::System);
+                        defer_completion = true;
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
         } else if let GameAction::RegenerateMinorBodyAppearance { body_id } = command.action {
             let mut body_records = body_records.p1();
             let result = regenerate_focused_minor_body_appearance(
@@ -222,6 +267,8 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 physical_viewport.as_vec2(),
                 &mut presentation,
                 &mut ui_overlays,
+                &mut view_state,
+                global_universe.as_deref(),
                 &mut habitability_overlay,
                 &body_records,
             )
@@ -249,6 +296,38 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
     if habitability_screen.bypass_change_detection().poll_rebuild() {
         habitability_screen.set_changed();
     }
+}
+
+fn prepare_selected_system_handoff(
+    action: GameAction,
+    selected_system_id: SystemId,
+    universe: &GlobalUniverse,
+    current_starfield_view: Option<&StarfieldViewConfig>,
+    request_id: Option<String>,
+) -> Result<PendingReplacement, String> {
+    let record = universe.system(selected_system_id).ok_or_else(|| {
+        format!(
+            "selected system {} is absent from the global catalog",
+            selected_system_id.0
+        )
+    })?;
+    let mut starfield_view = current_starfield_view
+        .cloned()
+        .ok_or_else(|| "starfield view configuration is not installed".to_owned())?;
+    starfield_view
+        .set_view_input(record.localization().starfield_view_input())
+        .map_err(|error| format!("selected system starfield view failed: {error}"))?;
+    #[cfg(not(feature = "dev-control"))]
+    let _ = request_id;
+
+    Ok(PendingReplacement {
+        system: record.system().clone(),
+        action,
+        global_universe: None,
+        starfield_view_config: Some(starfield_view),
+        #[cfg(feature = "dev-control")]
+        request_id,
+    })
 }
 
 fn build_global_universe_replacement(

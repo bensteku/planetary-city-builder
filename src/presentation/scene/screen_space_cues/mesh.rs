@@ -54,6 +54,7 @@ pub fn spawn_screen_space_cue_mesh(
         ScreenSpaceCueMesh,
         Mesh3d(mesh),
         MeshMaterial3d(material),
+        super::super::interstellar_view::background_render_layers(),
         NotShadowCaster,
         Transform::IDENTITY,
         Visibility::Visible,

@@ -62,6 +62,7 @@ pub(super) fn spawn_milky_way_layer(
         StarfieldBackgroundMaterialBase::new(Color::WHITE),
         Mesh3d(mesh),
         MeshMaterial3d(material),
+        super::interstellar_view::background_render_layers(),
         Transform {
             rotation: camera_transform.rotation.inverse() * starfield_to_system,
             ..default()

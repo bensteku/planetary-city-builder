@@ -20,11 +20,14 @@ pub use budget::{
 };
 pub use error::GlobalUniverseError;
 pub use generation::{
-    GlobalCatalogGenerationError, GlobalUniverseGenerationError, generate_global_system_catalog,
-    generate_global_system_record, generate_global_universe,
+    GlobalCatalogGenerationError, GlobalUniverseGenerationError,
+    MAX_SYSTEM_POSITION_PLANE_TILT_RAD, SYSTEM_POSITION_DISTRIBUTION_VERSION,
+    SYSTEM_POSITION_LONG_AXIS_STARFIELD_XYZ, SYSTEM_POSITION_SEMI_AXIS_FACTORS,
+    generate_global_system_catalog, generate_global_system_record, generate_global_universe,
+    system_position_distribution_rotation,
 };
 
-pub const GLOBAL_UNIVERSE_GENERATOR_VERSION: u32 = 1;
+pub const GLOBAL_UNIVERSE_GENERATOR_VERSION: u32 = 2;
 /// Default development population used when the application starts; change this to retune startup.
 pub const DEFAULT_GLOBAL_SYSTEM_COUNT: u32 = 32;
 /// Application-wide catalog ceiling, enforced before global generation allocates population data.

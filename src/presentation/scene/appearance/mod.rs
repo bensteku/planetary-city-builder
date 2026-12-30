@@ -31,13 +31,16 @@ pub(in crate::presentation::scene) use accretion_disk::{
     AccretionDiskMaterial, accretion_disk_material, update_accretion_disk_material,
 };
 pub(in crate::presentation::scene) use brown_dwarf_color::brown_dwarf_spectrum_color_srgb;
+pub(in crate::presentation) use central_object::CentralObjectPresentationInput;
 pub(in crate::presentation::scene) use central_object::presentation_illumination_luminosity_w;
-pub(in crate::presentation) use central_object::{
-    CentralObjectPresentationInput, central_object_presentation_input,
-};
+#[cfg(feature = "dev-control")]
 pub(in crate::presentation) use central_object::{
     NEUTRON_STAR_ILLUMINATION_MAX_SOLAR_LUMINOSITIES, NEUTRON_STAR_ILLUMINATION_MAX_TEMPERATURE_K,
     NEUTRON_STAR_ILLUMINATION_MIN_SOLAR_LUMINOSITIES, NEUTRON_STAR_ILLUMINATION_MIN_TEMPERATURE_K,
+};
+pub(in crate::presentation) use central_object::{
+    SystemCenterMarkerComponent, SystemCenterMarkerComposition, central_object_marker_inputs,
+    central_object_presentation_input, compose_system_center_marker,
 };
 pub(in crate::presentation) use cloud_wind::CloudWindSpeedMultiplier;
 pub(in crate::presentation) use cloud_wind::{

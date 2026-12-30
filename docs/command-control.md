@@ -30,6 +30,7 @@ Every request uses an outer envelope like this example:
 | `game.describe` | `{}` | Runtime method, unit, setting and inspection metadata. |
 | `game.inspect` | `{"schema_version": 7}` | Read-only current scene and simulation state, including UI-overlay mode, habitability overlay state and bounded summaries. |
 | `game.universe` | `{"schema_version": 7,"catalog_start":0,"catalog_count":32}` | Read world provenance and a bounded stable-ID-sorted catalog page. `catalog_count` must be 1–128. |
+| `game.markers` | `{"schema_version": 7,"marker_start":0,"marker_count":32,"measure_pick_at_view_center":false}` | Read the active presentation view, selected system identity, interstellar camera pose and a bounded stable-ID-sorted marker derivation page; optionally measure the picker at viewport center. `marker_count` must be 1–128. |
 | `game.habitability` | `{"schema_version": 7,"family_id":{...},"cell_start":0,"cell_count":256}` | Read a bounded row-major slice of one family grid. `cell_count` must be 1–1,024. |
 | `game.performance` | `{"schema_version": 7}` | Read the frame count and bounded recent frame-time history for release workload profiling. |
 | `game.action` | `{"schema_version": 7,"request_id":"unique-id","action":{...}}` | Submit one typed action. |
@@ -50,6 +51,9 @@ The action object is tagged by `type`; listed fields are the additional keys for
 | `focus_body`, `look_at_body`, `regenerate_minor_body_appearance` | `body_id` |
 | `cycle_major_body_look_target`, `return_to_overview`, `clear_selection`, `toggle_ui_overlays`, `toggle_habitability_overlay`, `cycle_scale_mode` | none |
 | `set_scale_mode` | `mode`: `adaptive`, `presentation` or `physical` |
+| `set_view_mode` | `mode`: `system` or `interstellar` |
+| `select_system` | `system_id`: numeric stable `SystemId` from the generated catalog |
+| `clear_system_selection` | none |
 | `cycle_simulation_speed`, `cycle_cloud_wind_speed_multiplier`, `toggle_pause`, `pause_time`, `resume_time` | none |
 | `set_simulation_time` | `elapsed_seconds` |
 | `set_ambient_light` | `color_srgb: [r, g, b]`, `brightness` |
@@ -65,6 +69,7 @@ The action object is tagged by `type`; listed fields are the additional keys for
 For action behavior, open only the relevant page:
 
 - [Navigation and scale](command-control/actions/navigation.md)
+- [Interstellar marker query](command-control/interstellar-markers.md)
 - [Potential habitability](command-control/actions/habitability.md)
 - [Simulation time](command-control/actions/simulation.md)
 - [Appearance and cloud wind](command-control/actions/appearance.md)
@@ -73,5 +78,7 @@ For action behavior, open only the relevant page:
 - [Global universe reconstruction](command-control/actions/global-universe.md)
 
 The [global universe query guide](command-control/global-universe.md) documents `game.universe`, including catalog paging and its relationship to active-scene inspection. The [performance query guide](command-control/performance.md) documents `game.performance`.
+
+The [interstellar marker query guide](command-control/interstellar-markers.md) documents `game.markers` and system selection state.
 
 `game.inspect` is intentionally not enumerated here. Use its runtime result for current state, and the relevant feature guide for interpretation of specialized fields. `game.habitability` returns at most 1,024 cells per request; use `cell_start` to continue through a family. The [keyboard reference](dev-key-toggles.md) documents shortcuts separately.

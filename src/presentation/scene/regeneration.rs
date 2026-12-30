@@ -4,12 +4,12 @@ use super::{
         StarAtmosphereMaterial, StarSurfaceMaterial,
     },
     geometry::{MinorBodyShapeMeshCache, SharedRingMesh},
-    setup::populate_presentation,
     starfield_view::StarfieldViewConfig,
     state::{
         PendingReplacement, PendingSystemReplacement, PresentationState, RegenerationDiagnostics,
         SharedSphereMeshes, StarLight,
     },
+    system_presentation::populate_presentation,
 };
 use crate::presentation::{DisplayScale, actions::ActionQueue, navigation::NavigationState};
 use crate::universe::{GeneratedSystemMetadata, GlobalUniverse, HabitabilityScreenRuntime};
@@ -202,7 +202,7 @@ pub(super) fn apply_pending_regeneration(
     diagnostics.current_frame_count = presentation.frames.len();
     diagnostics.replacement_ms = Some(replacement_start.elapsed().as_secs_f64() * 1_000.0);
     info!(
-        "regenerated system {} with seed {}: {} bodies, {} orbital frames; generation {:.3} ms, replacement {:.3} ms",
+        "installed system {} with seed {}: {} bodies, {} orbital frames; preparation {:.3} ms, replacement {:.3} ms",
         metadata.id.0,
         metadata.seed,
         diagnostics.current_body_count,

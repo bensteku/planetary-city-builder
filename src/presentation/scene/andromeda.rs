@@ -43,6 +43,7 @@ pub(super) fn spawn_andromeda_layer(
         StarfieldBackgroundMaterialBase::new(Color::WHITE),
         Mesh3d(mesh),
         MeshMaterial3d(material),
+        super::interstellar_view::background_render_layers(),
         Transform::IDENTITY,
         Visibility::Hidden,
         NotShadowCaster,

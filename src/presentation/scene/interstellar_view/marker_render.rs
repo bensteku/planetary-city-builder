@@ -1,0 +1,164 @@
+use super::marker_catalog::{InterstellarMarkerMaterialCache, SystemMarker};
+use super::{INTERSTELLAR_RENDER_LAYER, marker_catalog::SystemMarkerDerivation};
+use crate::presentation::scene::{
+    accretion_disk_setup::spawn_accretion_disk_proxy,
+    appearance::{
+        AccretionDiskMaterial, AccretionDiskVisualProfile, PulsarBeamMaterial, SolarMappedMaterial,
+        StarAtmosphereMaterial, StarSurfaceMaterial, maximum_planetary_inclination_rad,
+        pulsar_beam_material, surface_appearance,
+    },
+    central_object_render::{
+        central_object_surface_materials, central_system_luminosity_w, spawn_star_atmosphere,
+    },
+    state::SharedSphereMeshes,
+};
+use crate::universe::{BodyKind, GlobalSystemRecord};
+use bevy::{
+    camera::visibility::{NoFrustumCulling, RenderLayers},
+    light::NotShadowCaster,
+    prelude::*,
+};
+
+const MINIATURE_ACCRETION_DISK_EXTENT_IN_BODY_RADII: f32 = 2.5;
+
+pub(super) struct MarkerRenderAssets<'a> {
+    pub(super) sphere_meshes: &'a SharedSphereMeshes,
+    pub(super) solar_mapped: &'a mut Assets<SolarMappedMaterial>,
+    pub(super) star_surface: &'a mut Assets<StarSurfaceMaterial>,
+    pub(super) star_atmosphere: &'a mut Assets<StarAtmosphereMaterial>,
+    pub(super) pulsar_beams: &'a mut Assets<PulsarBeamMaterial>,
+    pub(super) accretion_disks: &'a mut Assets<AccretionDiskMaterial>,
+}
+
+pub(super) fn spawn_central_object_marker(
+    commands: &mut Commands,
+    record: &GlobalSystemRecord,
+    marker: &SystemMarkerDerivation,
+    component: &crate::presentation::scene::appearance::SystemCenterMarkerComponent,
+    component_position: Vec3,
+    component_rotation: Quat,
+    component_radius: f32,
+    visible: bool,
+    assets: &mut MarkerRenderAssets<'_>,
+    material_cache: &mut InterstellarMarkerMaterialCache,
+) -> bool {
+    let system = record.system();
+    let Some(body) = system
+        .bodies
+        .iter()
+        .find(|body| body.id == component.body_id)
+    else {
+        return false;
+    };
+    let stellar_luminosity_w = central_system_luminosity_w(system.bodies.iter());
+    let maximum_inclination_rad = maximum_planetary_inclination_rad(system.bodies.iter());
+    let body_appearance = surface_appearance(
+        system.seed,
+        body,
+        stellar_luminosity_w,
+        system.resolved_config.gas_giant_appearance,
+    );
+    let surface = central_object_surface_materials(
+        system.seed,
+        body,
+        body_appearance,
+        maximum_inclination_rad,
+        assets.solar_mapped,
+        assets.star_surface,
+    );
+    let entity = commands
+        .spawn((
+            Name::new(format!(
+                "interstellar system {:?} central object {:?}",
+                marker.system_id, component.body_id
+            )),
+            SystemMarker {
+                system_id: marker.system_id,
+                body_id: component.body_id,
+            },
+            Mesh3d(assets.sphere_meshes.levels[0].clone()),
+            RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
+            NotShadowCaster,
+            Transform::from_translation(component_position)
+                .with_rotation(component_rotation)
+                .with_scale(Vec3::splat(component_radius)),
+            if visible {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            },
+        ))
+        .id();
+    if let Some(material) = &surface.standard {
+        commands
+            .entity(entity)
+            .insert(MeshMaterial3d(material.clone()));
+        material_cache.solar_mapped.push(material.clone());
+    } else if let Some(material) = &surface.star {
+        commands
+            .entity(entity)
+            .insert(MeshMaterial3d(material.clone()));
+        material_cache.star_surface.push(material.clone());
+    }
+    if let Some(star_input) = surface.star_input {
+        let atmosphere = spawn_star_atmosphere(
+            commands,
+            entity,
+            component.body_id,
+            assets.sphere_meshes,
+            star_input,
+            assets.star_atmosphere,
+            RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
+        );
+        material_cache.star_atmosphere.extend([
+            atmosphere.strand_material,
+            atmosphere.chromosphere_material,
+            atmosphere.filament_material,
+            atmosphere.corona_material,
+        ]);
+    }
+    if let Some(central_input) = surface.central_input {
+        if body.kind == BodyKind::NeutronStar
+            && let Some(profile) = surface.pulsar_profile
+        {
+            let beam_length = profile.beam_length_display_units(0.0, 1.0);
+            let material = assets.pulsar_beams.add(pulsar_beam_material(
+                profile,
+                central_input.profile_seed,
+                0.0,
+                beam_length,
+                1.0,
+            ));
+            material_cache.pulsar_beams.push(material.clone());
+            commands.spawn((
+                Name::new(format!(
+                    "interstellar pulsar beams for {}",
+                    component.body_id
+                )),
+                Mesh3d(assets.sphere_meshes.pulsar_beam_topology.clone()),
+                MeshMaterial3d(material),
+                RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
+                Transform::default(),
+                Visibility::Visible,
+                NoFrustumCulling,
+                ChildOf(entity),
+            ));
+        }
+        if let Some(profile) = AccretionDiskVisualProfile::from_central_object(central_input) {
+            let disk = spawn_accretion_disk_proxy(
+                commands,
+                assets.sphere_meshes.accretion_disk_topology.clone(),
+                assets.accretion_disks,
+                component.body_id,
+                profile,
+            );
+            material_cache.accretion_disks.push(disk.material.clone());
+            commands.entity(disk.proxy_entity).insert((
+                RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
+                Transform::from_scale(Vec3::splat(MINIATURE_ACCRETION_DISK_EXTENT_IN_BODY_RADII)),
+                ChildOf(entity),
+            ));
+        }
+    }
+    true
+}

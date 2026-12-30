@@ -3,6 +3,7 @@ use super::{
     camera_aim::{camera_transform, look_at_body, next_major_body_look_target},
     frame_edit::apply_frame_edit,
     habitability_overlay::HabitabilityOverlayState,
+    interstellar_view::InterstellarViewState,
     navigation::{
         FocusFrame, body_candidates, focus_target_for_body, navigation_anchor_position,
         retarget_focused_body_for_scale_mode, vertical_fov,
@@ -104,10 +105,41 @@ pub(in crate::presentation::scene) fn apply_game_action(
     physical_viewport: Vec2,
     presentation: &mut PresentationState,
     ui_overlays: &mut UiOverlayState,
+    view_state: &mut InterstellarViewState,
+    global_universe: Option<&crate::universe::GlobalUniverse>,
     habitability_overlay: &mut HabitabilityOverlayState,
     body_records: &Query<&BodyRecord>,
 ) -> Result<(), String> {
     action.validate()?;
+    if view_state.is_interstellar() {
+        match action {
+            GameAction::OrbitCamera { delta_physical_px } => {
+                view_state.orbit_camera(
+                    Vec2::from_array(delta_physical_px),
+                    physical_viewport,
+                    vertical_fov(projection),
+                );
+                return Ok(());
+            }
+            GameAction::PanCamera { delta_physical_px } => {
+                view_state.pan_camera(
+                    Vec2::from_array(delta_physical_px),
+                    physical_viewport,
+                    vertical_fov(projection),
+                );
+                return Ok(());
+            }
+            GameAction::ZoomCamera { wheel_steps } => {
+                view_state.zoom_camera(
+                    wheel_steps,
+                    vertical_fov(projection),
+                    physical_viewport.x / physical_viewport.y.max(1.0),
+                );
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
     let anchor_position = navigation_anchor_position(navigation, presentation, body_records);
     match action {
         GameAction::OrbitCamera { delta_physical_px } => navigation.orbit(
@@ -263,6 +295,20 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 },
             );
         }
+        GameAction::SetViewMode { mode } => view_state.set_mode(mode),
+        GameAction::SelectSystem { system_id } => {
+            if global_universe.is_none_or(|universe| universe.system(system_id).is_none()) {
+                return Err(format!(
+                    "system {system_id:?} does not exist in the generated catalog"
+                ));
+            }
+            if !view_state.select_system(system_id) {
+                return Err(format!(
+                    "system {system_id:?} has no selectable marker in the interstellar view"
+                ));
+            }
+        }
+        GameAction::ClearSystemSelection => view_state.clear_system_selection(),
         GameAction::TogglePause => {
             let paused = !clock.is_paused();
             clock.set_paused(paused);

@@ -11,16 +11,67 @@ use crate::starfield::{
 
 use super::super::{GenerationError, generate_system};
 use super::{
-    GLOBAL_UNIVERSE_GENERATOR_VERSION, GlobalSystemRecord, GlobalUniverse, GlobalUniverseError,
-    GlobalUniverseSettings, PlayableRegionPlacement, SystemLocalization,
+    GlobalSystemRecord, GlobalUniverse, GlobalUniverseError, GlobalUniverseSettings,
+    PlayableRegionPlacement, SystemLocalization,
 };
 use crate::universe::SystemId;
 
 const SYSTEM_ID_DOMAIN: u64 = 0x4d32_5359_535f_4944;
 const SYSTEM_CONTENT_DOMAIN: u64 = 0x4d32_5359_535f_434f;
 const SYSTEM_PLACEMENT_DOMAIN: u64 = 0x4d32_5359_535f_504c;
+const SYSTEM_POSITION_FRAME_DOMAIN: u64 = 0x4d32_5359_535f_4652;
 const PLAYABLE_REGION_PLACEMENT_DOMAIN: u64 = 0x4d32_504c_4159_4552;
 const STARFIELD_DATA_DOMAIN: u64 = 0x4d32_5354_4152_4644;
+const SYSTEM_ID_DOMAIN_VERSION: u32 = 1;
+const SYSTEM_CONTENT_DOMAIN_VERSION: u32 = 1;
+const SYSTEM_PLACEMENT_DOMAIN_VERSION: u32 = 1;
+const SYSTEM_POSITION_FRAME_DOMAIN_VERSION: u32 = 1;
+const PLAYABLE_REGION_DOMAIN_VERSION: u32 = 1;
+const STARFIELD_DATA_DOMAIN_VERSION: u32 = 1;
+
+/// Version of the generated system-position distribution. It changes independently from the
+/// system-ID, system-content, playable-region and starfield seed streams.
+pub const SYSTEM_POSITION_DISTRIBUTION_VERSION: u32 = 4;
+/// Dimensionless X, Y, Z semi-axis ratios applied to the configured playable radius in meters.
+/// X is the long axis, Y is intermediate, and Z is the flattened axis in region-local space.
+pub const SYSTEM_POSITION_SEMI_AXIS_FACTORS: [f64; 3] = [1.0, 0.72, 0.48];
+/// Reference direction for the generated region's long axis in the fixed Galactic frame.
+pub const SYSTEM_POSITION_LONG_AXIS_STARFIELD_XYZ: [f64; 3] = [0.0, 1.0, 0.0];
+/// Maximum angular tilt, in radians, of the generated region plane from the Galactic XY plane.
+pub const MAX_SYSTEM_POSITION_PLANE_TILT_RAD: f64 = 5.0 * std::f64::consts::PI / 180.0;
+
+/// Derive the deterministic small tilt that places the generated region near the Galactic plane.
+/// The returned quaternion maps region-local axes into the fixed galactic starfield frame. Its
+/// quarter-turn about Galactic Z puts the region's long axis along Galactic +Y, while the
+/// world-seeded tilt keeps its flattened plane within the configured angle of Galactic XY.
+pub fn system_position_distribution_rotation(world_seed: u64) -> StarfieldRotation {
+    let mut rng = ChaCha8Rng::seed_from_u64(derive_seed(
+        world_seed,
+        SYSTEM_POSITION_FRAME_DOMAIN,
+        0,
+        SYSTEM_POSITION_FRAME_DOMAIN_VERSION,
+    ));
+    let tilt_azimuth_rad = rng.random_range(0.0_f64..std::f64::consts::TAU);
+    let tilt_cosine = rng.random_range(MAX_SYSTEM_POSITION_PLANE_TILT_RAD.cos()..=1.0);
+    let half_tilt_rad = tilt_cosine.acos() * 0.5;
+    let half_tilt_sine = half_tilt_rad.sin();
+
+    let tilt = StarfieldRotation {
+        x: -tilt_azimuth_rad.sin() * half_tilt_sine,
+        y: tilt_azimuth_rad.cos() * half_tilt_sine,
+        z: 0.0,
+        w: half_tilt_rad.cos(),
+    };
+    let quarter_turn = std::f64::consts::FRAC_1_SQRT_2;
+
+    // Compose the world-frame tilt after a local-to-Galactic +90-degree Z rotation.
+    StarfieldRotation {
+        x: quarter_turn * (tilt.x + tilt.y),
+        y: quarter_turn * (tilt.y - tilt.x),
+        z: quarter_turn * tilt.w,
+        w: quarter_turn * tilt.w,
+    }
+}
 
 /// Build global placement, starfield data, and the complete generated system catalog.
 pub fn generate_global_universe(
@@ -39,7 +90,12 @@ pub fn generate_global_universe(
     let starfield_origin = StarfieldOriginPlacement {
         sol_to_origin_m: playable_region_placement.earth_to_center_m(),
     };
-    let starfield_seed = derive_seed(world_seed, STARFIELD_DATA_DOMAIN, 0);
+    let starfield_seed = derive_seed(
+        world_seed,
+        STARFIELD_DATA_DOMAIN,
+        0,
+        STARFIELD_DATA_DOMAIN_VERSION,
+    );
     let starfield = generate_starfield_at_origin(
         starfield_seed,
         settings.starfield_generation(),
@@ -67,6 +123,7 @@ pub fn generate_global_system_catalog(
         .map_err(GlobalCatalogGenerationError::InvalidSettings)?;
 
     let system_count = settings.system_count();
+    let position_distribution_rotation = system_position_distribution_rotation(world_seed);
     let mut records = Vec::new();
     records
         .try_reserve_exact(system_count as usize)
@@ -74,7 +131,12 @@ pub fn generate_global_system_catalog(
     let mut ids = BTreeSet::new();
 
     for catalog_index in 0..system_count {
-        let record = generate_record_for_index(world_seed, catalog_index, settings)?;
+        let record = generate_record_for_index(
+            world_seed,
+            catalog_index,
+            settings,
+            position_distribution_rotation,
+        )?;
         if !ids.insert(record.id()) {
             return Err(GlobalCatalogGenerationError::DuplicateGeneratedSystemId {
                 catalog_index,
@@ -103,16 +165,27 @@ pub fn generate_global_system_record(
         });
     }
 
-    generate_record_for_index(world_seed, catalog_index, settings)
+    generate_record_for_index(
+        world_seed,
+        catalog_index,
+        settings,
+        system_position_distribution_rotation(world_seed),
+    )
 }
 
 fn generate_record_for_index(
     world_seed: u64,
     catalog_index: u32,
     settings: GlobalUniverseSettings,
+    position_distribution_rotation: StarfieldRotation,
 ) -> Result<GlobalSystemRecord, GlobalCatalogGenerationError> {
     let id = system_id_for_index(world_seed, catalog_index);
-    let system_seed = derive_seed(world_seed, SYSTEM_CONTENT_DOMAIN, id.0);
+    let system_seed = derive_seed(
+        world_seed,
+        SYSTEM_CONTENT_DOMAIN,
+        id.0,
+        SYSTEM_CONTENT_DOMAIN_VERSION,
+    );
     let system =
         generate_system(id, system_seed, settings.system_generation()).map_err(|error| {
             GlobalCatalogGenerationError::SystemGeneration {
@@ -122,10 +195,27 @@ fn generate_record_for_index(
             }
         })?;
 
-    let mut placement_rng =
-        ChaCha8Rng::seed_from_u64(derive_seed(world_seed, SYSTEM_PLACEMENT_DOMAIN, id.0));
+    let mut placement_rng = ChaCha8Rng::seed_from_u64(derive_seed(
+        world_seed,
+        SYSTEM_PLACEMENT_DOMAIN,
+        id.0,
+        SYSTEM_PLACEMENT_DOMAIN_VERSION,
+    ));
     let bounds = settings.starfield_generation().bounds;
-    let position_m = sample_position_in_sphere(bounds.playable_radius_m, &mut placement_rng);
+    let region_local_position =
+        sample_position_in_ellipsoid(bounds.playable_radius_m, &mut placement_rng);
+    let position_offset = position_distribution_rotation
+        .system_to_starfield(StarfieldOffsetM::new(
+            region_local_position.x_m,
+            region_local_position.y_m,
+            region_local_position.z_m,
+        ))
+        .expect("world-seeded position-distribution rotation is normalized");
+    let position_m = StarfieldPositionM::new(
+        position_offset.x_m,
+        position_offset.y_m,
+        position_offset.z_m,
+    );
     let system_to_starfield_rotation = sample_uniform_rotation(&mut placement_rng);
     let localization =
         SystemLocalization::new(position_m, system_to_starfield_rotation).map_err(|error| {
@@ -146,13 +236,18 @@ fn generate_record_for_index(
 }
 
 fn system_id_for_index(world_seed: u64, catalog_index: u32) -> SystemId {
-    let id = derive_seed(world_seed, SYSTEM_ID_DOMAIN, u64::from(catalog_index));
+    let id = derive_seed(
+        world_seed,
+        SYSTEM_ID_DOMAIN,
+        u64::from(catalog_index),
+        SYSTEM_ID_DOMAIN_VERSION,
+    );
     SystemId(id.max(1))
 }
 
-fn derive_seed(world_seed: u64, domain: u64, stable_identity: u64) -> u64 {
+fn derive_seed(world_seed: u64, domain: u64, stable_identity: u64, domain_version: u32) -> u64 {
     mix64(
-        mix64(world_seed ^ 0x4d32_474c_4f42_414c ^ u64::from(GLOBAL_UNIVERSE_GENERATOR_VERSION))
+        mix64(world_seed ^ 0x4d32_474c_4f42_414c ^ u64::from(domain_version))
             ^ mix64(domain)
             ^ mix64(stable_identity),
     )
@@ -164,15 +259,23 @@ fn mix64(mut value: u64) -> u64 {
     value ^ (value >> 31)
 }
 
-fn sample_position_in_sphere(radius_m: f64, rng: &mut ChaCha8Rng) -> StarfieldPositionM {
+fn sample_position_in_ellipsoid(radius_m: f64, rng: &mut ChaCha8Rng) -> StarfieldPositionM {
     let z = rng.random_range(-1.0_f64..1.0);
     let azimuth_rad = rng.random_range(0.0_f64..std::f64::consts::TAU);
     let planar_scale = (1.0 - z * z).sqrt();
-    let radial_distance_m = radius_m * rng.random_range(0.0_f64..1.0).cbrt();
+    let radial_fraction = rng.random_range(0.0_f64..1.0).cbrt();
     StarfieldPositionM::new(
-        radial_distance_m * planar_scale * azimuth_rad.cos(),
-        radial_distance_m * planar_scale * azimuth_rad.sin(),
-        radial_distance_m * z,
+        radius_m
+            * SYSTEM_POSITION_SEMI_AXIS_FACTORS[0]
+            * radial_fraction
+            * planar_scale
+            * azimuth_rad.cos(),
+        radius_m
+            * SYSTEM_POSITION_SEMI_AXIS_FACTORS[1]
+            * radial_fraction
+            * planar_scale
+            * azimuth_rad.sin(),
+        radius_m * SYSTEM_POSITION_SEMI_AXIS_FACTORS[2] * radial_fraction * z,
     )
 }
 
@@ -196,8 +299,12 @@ fn sample_playable_region_placement(
     settings: GlobalUniverseSettings,
 ) -> Result<PlayableRegionPlacement, GlobalUniverseGenerationError> {
     let range = settings.starfield_generation().origin_distance_from_sol_m;
-    let mut rng =
-        ChaCha8Rng::seed_from_u64(derive_seed(world_seed, PLAYABLE_REGION_PLACEMENT_DOMAIN, 0));
+    let mut rng = ChaCha8Rng::seed_from_u64(derive_seed(
+        world_seed,
+        PLAYABLE_REGION_PLACEMENT_DOMAIN,
+        0,
+        PLAYABLE_REGION_DOMAIN_VERSION,
+    ));
     let angle_rad = rng.random_range(0.0_f64..std::f64::consts::TAU);
     let distance_m = if range.min_m == range.max_m {
         range.min_m

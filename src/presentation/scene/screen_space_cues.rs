@@ -16,12 +16,13 @@ use super::{
         SolarMappedMaterial, StarSurfaceMaterial, brown_dwarf_spectrum_color_srgb,
         central_object_presentation_input, star_presentation_input,
     },
+    interstellar_view::InterstellarViewState,
     navigation::vertical_fov,
     starfield_exposure::StarfieldExposureState,
     state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle},
     unresolved_visibility::is_inside_view_clip,
 };
-use crate::presentation::DisplayScale;
+use crate::presentation::{DisplayScale, actions::PresentationViewMode};
 use crate::universe::{
     ASTRONOMICAL_UNIT_M, BodyKind, BodyRecord, GeneratedSystemMetadata, SOLAR_LUMINOSITY_W,
 };
@@ -52,6 +53,7 @@ pub(super) fn update_screen_space_cues(
     window: PrimaryWindowSingle,
     cue_mesh: Single<&Mesh3d, With<ScreenSpaceCueMesh>>,
     metadata: Res<GeneratedSystemMetadata>,
+    view_state: Res<InterstellarViewState>,
     distant_sources: Res<DistantPointSourceRenderInputs>,
     mut exposure: ResMut<StarfieldExposureState>,
     body_records: Query<&BodyRecord>,
@@ -104,108 +106,114 @@ pub(super) fn update_screen_space_cues(
         tangent_half_fov,
     };
 
-    for body_index in 0..presentation.bodies.len() {
-        let body = &presentation.bodies[body_index];
-        let body_id = body.body_id;
-        let body_kind = body.kind;
-        let domain_entity = body.domain_entity;
-        let marker_alpha = body.unresolved_marker_alpha;
-        let projected_diameter_px = body.projected_diameter_px;
-        let stellar_point_cue_weight = body.stellar_point_cue_weight;
-        let stellar_mesh_emission_weight = body.stellar_mesh_emission_weight;
-        let star_surface_material = body.star_surface_material.clone();
-        let appearance_color_srgb = body.appearance.base_color_srgb;
-        let Some(&center) = presentation.display_positions.get(body_index) else {
-            continue;
-        };
-        let Some(&body_radius) = presentation.display_radii.get(body_index) else {
-            continue;
-        };
-        let depth = (center - camera_position).dot(camera_forward);
-        if !depth.is_finite() || depth <= 0.0 || !body_radius.is_finite() || body_radius <= 0.0 {
-            continue;
-        }
-        if !projected_diameter_px.is_finite() || projected_diameter_px <= 0.0 {
-            continue;
-        }
-        let clip_center = clip_from_world * center.extend(1.0);
-        if !is_inside_view_clip(clip_center) {
-            continue;
-        }
+    if view_state.mode != PresentationViewMode::Interstellar {
+        for body_index in 0..presentation.bodies.len() {
+            let body = &presentation.bodies[body_index];
+            let body_id = body.body_id;
+            let body_kind = body.kind;
+            let domain_entity = body.domain_entity;
+            let marker_alpha = body.unresolved_marker_alpha;
+            let projected_diameter_px = body.projected_diameter_px;
+            let stellar_point_cue_weight = body.stellar_point_cue_weight;
+            let stellar_mesh_emission_weight = body.stellar_mesh_emission_weight;
+            let star_surface_material = body.star_surface_material.clone();
+            let appearance_color_srgb = body.appearance.base_color_srgb;
+            let Some(&center) = presentation.display_positions.get(body_index) else {
+                continue;
+            };
+            let Some(&body_radius) = presentation.display_radii.get(body_index) else {
+                continue;
+            };
+            let depth = (center - camera_position).dot(camera_forward);
+            if !depth.is_finite() || depth <= 0.0 || !body_radius.is_finite() || body_radius <= 0.0
+            {
+                continue;
+            }
+            if !projected_diameter_px.is_finite() || projected_diameter_px <= 0.0 {
+                continue;
+            }
+            let clip_center = clip_from_world * center.extend(1.0);
+            if !is_inside_view_clip(clip_center) {
+                continue;
+            }
 
-        let is_luminous_center = matches!(
-            body_kind,
-            BodyKind::Star | BodyKind::BrownDwarf | BodyKind::WhiteDwarf | BodyKind::NeutronStar
-        );
-        let (cue_weight, cue_intensity, cue_color, cue_diameter_px) = if is_luminous_center {
-            let Ok(star_record) = body_records.get(domain_entity) else {
-                continue;
-            };
-            let Some((luminosity_w, emission_color_srgb)) =
-                point_source_cue_inputs(body_kind, metadata.seed, star_record)
-            else {
-                continue;
-            };
-            let display_distance = camera_position.distance(center);
-            let eclipse_visibility = stellar_point_visibility_from_camera(
-                body_index,
-                clip_to_screen(clip_center, viewport),
-                depth,
-                &presentation,
-                eclipse_view,
+            let is_luminous_center = matches!(
+                body_kind,
+                BodyKind::Star
+                    | BodyKind::BrownDwarf
+                    | BodyKind::WhiteDwarf
+                    | BodyKind::NeutronStar
             );
-            let visible_mesh_weight = stellar_mesh_emission_weight * eclipse_visibility;
-            if let Some(material_handle) = star_surface_material
-                && let Some(mut material) = star_materials.get_mut(&material_handle)
-            {
-                material.extension.params.lod.w = visible_mesh_weight;
-            }
-            if matches!(body_kind, BodyKind::BrownDwarf | BodyKind::NeutronStar)
-                && let Some(material_handle) = presentation.bodies[body_index].material.clone()
-                && let Some(mut material) = solar_materials.get_mut(&material_handle)
-            {
-                material.extension.params.illumination.z = visible_mesh_weight;
-            }
-            presentation.bodies[body_index].stellar_camera_visibility = eclipse_visibility;
-            presentation.bodies[body_index].stellar_mesh_emission_weight = visible_mesh_weight;
-            let intensity =
-                stellar_point_cue_intensity(luminosity_w, display_distance) * eclipse_visibility;
-            presentation.bodies[body_index].stellar_point_cue_linear_intensity = intensity;
-            if stellar_point_cue_weight <= 0.0 || intensity <= 0.0 {
-                continue;
-            }
-            (
-                stellar_point_cue_weight,
-                intensity,
-                linear_color(emission_color_srgb),
-                STAR_POINT_CUE_DIAMETER_PX,
-            )
-        } else {
-            if !marker_alpha.is_finite() || marker_alpha <= 0.0 {
-                continue;
-            }
-            (
-                marker_alpha,
-                1.0,
-                linear_color(appearance_color_srgb),
-                super::unresolved_visibility::UNRESOLVED_MARKER_DIAMETER_PX,
-            )
-        };
+            let (cue_weight, cue_intensity, cue_color, cue_diameter_px) = if is_luminous_center {
+                let Ok(star_record) = body_records.get(domain_entity) else {
+                    continue;
+                };
+                let Some((luminosity_w, emission_color_srgb)) =
+                    point_source_cue_inputs(body_kind, metadata.seed, star_record)
+                else {
+                    continue;
+                };
+                let display_distance = camera_position.distance(center);
+                let eclipse_visibility = stellar_point_visibility_from_camera(
+                    body_index,
+                    clip_to_screen(clip_center, viewport),
+                    depth,
+                    &presentation,
+                    eclipse_view,
+                );
+                let visible_mesh_weight = stellar_mesh_emission_weight * eclipse_visibility;
+                if let Some(material_handle) = star_surface_material
+                    && let Some(mut material) = star_materials.get_mut(&material_handle)
+                {
+                    material.extension.params.lod.w = visible_mesh_weight;
+                }
+                if matches!(body_kind, BodyKind::BrownDwarf | BodyKind::NeutronStar)
+                    && let Some(material_handle) = presentation.bodies[body_index].material.clone()
+                    && let Some(mut material) = solar_materials.get_mut(&material_handle)
+                {
+                    material.extension.params.illumination.z = visible_mesh_weight;
+                }
+                presentation.bodies[body_index].stellar_camera_visibility = eclipse_visibility;
+                presentation.bodies[body_index].stellar_mesh_emission_weight = visible_mesh_weight;
+                let intensity = stellar_point_cue_intensity(luminosity_w, display_distance)
+                    * eclipse_visibility;
+                presentation.bodies[body_index].stellar_point_cue_linear_intensity = intensity;
+                if stellar_point_cue_weight <= 0.0 || intensity <= 0.0 {
+                    continue;
+                }
+                (
+                    stellar_point_cue_weight,
+                    intensity,
+                    linear_color(emission_color_srgb),
+                    STAR_POINT_CUE_DIAMETER_PX,
+                )
+            } else {
+                if !marker_alpha.is_finite() || marker_alpha <= 0.0 {
+                    continue;
+                }
+                (
+                    marker_alpha,
+                    1.0,
+                    linear_color(appearance_color_srgb),
+                    super::unresolved_visibility::UNRESOLVED_MARKER_DIAMETER_PX,
+                )
+            };
 
-        let Some(to_camera) = (camera_position - center).try_normalize() else {
-            continue;
-        };
-        let marker_center = center + to_camera * (body_radius * 1.05 + depth * 1.0e-5);
-        let Some(input) = PointSourceRenderInput::new(
-            PointSourceIdentity::SystemBody(body_id),
-            marker_center,
-            cue_color,
-            cue_weight * cue_intensity,
-            cue_diameter_px,
-        ) else {
-            continue;
-        };
-        append_point_source_cue(input, cue_view, &mut scratch);
+            let Some(to_camera) = (camera_position - center).try_normalize() else {
+                continue;
+            };
+            let marker_center = center + to_camera * (body_radius * 1.05 + depth * 1.0e-5);
+            let Some(input) = PointSourceRenderInput::new(
+                PointSourceIdentity::SystemBody(body_id),
+                marker_center,
+                cue_color,
+                cue_weight * cue_intensity,
+                cue_diameter_px,
+            ) else {
+                continue;
+            };
+            append_point_source_cue(input, cue_view, &mut scratch);
+        }
     }
 
     let mut rendered_distant_cues = 0;

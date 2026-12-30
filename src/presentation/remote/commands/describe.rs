@@ -2,7 +2,7 @@ use bevy::ecs::system::In;
 use serde_json::{Value, json};
 
 use super::super::super::actions::ACTION_SCHEMA_VERSION;
-use super::super::MAX_GLOBAL_CATALOG_QUERY_COUNT;
+use super::super::{MAX_GLOBAL_CATALOG_QUERY_COUNT, MAX_MARKER_QUERY_COUNT};
 use crate::universe::{DEFAULT_GLOBAL_SYSTEM_COUNT, MAX_GLOBAL_SYSTEM_COUNT};
 mod presentation_schema;
 use super::super::super::scene::{
@@ -161,7 +161,7 @@ pub(in crate::presentation::remote) fn describe(
             },
             "game.inspect": {
                 "params": {"schema_version": ACTION_SCHEMA_VERSION},
-                "result": "read-only scene and camera/navigation state, including the dynamic overview maximum zoom distance and whether overview is at that limit; UI-overlay mode and visibility, potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
+                "result": "read-only scene and camera/navigation state, including active system/interstellar presentation view, dynamic overview maximum zoom distance and whether overview is at that limit; UI-overlay mode and visibility, potential-habitability summaries; per-body unresolved reflected-light marker estimates; generation provenance; physical values, overrides, spin, orbit, accretion-disk source/radii/power, minor-body shape and mesh-cache state; minor-body close-up context and shared render origin; ring profiles; and ring presentation clock"
             },
             "game.universe": {
                 "params": {
@@ -170,6 +170,15 @@ pub(in crate::presentation::remote) fn describe(
                     "catalog_count": format!("optional number of system summaries, defaults to 32 and is bounded to 1 through {MAX_GLOBAL_CATALOG_QUERY_COUNT}")
                 },
                 "result": format!("read-only world seed/settings, default development population {DEFAULT_GLOBAL_SYSTEM_COUNT}, hard maximum system count {MAX_GLOBAL_SYSTEM_COUNT}, aggregate record/work estimates and budgets, Earth-relative playable-region placement, starfield provenance, active stable SystemId, and a bounded catalog page with each system's global localization and system-local body/frame identities and counts")
+            },
+            "game.markers": {
+                "params": {
+                    "schema_version": ACTION_SCHEMA_VERSION,
+                    "marker_start": "optional stable-SystemId-sorted marker offset, defaults to 0",
+                    "marker_count": format!("optional number of marker derivations, defaults to 32 and is bounded to 1 through {MAX_MARKER_QUERY_COUNT}"),
+                    "measure_pick_at_view_center": "optional boolean, defaults to false; measures one read-only hit test through the current interstellar camera at viewport center"
+                },
+                "result": "read-only presentation view, selected system identity, current interstellar camera pose, and a bounded page of generated marker placements and center appearance/composition derivation; optionally includes a center-pick timing sample"
             },
             "game.habitability": {
                 "params": {
@@ -199,7 +208,8 @@ pub(in crate::presentation::remote) fn describe(
             "regenerate_minor_body_appearance",
             "return_to_overview", "clear_selection", "toggle_ui_overlays", "toggle_habitability_overlay", "cycle_scale_mode",
             "cycle_simulation_speed", "cycle_cloud_wind_speed_multiplier",
-            "set_scale_mode", "pause_time", "resume_time", "set_simulation_time",
+            "set_scale_mode", "set_view_mode", "select_system", "clear_system_selection",
+            "pause_time", "resume_time", "set_simulation_time",
             "set_ambient_light", "set_body_mass", "set_body_radius",
             "set_star_luminosity", "set_body_spin", "set_body_orbit",
             "set_frame_orbit", "set_frame_pair_orbit", "regenerate_system",
@@ -215,6 +225,7 @@ pub(in crate::presentation::remote) fn describe(
             "J": "when a minor moon is fully focused, replace its procedural shape and surface appearance with a new seeded variant",
             "R": "generate a new complete system from the default generation config and an operating-system-random seed; replaces the current system and returns the camera to overview",
             "G": "rebuild the global universe from an operating-system-random world seed and the currently installed global settings; replaces the active system and starfield data",
+            "M": "switch instantly between system and interstellar views; returning from interstellar installs the selected generated system when one is selected, preserving simulation time",
             "Space": "pause or resume the simulation without changing the selected speed"
         },
         "physical_units": {
