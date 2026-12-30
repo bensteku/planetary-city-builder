@@ -10,10 +10,14 @@ use super::super::{
         DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION,
         INTERSTELLAR_DISPLAY_UNITS_AT_REFERENCE_DISTANCE, INTERSTELLAR_DISTANCE_PRESENTATION_SCALE,
         INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE, INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
-        INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, InterstellarViewState,
-        MAX_INTERSTELLAR_RADIUS_DISPLAY_UNITS, STAR_POINT_CUE_DIAMETER_PX,
-        SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS, SystemCamera, SystemCenterMarkerComponent,
-        SystemCenterMarkerComposition, SystemMarker, pick_system_marker,
+        INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
+        INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES,
+        INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS,
+        INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU, INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND,
+        InterstellarTransitionDriver, InterstellarViewState, MAX_INTERSTELLAR_RADIUS_DISPLAY_UNITS,
+        STAR_POINT_CUE_DIAMETER_PX, SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS, SystemCamera,
+        SystemCenterMarkerComponent, SystemCenterMarkerComposition, SystemMarker,
+        pick_system_marker,
     },
 };
 use super::rejected;
@@ -109,10 +113,40 @@ pub(super) fn query_interstellar_markers(
             "distance_display_units": camera.distance_du
         })
     });
+    let system_lock = view_state.system_lock().map(|lock| {
+        json!({
+            "system_id": lock.system_id.0,
+            "selection_source": lock.source.as_str(),
+            "center_distance_viewport_heights": lock.center_distance_viewport_heights,
+            "approach_progress": lock.approach_progress,
+            "marker_opacity": lock.marker_opacity(),
+            "pending_wheel_steps": lock.pending_wheel_steps,
+            "driver": lock.driver.map(InterstellarTransitionDriver::as_str)
+        })
+    });
+    let soft_acquisition = view_state.soft_acquisition().map(|acquisition| {
+        json!({
+            "system_id": acquisition.system_id.0,
+            "selection_source": acquisition.source.as_str(),
+            "center_distance_viewport_heights": acquisition.center_distance_viewport_heights,
+            "aim_progress": acquisition.aim_progress,
+            "aim_goal_progress": acquisition.aim_goal_progress
+        })
+    });
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
         "view_mode": view_state.mode().as_str(),
         "selected_system_id": view_state.selected_system_id().map(|system_id| system_id.0),
+        "selected_system_selection_source": view_state.selected_system_source().map(|source| source.as_str()),
+        "system_lock_distance_display_units": INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
+        "system_lock": system_lock,
+        "soft_acquisition": soft_acquisition,
+        "system_acquisition_tuning": {
+            "distance_band_outer_display_units": INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
+            "capture_radius_viewport_heights": INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS,
+            "aim_response_per_second": INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND,
+            "maximum_projection_samples_per_zoom": INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES
+        },
         "catalog_system_count": catalog_system_count,
         "selectable_marker_count": markers.len(),
         "marker_envelope_radius_display_units": SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS,

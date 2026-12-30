@@ -132,6 +132,8 @@ pub(in crate::presentation::scene) fn apply_game_action(
             GameAction::ZoomCamera { wheel_steps } => {
                 view_state.zoom_camera(
                     wheel_steps,
+                    camera,
+                    logical_viewport,
                     vertical_fov(projection),
                     physical_viewport.x / physical_viewport.y.max(1.0),
                 );
@@ -297,6 +299,9 @@ pub(in crate::presentation::scene) fn apply_game_action(
         }
         GameAction::SetViewMode { mode } => view_state.set_mode(mode),
         GameAction::SelectSystem { system_id } => {
+            if view_state.system_lock().is_some() {
+                return Err("system selection cannot change while a system is locked".to_owned());
+            }
             if global_universe.is_none_or(|universe| universe.system(system_id).is_none()) {
                 return Err(format!(
                     "system {system_id:?} does not exist in the generated catalog"
@@ -308,7 +313,13 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 ));
             }
         }
-        GameAction::ClearSystemSelection => view_state.clear_system_selection(),
+        GameAction::ClearSystemSelection => {
+            if !view_state.clear_system_selection() {
+                return Err(
+                    "system selection cannot be cleared while a system is locked".to_owned(),
+                );
+            }
+        }
         GameAction::TogglePause => {
             let paused = !clock.is_paused();
             clock.set_paused(paused);

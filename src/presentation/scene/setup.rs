@@ -6,7 +6,7 @@ use super::{
         MinorBodyShapeMeshCache, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
     gizmo_overlay,
-    interstellar_view::INTERSTELLAR_OVERLAY_RENDER_LAYER,
+    interstellar_view::{self, INTERSTELLAR_OVERLAY_RENDER_LAYER},
     screen_space_cues::spawn_screen_space_cue_mesh,
     starfield_layers,
     starfield_view::StarfieldViewConfig,
@@ -101,6 +101,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         Transform::default(),
         Visibility::Hidden,
     ));
+    interstellar_view::spawn_locked_system_indicator(&mut commands, &mut gizmo_assets);
 
     let camera_transform = CameraPose::overview_default().transform(bevy::math::DVec3::ZERO);
     let camera_projection = Projection::default();

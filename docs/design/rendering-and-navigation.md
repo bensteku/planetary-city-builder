@@ -47,3 +47,7 @@ This arrangement currently covers world-space selection and orbit indicators, no
 
 Current system-view references: [overlay camera and layer configuration](../../src/presentation/scene/gizmo_overlay.rs), [scene camera and selection-layer setup](../../src/presentation/scene/setup.rs), [orbit gizmo group use](../../src/presentation/scene/orbit_visuals.rs), and [black-hole post-processing](../../src/presentation/scene/black_hole_lensing/render.rs).
 
+### 7.6 Interstellar target cues
+
+Interstellar soft aiming can be made more explicit with an optional, temporary crosshair that fades in when a provisional system target is acquired and fades away as the formal lock or cross-view transition takes over. Treat it as a presentation cue only; target acquisition and camera behavior must work without it.
+

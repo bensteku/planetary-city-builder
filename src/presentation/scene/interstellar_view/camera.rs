@@ -50,23 +50,63 @@ impl InterstellarCamera {
         vertical_fov_rad: f32,
         aspect_ratio: f32,
     ) -> (Transform, f32) {
-        let pose = self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
-        let target = pose.target_du.as_vec3();
-        let distance = pose.distance_du as f32;
-        let (sin_yaw, cos_yaw) = (pose.yaw_rad as f32).sin_cos();
-        let (sin_pitch, cos_pitch) = (pose.pitch_rad as f32).sin_cos();
-        let offset = Vec3::new(
-            distance * cos_pitch * cos_yaw,
-            distance * cos_pitch * sin_yaw,
-            distance * sin_pitch,
-        );
-        let transform = Transform::from_translation(target + offset)
-            .looking_at(target, GALACTIC_NORTH_CAMERA_UP);
+        let pose = *self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
+        let transform = transform_from_pose(pose);
         let far_plane = (pose.distance_du
             + catalog_extent_du
             + pose.target_du.length()
             + CAMERA_FRAME_MARGIN_DU) as f32;
         (transform, far_plane)
+    }
+
+    pub(super) fn transform_at_distance(
+        &mut self,
+        distance_du: f64,
+        catalog_extent_du: f64,
+        vertical_fov_rad: f32,
+        aspect_ratio: f32,
+    ) -> Transform {
+        let mut pose = *self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
+        pose.distance_du = distance_du;
+        transform_from_pose(pose)
+    }
+
+    pub(super) fn distance_after_zoom(
+        &mut self,
+        wheel_steps: f32,
+        catalog_extent_du: f64,
+        vertical_fov_rad: f32,
+        aspect_ratio: f32,
+    ) -> f64 {
+        let pose = self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
+        (pose.distance_du * (-f64::from(wheel_steps) * MOUSE_ZOOM_LOG_STEP).exp())
+            .clamp(MIN_CAMERA_DISTANCE_DU, MAX_CAMERA_DISTANCE_DU)
+    }
+
+    pub(super) fn current_distance_du(
+        &mut self,
+        catalog_extent_du: f64,
+        vertical_fov_rad: f32,
+        aspect_ratio: f32,
+    ) -> f64 {
+        self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio)
+            .distance_du
+    }
+
+    pub(super) fn current_target_du(
+        &mut self,
+        catalog_extent_du: f64,
+        vertical_fov_rad: f32,
+        aspect_ratio: f32,
+    ) -> DVec3 {
+        self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio)
+            .target_du
+    }
+
+    pub(super) fn set_target_du(&mut self, target_du: DVec3) {
+        if let Some(pose) = &mut self.pose {
+            pose.target_du = target_du.clamp_length_max(MAX_CAMERA_TARGET_RADIUS_DU);
+        }
     }
 
     pub(super) fn orbit(
@@ -137,6 +177,37 @@ impl InterstellarCamera {
         .clamp(MIN_CAMERA_DISTANCE_DU, MAX_CAMERA_DISTANCE_DU);
     }
 
+    pub(super) fn zoom_to_system_lock(
+        &mut self,
+        wheel_steps: f32,
+        catalog_extent_du: f64,
+        vertical_fov_rad: f32,
+        aspect_ratio: f32,
+        lock_distance_du: f64,
+    ) -> Option<f32> {
+        let pose = self.ensure_pose(catalog_extent_du, vertical_fov_rad, aspect_ratio);
+        let requested_distance_du = (pose.distance_du
+            * (-f64::from(wheel_steps) * MOUSE_ZOOM_LOG_STEP).exp())
+        .clamp(MIN_CAMERA_DISTANCE_DU, MAX_CAMERA_DISTANCE_DU);
+
+        if wheel_steps <= 0.0 {
+            pose.distance_du = requested_distance_du;
+            return None;
+        }
+        if pose.distance_du <= lock_distance_du {
+            pose.distance_du = lock_distance_du;
+            return Some(wheel_steps);
+        }
+        if requested_distance_du > lock_distance_du {
+            pose.distance_du = requested_distance_du;
+            return None;
+        }
+
+        let steps_to_threshold = (pose.distance_du / lock_distance_du).ln() / MOUSE_ZOOM_LOG_STEP;
+        pose.distance_du = lock_distance_du;
+        Some((f64::from(wheel_steps) - steps_to_threshold).max(0.0) as f32)
+    }
+
     #[cfg(any(feature = "dev-control", test))]
     pub(super) fn snapshot(&self) -> Option<InterstellarCameraSnapshot> {
         self.pose.map(|pose| InterstellarCameraSnapshot {
@@ -173,6 +244,19 @@ impl InterstellarCamera {
             .as_mut()
             .expect("interstellar camera pose initialized")
     }
+}
+
+fn transform_from_pose(pose: InterstellarCameraPose) -> Transform {
+    let target = pose.target_du.as_vec3();
+    let distance = pose.distance_du as f32;
+    let (sin_yaw, cos_yaw) = (pose.yaw_rad as f32).sin_cos();
+    let (sin_pitch, cos_pitch) = (pose.pitch_rad as f32).sin_cos();
+    let offset = Vec3::new(
+        distance * cos_pitch * cos_yaw,
+        distance * cos_pitch * sin_yaw,
+        distance * sin_pitch,
+    );
+    Transform::from_translation(target + offset).looking_at(target, GALACTIC_NORTH_CAMERA_UP)
 }
 
 fn fitted_camera_distance(catalog_extent_du: f64, vertical_fov_rad: f32, aspect_ratio: f32) -> f64 {

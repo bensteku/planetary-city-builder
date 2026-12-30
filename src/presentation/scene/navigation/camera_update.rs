@@ -20,6 +20,7 @@ use bevy::prelude::*;
 const INTERSTELLAR_SELECTION_RING_ENVELOPE_SCALE: f32 = 1.6;
 
 pub(in crate::presentation::scene) fn update_navigation_camera(
+    time: Res<Time<Real>>,
     display_scale: Res<DisplayScale>,
     mut navigation: ResMut<NavigationState>,
     mut presentation: ResMut<PresentationState>,
@@ -42,6 +43,15 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
             _ => std::f32::consts::FRAC_PI_4,
         };
         let aspect_ratio = viewport.x.max(1) as f32 / viewport.y.max(1) as f32;
+        view_state.update_soft_acquisition_aim(
+            &camera,
+            camera
+                .logical_viewport_size()
+                .unwrap_or(Vec2::new(1280.0, 720.0)),
+            time.delta_secs(),
+            vertical_fov,
+            aspect_ratio,
+        );
         let (interstellar_transform, far_plane) =
             view_state.camera_transform(vertical_fov, aspect_ratio);
         presentation.render_frame.camera_local_transform = interstellar_transform;

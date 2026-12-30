@@ -106,12 +106,7 @@ pub(in crate::presentation::scene) fn synchronize_marker_catalog(
     let catalog_prepare_ms = prepare_started.elapsed().as_secs_f64() * 1_000.0;
     #[cfg(feature = "dev-control")]
     let proxy_command_build_started = Instant::now();
-    if view_state
-        .selected_system_id()
-        .is_some_and(|selected| !prepared.iter().any(|marker| marker.system_id == selected))
-    {
-        view_state.clear_system_selection();
-    }
+    view_state.handle_marker_catalog_rebuild(&prepared);
     view_state.marker_records = prepared;
     view_state.reset_camera();
     let (center_du, extent_du) = catalog_bounds(&view_state.marker_records);

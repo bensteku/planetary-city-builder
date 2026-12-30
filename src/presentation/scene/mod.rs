@@ -137,6 +137,10 @@ pub(in crate::presentation) use interstellar_view::{
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use interstellar_view::{
+    INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
+    INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES,
+    INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS, INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
+    INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND, InterstellarTransitionDriver,
     InterstellarViewState, SystemMarkerDerivation,
 };
 pub(super) use ring_motion::RingMotionClock;
@@ -271,6 +275,7 @@ impl Plugin for SystemScenePlugin {
                 pulsar_beam_update::update_pulsar_beams,
                 orbit_visuals::update_orbit_visuals,
                 navigation::update_navigation_camera,
+                interstellar_view::update_locked_system_indicator,
                 habitability_overlay::update_habitability_overlay,
                 ring_visuals::update_ring_proxies,
             )
