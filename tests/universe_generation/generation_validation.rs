@@ -14,7 +14,14 @@ fn different_seed_changes_the_generated_model() {
 fn default_generation_succeeds_within_bounds_for_many_seeds() {
     for seed in 0..128 {
         let system = generated(seed);
-        assert_eq!(system.bodies[0].kind, BodyKind::Star);
+        assert!(matches!(
+            system.bodies[0].kind,
+            BodyKind::Star
+                | BodyKind::BrownDwarf
+                | BodyKind::WhiteDwarf
+                | BodyKind::NeutronStar
+                | BodyKind::BlackHole
+        ));
         assert!(
             system.bodies.len()
                 <= usize::from(planetary_city_builder::universe::MAX_STARS)

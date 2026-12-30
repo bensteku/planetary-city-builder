@@ -117,6 +117,7 @@ pub(super) fn inspect_scene(
                     .get(index)
                     .copied()
                     .unwrap_or(body.presentation_radius),
+                body.accretion_disk_outer_radius_display_units(),
             );
             let star_visual_effects = body.star_atmosphere.as_ref().map(|effects| {
                 let activity_json = star_input.map(|star| {

@@ -16,8 +16,8 @@ const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum PresentationViewMode {
-    #[default]
     System,
+    #[default]
     Interstellar,
 }
 

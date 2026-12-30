@@ -24,17 +24,17 @@ pub(super) fn update_accretion_disks(
         let Some(display_position) = presentation.display_positions.get(index).copied() else {
             continue;
         };
-        let Some(source_radius) = presentation.display_radii.get(index).copied() else {
+        let Some(disk_state) = body.accretion_disk else {
             continue;
         };
-        let pole = DVec3::from_array(body.spin.pole_system);
+        let outer_radius = disk.outer_radius_display_units;
+        if !outer_radius.is_finite() || outer_radius <= 0.0 {
+            continue;
+        }
+        let pole = DVec3::from_array(disk_state.pole_system);
         if !pole.is_finite() || pole.length_squared() <= f64::EPSILON {
             continue;
         }
-
-        let outer_radius = disk
-            .profile
-            .outer_radius_display_units(presentation.system_pan_radius, source_radius);
         let orientation = DQuat::from_rotation_arc(DVec3::Z, pole.normalize());
         let rotation = Quat::from_xyzw(
             orientation.x as f32,

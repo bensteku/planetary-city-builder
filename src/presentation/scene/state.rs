@@ -226,6 +226,15 @@ pub(in crate::presentation) struct PresentationBody {
     pub(in crate::presentation) star_atmosphere: Option<StarAtmospherePresentation>,
 }
 
+impl PresentationBody {
+    #[cfg_attr(not(feature = "dev-control"), allow(dead_code))]
+    pub(in crate::presentation) fn accretion_disk_outer_radius_display_units(&self) -> Option<f32> {
+        self.accretion_disk
+            .as_ref()
+            .map(|disk| disk.outer_radius_display_units)
+    }
+}
+
 #[derive(Clone)]
 pub(in crate::presentation::scene) struct PulsarBeamPresentation {
     pub(in crate::presentation::scene) proxy_entity: Entity,
@@ -237,6 +246,8 @@ pub(in crate::presentation::scene) struct AccretionDiskPresentation {
     pub(in crate::presentation::scene) proxy_entity: Entity,
     pub(in crate::presentation::scene) material: Handle<AccretionDiskMaterial>,
     pub(in crate::presentation::scene) profile: AccretionDiskVisualProfile,
+    /// Scale-aware visible outer radius, refreshed with system positions each frame.
+    pub(in crate::presentation::scene) outer_radius_display_units: f32,
 }
 
 #[derive(Clone)]

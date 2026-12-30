@@ -175,15 +175,12 @@ fn update_starfield_exposure(
             .accretion_disk
             .as_ref()
             .map(|disk| {
-                let source_radius = presentation
-                    .display_radii
-                    .get(body_index)
-                    .copied()
-                    .unwrap_or(body.presentation_radius);
-                let outer_radius = disk
-                    .profile
-                    .outer_radius_display_units(presentation.system_pan_radius, source_radius);
-                display_radius_to_pixels(outer_radius, depth, viewport.y, tangent_half_fov)
+                display_radius_to_pixels(
+                    disk.outer_radius_display_units,
+                    depth,
+                    viewport.y,
+                    tangent_half_fov,
+                )
             })
             .unwrap_or(0.0);
         let radius_px = body_radius_px.max(disk_radius_px).max(0.5);

@@ -145,6 +145,15 @@ pub(super) fn spawn_central_object_marker(
             ));
         }
         if let Some(profile) = AccretionDiskVisualProfile::from_central_object(central_input) {
+            let disk_rotation = central_input.accretion_disk.map_or(Quat::IDENTITY, |disk| {
+                let pole = Vec3::new(
+                    disk.pole_system[0] as f32,
+                    disk.pole_system[1] as f32,
+                    disk.pole_system[2] as f32,
+                )
+                .normalize_or_zero();
+                Quat::from_rotation_arc(Vec3::Z, pole)
+            });
             let disk = spawn_accretion_disk_proxy(
                 commands,
                 assets.sphere_meshes.accretion_disk_topology.clone(),
@@ -155,7 +164,11 @@ pub(super) fn spawn_central_object_marker(
             material_cache.accretion_disks.push(disk.material.clone());
             commands.entity(disk.proxy_entity).insert((
                 RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
-                Transform::from_scale(Vec3::splat(MINIATURE_ACCRETION_DISK_EXTENT_IN_BODY_RADII)),
+                Transform {
+                    rotation: disk_rotation,
+                    scale: Vec3::splat(MINIATURE_ACCRETION_DISK_EXTENT_IN_BODY_RADII),
+                    ..default()
+                },
                 ChildOf(entity),
             ));
         }

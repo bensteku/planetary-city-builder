@@ -27,5 +27,6 @@ pub(super) fn spawn_accretion_disk_proxy(
         proxy_entity,
         material,
         profile,
+        outer_radius_display_units: 0.0,
     }
 }

@@ -120,9 +120,7 @@ fn update_settings(
         }
         let ndc = clip_center.truncate() / clip_center.w;
         let screen_center = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-        let outer_radius = disk
-            .profile
-            .outer_radius_display_units(presentation.system_pan_radius, source_radius);
+        let outer_radius = disk.outer_radius_display_units;
         let radius_factor = (disk.profile.shadow_radius_fraction.sqrt()
             * SCREEN_LENS_RADIUS_FACTOR)
             .clamp(MIN_SCREEN_LENS_RADIUS_FACTOR, MAX_SCREEN_LENS_RADIUS_FACTOR);

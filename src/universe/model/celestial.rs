@@ -58,6 +58,10 @@ impl BodyKind {
 #[serde(deny_unknown_fields)]
 pub struct AccretionDiskState {
     pub source: AccretionDiskSource,
+    /// Generated disk angular-momentum axis in the system reference frame.
+    /// Older snapshots without this field use the system reference-plane normal.
+    #[serde(default = "default_accretion_disk_pole_system")]
+    pub pole_system: [f64; 3],
     /// Physical inner edge in meters. This is separate from the rendered disk envelope.
     pub inner_radius_m: f64,
     /// Physical outer edge in meters. This defines the disk's planetary interaction zone.
@@ -74,13 +78,20 @@ pub enum AccretionDiskSource {
 
 impl AccretionDiskState {
     pub fn is_valid(self) -> bool {
-        self.inner_radius_m.is_finite()
+        let pole = bevy::math::DVec3::from_array(self.pole_system);
+        pole.is_finite()
+            && (pole.length_squared() - 1.0).abs() <= 1.0e-10
+            && self.inner_radius_m.is_finite()
             && self.inner_radius_m > 0.0
             && self.outer_radius_m.is_finite()
             && self.outer_radius_m > self.inner_radius_m
             && self.bolometric_luminosity_w.is_finite()
             && self.bolometric_luminosity_w > 0.0
     }
+}
+
+fn default_accretion_disk_pole_system() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
 }
 
 /// Durable input to deterministic minor-body mesh and surface-appearance generation.

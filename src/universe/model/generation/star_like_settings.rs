@@ -67,8 +67,12 @@ pub struct AccretionDiskGenerationSettings {
     pub neutron_star_outer_radius_m: ValueRange,
     pub black_hole_outer_radius_gravitational_radii: ValueRange,
     pub black_hole_ambient_capture_probability: f64,
-    /// Multiplier from the physical disk outer edge to the excluded orbital radius.
+    /// Multiplier on the physical disk outer edge before adding the generated planet radius.
     pub planet_clearance_multiplier: f64,
+    /// Chance that a disk normal is sampled near the system reference-plane normal.
+    pub system_plane_alignment_probability: f64,
+    /// Maximum tilt for aligned disk-normal draws, in radians.
+    pub system_plane_alignment_max_tilt_rad: f64,
 }
 
 impl Default for AccretionDiskGenerationSettings {
@@ -81,6 +85,8 @@ impl Default for AccretionDiskGenerationSettings {
             black_hole_outer_radius_gravitational_radii: ValueRange::new(1.0e3, 1.0e5),
             black_hole_ambient_capture_probability: 0.5,
             planet_clearance_multiplier: 1.5,
+            system_plane_alignment_probability: 0.75,
+            system_plane_alignment_max_tilt_rad: 15.0_f64.to_radians(),
         }
     }
 }
@@ -129,6 +135,18 @@ impl AccretionDiskGenerationSettings {
         {
             return Err(GenerationConfigError::InvalidAccretionDiskSetting {
                 name: "planet clearance multiplier",
+            });
+        }
+        validate_probability(
+            "accretion-disk system-plane alignment",
+            self.system_plane_alignment_probability,
+        )?;
+        if !self.system_plane_alignment_max_tilt_rad.is_finite()
+            || !(0.0..=std::f64::consts::FRAC_PI_2)
+                .contains(&self.system_plane_alignment_max_tilt_rad)
+        {
+            return Err(GenerationConfigError::InvalidAccretionDiskSetting {
+                name: "system-plane alignment maximum tilt",
             });
         }
         Ok(())

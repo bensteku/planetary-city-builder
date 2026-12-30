@@ -19,8 +19,13 @@ pub(in crate::universe::generation) fn enumerate_orbit_families(
             let mut radius_range_m = settings.planet_orbit_radius_m;
             let mut maximum_planet_count = settings.planet_count.max;
             if let Some(disk) = star.accretion_disk {
-                let clearance_radius_m =
-                    disk.outer_radius_m * settings.accretion_disks.planet_clearance_multiplier;
+                let maximum_planet_radius_m = settings
+                    .rocky_planet_radius_m
+                    .max
+                    .max(settings.gas_giant_radius_m.max);
+                let clearance_radius_m = disk.outer_radius_m
+                    * settings.accretion_disks.planet_clearance_multiplier
+                    + maximum_planet_radius_m;
                 let minimum_axis_m = clearance_radius_m / (1.0 - settings.planet_eccentricity.max);
                 if !minimum_axis_m.is_finite() || minimum_axis_m > radius_range_m.max {
                     return candidates;

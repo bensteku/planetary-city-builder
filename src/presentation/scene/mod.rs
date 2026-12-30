@@ -1,3 +1,4 @@
+mod accretion_disk_extent;
 mod accretion_disk_setup;
 mod accretion_disk_update;
 mod action_application;

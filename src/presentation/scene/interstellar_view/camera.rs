@@ -13,8 +13,8 @@ const CAMERA_FRAME_MARGIN_DU: f64 = 2.0;
 pub(in crate::presentation) const INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION: f64 = 0.80;
 /// Startup camera begins on the anti-core side and looks toward Galactic +X.
 const DEFAULT_CAMERA_YAW_RAD: f64 = std::f64::consts::PI;
-/// Elevation above the Galactic XY plane; 45 degrees keeps both plane and core in view.
-const DEFAULT_CAMERA_PITCH_RAD: f64 = std::f64::consts::FRAC_PI_4;
+/// Elevation above the Galactic XY plane; 20 degrees favors the coreward horizon view.
+const DEFAULT_CAMERA_PITCH_RAD: f64 = 20.0 * std::f64::consts::PI / 180.0;
 const GALACTIC_NORTH_CAMERA_UP: Vec3 = Vec3::Z;
 const ORBIT_PITCH_LIMIT_RAD: f64 = 1.45;
 const MOUSE_ZOOM_LOG_STEP: f64 = 0.18;

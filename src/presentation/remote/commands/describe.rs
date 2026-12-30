@@ -366,7 +366,7 @@ pub(in crate::presentation::remote) fn describe(
         "stellar_inspection_schema": {
             "system.stellar_population": "normalized population weights used for the current generated system",
             "system.star_like_object_weights": "normalized game-population weights used for single-center kind selection",
-            "system.accretion_disks": "resolved physical disk-generation settings, including presence, source, luminosity, extent and planet-clearance priors",
+            "system.accretion_disks": "resolved disk presence, source, luminosity, extent, planet-surface clearance, and system-plane alignment priors",
             "system.stellar_reference_data_version": "version of embedded stellar reference data and interpolation rules",
             "system.generator_version": "version of deterministic system-generation behavior, including the population-selection algorithm"
         },

@@ -10,16 +10,21 @@ pub(super) fn central_object_presentation_json(
     elapsed_seconds: f64,
     system_pan_radius_display_units: f32,
     presentation_radius_display_units: f32,
+    rendered_disk_outer_radius_display_units: Option<f32>,
 ) -> Option<Value> {
     input.map(|object| {
         let accretion_disk_visual = AccretionDiskVisualProfile::from_central_object(object).map(
             |profile| {
-                let outer_radius_display_units = profile.outer_radius_display_units(
-                    system_pan_radius_display_units,
-                    presentation_radius_display_units,
-                );
+                let outer_radius_display_units = rendered_disk_outer_radius_display_units
+                    .unwrap_or_else(|| {
+                        profile.outer_radius_display_units(
+                            system_pan_radius_display_units,
+                            presentation_radius_display_units,
+                        )
+                    });
                 json!({
                     "visual_profile_seed": profile.seed,
+                    "disk_plane_normal_system": object.accretion_disk.map(|disk| disk.pole_system),
                     "outer_radius_display_units": outer_radius_display_units,
                     "inner_radius_display_units": profile.inner_radius_display_units(outer_radius_display_units),
                     "thickness_display_units": profile.thickness_display_units(outer_radius_display_units),
@@ -42,7 +47,7 @@ pub(super) fn central_object_presentation_json(
                     "shadow_radius_display_units": outer_radius_display_units
                         * profile.shadow_radius_fraction,
                     "lensing_proxy_half_height_fraction": profile.lensing_proxy_half_height_fraction,
-                    "physical_geometry_status": "physical inner/outer radii are generated separately; this display envelope uses system-scene units"
+                    "physical_geometry_status": "physical scale maps the physical outer radius directly; adaptive and presentation envelopes remain inside every planetary periapsis"
                 })
             },
         );

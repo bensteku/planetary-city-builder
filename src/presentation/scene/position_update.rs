@@ -1,4 +1,5 @@
 use super::{
+    accretion_disk_extent::update_accretion_disk_display_extents,
     adaptive_layout::adaptive_focus_context_spacing_target,
     body_positions::update_body_positions,
     camera_aim::camera_transform,
@@ -70,6 +71,12 @@ pub(super) fn update_scene_positions(
         &mut presentation,
         &body_records,
         &frame_records,
+    );
+    update_accretion_disk_display_extents(
+        &display_scale,
+        context_spacing_scale,
+        &mut presentation,
+        &body_records,
     );
     // Keep hierarchical evaluation system-relative, then localize all render arrays together.
     apply_render_origin(

@@ -67,6 +67,7 @@ pub(super) enum GenerationStage {
     StarLikeObjectDiskPresence = 69,
     StarLikeObjectDiskProperties = 70,
     StarLikeObjectDiskSource = 71,
+    StarLikeObjectDiskOrientation = 72,
 }
 
 pub(super) fn sample_profiled_count(

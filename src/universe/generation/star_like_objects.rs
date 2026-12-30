@@ -119,6 +119,7 @@ fn generate_body(
             } else {
                 sample_disk_source(seed, kind, settings)
             },
+            sample_accretion_disk_pole(seed, settings),
         ))
     } else {
         None
@@ -210,6 +211,7 @@ fn sample_accretion_disk(
     radius_m: f64,
     settings: AccretionDiskGenerationSettings,
     source: AccretionDiskSource,
+    pole_system: [f64; 3],
 ) -> AccretionDiskState {
     let eddington_fraction_range = match kind {
         BodyKind::NeutronStar => settings.neutron_star_eddington_fraction,
@@ -234,12 +236,37 @@ fn sample_accretion_disk(
     };
     AccretionDiskState {
         source,
+        pole_system,
         inner_radius_m,
         outer_radius_m,
         bolometric_luminosity_w: EDDINGTON_LUMINOSITY_W_PER_SOLAR_MASS
             * (mass_kg / SOLAR_MASS_KG)
             * eddington_fraction,
     }
+}
+
+fn sample_accretion_disk_pole(seed: u64, settings: AccretionDiskGenerationSettings) -> [f64; 3] {
+    let mut rng = rng_for(
+        seed,
+        BodyPath::Star,
+        GenerationStage::StarLikeObjectDiskOrientation,
+    );
+    let aligned = settings.system_plane_alignment_probability >= 1.0
+        || (settings.system_plane_alignment_probability > 0.0
+            && rng.random_bool(settings.system_plane_alignment_probability));
+    let cos_tilt = if aligned {
+        let minimum_cosine = settings.system_plane_alignment_max_tilt_rad.cos();
+        if minimum_cosine >= 1.0 {
+            1.0
+        } else {
+            rng.random_range(minimum_cosine..=1.0)
+        }
+    } else {
+        rng.random_range(-1.0_f64..=1.0)
+    };
+    let azimuth = rng.random_range(0.0..std::f64::consts::TAU);
+    let planar = (1.0 - cos_tilt * cos_tilt).max(0.0).sqrt();
+    [planar * azimuth.cos(), planar * azimuth.sin(), cos_tilt]
 }
 
 fn sample_disk_source(
@@ -276,3 +303,6 @@ fn sampled_spin(rng: &mut impl RngExt, angular_speed_rad_s: f64) -> SpinState {
         phase_at_epoch_rad: rng.random_range(0.0..std::f64::consts::TAU),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,3 +1,4 @@
+use super::super::GLOBAL_UNIVERSE_GENERATOR_VERSION;
 use super::*;
 use crate::starfield::{
     STARFIELD_POPULATION_FIT_VERSION, SphericalStarfieldBounds, StarfieldDistanceRangeM,

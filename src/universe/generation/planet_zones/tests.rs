@@ -178,6 +178,32 @@ fn single_star_family_and_planet_parent_preserve_the_existing_range_and_capacity
 }
 
 #[test]
+fn compact_object_disk_clearance_includes_the_largest_supported_planet_radius() {
+    let system = SystemId(33);
+    let mut central = star(system, 0, None, None);
+    central.kind = BodyKind::NeutronStar;
+    central.accretion_disk = Some(super::super::super::model::AccretionDiskState {
+        source: super::super::super::model::AccretionDiskSource::FallbackDebris,
+        pole_system: [0.0, 0.0, 1.0],
+        inner_radius_m: 10_000.0,
+        outer_radius_m: 2.0e8,
+        bolometric_luminosity_w: 1.0e30,
+    });
+    let mut resolved = settings(ValueRange::new(1.0, 1.0e12));
+    resolved.gas_giant_radius_m.max = 8.0e7;
+
+    let family = enumerate_orbit_families(1, &[central], &[], None, &resolved)
+        .into_iter()
+        .next()
+        .expect("disk leaves a configured stable planet region");
+    let periapsis_m = family.radius_range_m.min * (1.0 - resolved.planet_eccentricity.max);
+    let required_surface_clearance_m = 2.0e8 * resolved.accretion_disks.planet_clearance_multiplier
+        + resolved.gas_giant_radius_m.max;
+
+    assert!(periapsis_m >= required_surface_clearance_m);
+}
+
+#[test]
 fn binary_enumeration_returns_both_stellar_families_and_its_barycentric_family() {
     let (stars, frames, root) = binary_fixture();
     let resolved = settings(ValueRange::new(
