@@ -54,7 +54,7 @@ pub(in crate::presentation::scene) struct RingDisplayUniform {
     /// Grain scale, facet slope, intermediate LOD weight, reserved.
     pub(in crate::presentation::scene) detail: Vec4,
     pub(in crate::presentation::scene) lod: Vec4,
-    /// Linear RGB profile color.
+    /// Linear RGB profile color; W is transition opacity.
     pub(in crate::presentation::scene) color: Vec4,
     /// Phase-table quality, screen-space differential-motion weight, reference phase, lighting gain.
     pub(in crate::presentation::scene) motion: Vec4,

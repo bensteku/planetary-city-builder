@@ -1763,7 +1763,12 @@ fn fragment(
     );
     let particle_alpha =
         particle_continuous_alpha * particle_opacity_coverage * particle_activation;
-    let alpha = clamp(continuous_alpha * annulus_weight + particle_alpha, 0.0, 1.0);
+    let alpha = clamp(
+        (continuous_alpha * annulus_weight + particle_alpha)
+            * clamp(ring_display.color.a, 0.0, 1.0),
+        0.0,
+        1.0,
+    );
     let particle_mix = particle_activation * particle_coverage;
     let smooth_color = continuous_color * clump_tint;
     // Close grains use the authored bulk material directly. Carrying the

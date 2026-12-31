@@ -38,6 +38,7 @@ pub(in crate::presentation::scene) use transition_control::advance_interstellar_
 pub(in crate::presentation::scene) use transition_reveal::apply_system_content_reveal;
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use transition_reveal::{
+    MINOR_MOON_EXTENT_SPAN, MINOR_MOON_REVEAL_DURATION, MINOR_MOON_REVEAL_START,
     ORBIT_INDICATOR_REVEAL_DELAY, ORBIT_INDICATOR_REVEAL_DURATION, ORBITING_BODY_EXTENT_SPAN,
     ORBITING_BODY_REVEAL_DURATION, ORBITING_BODY_REVEAL_START, SECONDARY_CENTER_EXTENT_SPAN,
     SECONDARY_CENTER_REVEAL_DURATION, SECONDARY_CENTER_REVEAL_START,
@@ -293,10 +294,14 @@ impl InterstellarViewState {
         &self,
         system_id: SystemId,
     ) -> Option<Vec3> {
+        self.marker_record(system_id)
+            .map(|marker| (marker.position_du - self.catalog_center_du).as_vec3())
+    }
+
+    pub(super) fn marker_record(&self, system_id: SystemId) -> Option<&SystemMarkerDerivation> {
         self.marker_records
             .iter()
             .find(|marker| marker.system_id == system_id)
-            .map(|marker| (marker.position_du - self.catalog_center_du).as_vec3())
     }
 
     pub(in crate::presentation::scene) fn selected_marker_position_relative_to_catalog_center(

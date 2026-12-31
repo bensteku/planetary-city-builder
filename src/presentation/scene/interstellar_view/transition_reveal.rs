@@ -1,26 +1,35 @@
-use super::super::state::{
-    AccretionDiskProxy, PresentationState, PulsarBeamProxy, RenderProxy, RingProxy, StarLight,
+use super::super::{
+    appearance::RingDisplayMaterial,
+    state::{
+        AccretionDiskProxy, PresentationState, PulsarBeamProxy, RenderProxy, RingProxy, StarLight,
+    },
 };
 use super::InterstellarViewState;
 use crate::universe::BodyKind;
 use bevy::prelude::*;
 
 /// Dimensionless progress where non-anchor central components begin revealing.
-pub(in crate::presentation) const SECONDARY_CENTER_REVEAL_START: f32 = 0.12;
+pub(in crate::presentation) const SECONDARY_CENTER_REVEAL_START: f32 = 0.36;
 /// Dimensionless progress span used to order secondary centers by system-space extent.
 pub(in crate::presentation) const SECONDARY_CENTER_EXTENT_SPAN: f32 = 0.24;
 /// Dimensionless transition progress required to reveal a secondary central component.
-pub(in crate::presentation) const SECONDARY_CENTER_REVEAL_DURATION: f32 = 0.34;
+pub(in crate::presentation) const SECONDARY_CENTER_REVEAL_DURATION: f32 = 0.32;
 /// Dimensionless progress where the nearest orbiting bodies begin revealing.
-pub(in crate::presentation) const ORBITING_BODY_REVEAL_START: f32 = 0.08;
+pub(in crate::presentation) const ORBITING_BODY_REVEAL_START: f32 = 0.34;
 /// Dimensionless progress span used to order orbiting bodies by nested system extent.
-pub(in crate::presentation) const ORBITING_BODY_EXTENT_SPAN: f32 = 0.52;
+pub(in crate::presentation) const ORBITING_BODY_EXTENT_SPAN: f32 = 0.36;
 /// Dimensionless transition progress required to reveal an orbiting body.
-pub(in crate::presentation) const ORBITING_BODY_REVEAL_DURATION: f32 = 0.28;
-/// Dimensionless delay before an object's orbit indicator begins revealing.
-pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DELAY: f32 = 0.12;
+pub(in crate::presentation) const ORBITING_BODY_REVEAL_DURATION: f32 = 0.30;
+/// Dimensionless progress where minor moons begin revealing after their shared host context.
+pub(in crate::presentation) const MINOR_MOON_REVEAL_START: f32 = 0.52;
+/// Dimensionless transition progress span used to spread minor-moon reveals by system extent.
+pub(in crate::presentation) const MINOR_MOON_EXTENT_SPAN: f32 = 0.18;
+/// Dimensionless transition progress required to reveal a minor moon.
+pub(in crate::presentation) const MINOR_MOON_REVEAL_DURATION: f32 = 0.24;
+/// Dimensionless progress offset from a body's reveal start; negative starts the orbit first.
+pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DELAY: f32 = -0.18;
 /// Dimensionless transition progress required to reveal an orbit indicator.
-pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DURATION: f32 = 0.24;
+pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DURATION: f32 = 0.48;
 
 impl InterstellarViewState {
     pub(in crate::presentation::scene) fn transition_reveal_progress(&self) -> Option<f32> {
@@ -28,7 +37,7 @@ impl InterstellarViewState {
             return None;
         }
         let lock = self.system_lock?;
-        (self.system_camera_bridge_active || lock.approach_progress > 0.0)
+        (lock.driver.is_some() || self.system_camera_bridge_active || lock.approach_progress > 0.0)
             .then_some(lock.approach_progress.clamp(0.0, 1.0))
     }
 
@@ -47,19 +56,11 @@ impl InterstellarViewState {
         }
 
         let extent_fraction = normalized_extent_fraction(radial_extent, total_extent);
-        if kind.is_system_center() {
-            reveal_weight(
-                progress,
-                SECONDARY_CENTER_REVEAL_START + extent_fraction * SECONDARY_CENTER_EXTENT_SPAN,
-                SECONDARY_CENTER_REVEAL_DURATION,
-            )
-        } else {
-            reveal_weight(
-                progress,
-                ORBITING_BODY_REVEAL_START + extent_fraction * ORBITING_BODY_EXTENT_SPAN,
-                ORBITING_BODY_REVEAL_DURATION,
-            )
-        }
+        reveal_weight(
+            progress,
+            body_reveal_start(kind, extent_fraction),
+            body_reveal_duration(kind),
+        )
     }
 
     pub(in crate::presentation::scene) fn orbit_indicator_reveal_weight(
@@ -73,18 +74,14 @@ impl InterstellarViewState {
             return 1.0;
         };
         let extent_fraction = normalized_extent_fraction(radial_extent, total_extent);
-        let body_start = if kind.is_system_center() {
-            if self.marker_represents_center(body_id) {
-                0.0
-            } else {
-                SECONDARY_CENTER_REVEAL_START + extent_fraction * SECONDARY_CENTER_EXTENT_SPAN
-            }
+        let body_start = if kind.is_system_center() && self.marker_represents_center(body_id) {
+            0.0
         } else {
-            ORBITING_BODY_REVEAL_START + extent_fraction * ORBITING_BODY_EXTENT_SPAN
+            body_reveal_start(kind, extent_fraction)
         };
         reveal_weight(
             progress,
-            body_start + ORBIT_INDICATOR_REVEAL_DELAY,
+            orbit_indicator_reveal_start(body_start),
             ORBIT_INDICATOR_REVEAL_DURATION,
         )
     }
@@ -100,9 +97,9 @@ impl InterstellarViewState {
         let extent_fraction = normalized_extent_fraction(radial_extent, total_extent);
         reveal_weight(
             progress,
-            ORBITING_BODY_REVEAL_START
-                + extent_fraction * ORBITING_BODY_EXTENT_SPAN
-                + ORBIT_INDICATOR_REVEAL_DELAY,
+            orbit_indicator_reveal_start(
+                ORBITING_BODY_REVEAL_START + extent_fraction * ORBITING_BODY_EXTENT_SPAN,
+            ),
             ORBIT_INDICATOR_REVEAL_DURATION,
         )
     }
@@ -135,6 +132,7 @@ impl InterstellarViewState {
 pub(in crate::presentation::scene) fn apply_system_content_reveal(
     presentation: Res<PresentationState>,
     view_state: Res<InterstellarViewState>,
+    mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut body_proxies: Query<
         (&mut Transform, &mut Visibility),
         (
@@ -145,7 +143,7 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
         ),
     >,
     mut ring_proxies: Query<
-        (&mut Transform, &mut Visibility),
+        &mut Visibility,
         (
             With<RingProxy>,
             Without<RenderProxy>,
@@ -199,19 +197,19 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
 
         if let Ok((mut transform, mut visibility)) = body_proxies.get_mut(body.proxy_entity) {
             transform.scale *= reveal;
-            hide_at_zero(&mut visibility, reveal);
+            set_reveal_visibility(&mut visibility, reveal);
         }
         if let Some(beam) = &body.pulsar_beam
             && let Ok((mut transform, mut visibility)) = beam_proxies.get_mut(beam.proxy_entity)
         {
             transform.scale *= reveal;
-            hide_at_zero(&mut visibility, reveal);
+            set_reveal_visibility(&mut visibility, reveal);
         }
         if let Some(disk) = &body.accretion_disk
             && let Ok((mut transform, mut visibility)) = disk_proxies.get_mut(disk.proxy_entity)
         {
             transform.scale *= reveal;
-            hide_at_zero(&mut visibility, reveal);
+            set_reveal_visibility(&mut visibility, reveal);
         }
     }
 
@@ -226,12 +224,18 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
             .unwrap_or(total_extent);
         let reveal =
             view_state.body_reveal_weight(body.body_id, body.kind, radial_extent, total_extent);
+        if let Some(mut material) = ring_materials.get_mut(&ring.material) {
+            material.extension.params.color.w = reveal;
+        }
+        if let Ok(mut visibility) = ring_proxies.get_mut(ring.proxy_entity) {
+            *visibility = if reveal <= f32::EPSILON {
+                Visibility::Hidden
+            } else {
+                Visibility::Visible
+            };
+        }
         if reveal >= 1.0 {
             continue;
-        }
-        if let Ok((mut transform, mut visibility)) = ring_proxies.get_mut(ring.proxy_entity) {
-            transform.scale *= reveal;
-            hide_at_zero(&mut visibility, reveal);
         }
     }
 
@@ -254,10 +258,12 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
     }
 }
 
-fn hide_at_zero(visibility: &mut Visibility, reveal: f32) {
-    if reveal <= f32::EPSILON {
-        *visibility = Visibility::Hidden;
-    }
+fn set_reveal_visibility(visibility: &mut Visibility, reveal: f32) {
+    *visibility = if reveal <= f32::EPSILON {
+        Visibility::Hidden
+    } else {
+        Visibility::Visible
+    };
 }
 
 fn normalized_extent_fraction(radial_extent: f32, total_extent: f32) -> f32 {
@@ -268,7 +274,31 @@ fn normalized_extent_fraction(radial_extent: f32, total_extent: f32) -> f32 {
     }
 }
 
+fn body_reveal_start(kind: BodyKind, extent_fraction: f32) -> f32 {
+    if kind.is_system_center() {
+        SECONDARY_CENTER_REVEAL_START + extent_fraction * SECONDARY_CENTER_EXTENT_SPAN
+    } else if kind == BodyKind::MinorMoon {
+        MINOR_MOON_REVEAL_START + extent_fraction * MINOR_MOON_EXTENT_SPAN
+    } else {
+        ORBITING_BODY_REVEAL_START + extent_fraction * ORBITING_BODY_EXTENT_SPAN
+    }
+}
+
+fn body_reveal_duration(kind: BodyKind) -> f32 {
+    if kind.is_system_center() {
+        SECONDARY_CENTER_REVEAL_DURATION
+    } else if kind == BodyKind::MinorMoon {
+        MINOR_MOON_REVEAL_DURATION
+    } else {
+        ORBITING_BODY_REVEAL_DURATION
+    }
+}
+
 fn reveal_weight(progress: f32, start_progress: f32, duration: f32) -> f32 {
     let amount = ((progress - start_progress) / duration).clamp(0.0, 1.0);
     amount * amount * (3.0 - 2.0 * amount)
+}
+
+fn orbit_indicator_reveal_start(body_start_progress: f32) -> f32 {
+    (body_start_progress + ORBIT_INDICATOR_REVEAL_DELAY).clamp(0.0, 1.0)
 }

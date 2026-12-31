@@ -62,6 +62,16 @@ pub(in crate::presentation) struct SystemMarkerDerivation {
     pub(in crate::presentation) composition: SystemCenterMarkerComposition,
 }
 
+impl SystemMarkerDerivation {
+    pub(in crate::presentation::scene) fn center_body_ids(
+        &self,
+    ) -> impl Iterator<Item = BodyId> + '_ {
+        composition_components(&self.composition)
+            .iter()
+            .map(|component| component.body_id)
+    }
+}
+
 pub(in crate::presentation::scene) fn synchronize_marker_catalog(
     mut commands: Commands,
     global_universe: Option<Res<GlobalUniverse>>,

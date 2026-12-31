@@ -16,7 +16,11 @@ use crate::universe::{BodyId, GeneratedSystemMetadata, GlobalUniverse, SystemId}
 use bevy::{camera::visibility::RenderLayers, ecs::system::SystemParam, prelude::*};
 
 /// Dimensionless handoff progress by which the selected system's interstellar marker disappears.
-const SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS: f32 = 0.14;
+pub(super) const SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS: f32 = 0.14;
+
+pub(super) fn selected_system_marker_scale(progress: f32) -> f32 {
+    (1.0 - smoothstep01(progress / SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS)).powi(2)
+}
 
 pub(super) type OriginalBackgroundLayersQuery<'w, 's> = Query<
     'w,
@@ -75,8 +79,7 @@ pub(super) fn update_source_view_blend(
     if let Some(progress) = view_state.source_blend_progress() {
         let opacity = 1.0 - smoothstep01(progress);
         let marker_scale = opacity * opacity;
-        let selected_marker_scale =
-            (1.0 - smoothstep01(progress / SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS)).powi(2);
+        let selected_marker_scale = selected_system_marker_scale(progress);
         let (system_camera, system_camera_transform, projection) = *system_camera;
         let Projection::Perspective(perspective) = projection else {
             return;
@@ -207,7 +210,7 @@ fn system_body_screen_position(
         .map(|(screen_position, _)| screen_position)
 }
 
-fn smoothstep01(value: f32) -> f32 {
+pub(super) fn smoothstep01(value: f32) -> f32 {
     let amount = value.clamp(0.0, 1.0);
     amount * amount * (3.0 - 2.0 * amount)
 }

@@ -12,6 +12,9 @@ use crate::presentation::{
 use crate::universe::SystemId;
 use bevy::prelude::*;
 
+/// Maximum real-time frame interval, in seconds, applied to each camera-transition step.
+const MAX_INTERSTELLAR_TRANSITION_DELTA_SECONDS: f32 = 1.0 / 30.0;
+
 impl InterstellarViewState {
     pub(in crate::presentation::scene) fn begin_animated_entry(
         &mut self,
@@ -282,7 +285,11 @@ pub(in crate::presentation::scene) fn advance_interstellar_transition(
         return;
     }
 
-    let delta = INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND * time.delta_secs().max(0.0);
+    let delta_seconds = time
+        .delta_secs()
+        .max(0.0)
+        .min(MAX_INTERSTELLAR_TRANSITION_DELTA_SECONDS);
+    let delta = INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND * delta_seconds;
     let direction = (target - lock.approach_progress).signum();
     if direction != 0.0 {
         lock.last_progress_direction = Some(if direction > 0.0 { 1 } else { -1 });

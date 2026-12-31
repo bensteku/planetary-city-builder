@@ -182,6 +182,9 @@ pub(in crate::presentation::scene) fn populate_presentation(
                 },
                 Mesh3d(initial_mesh),
                 Transform::from_scale(Vec3::splat(presentation_radius)),
+                // Keep newly queued system content invisible until the per-frame proxy update
+                // applies its view and transition reveal state.
+                Visibility::Hidden,
             ))
             .id();
         if let Some(material) = &surface_materials.standard {

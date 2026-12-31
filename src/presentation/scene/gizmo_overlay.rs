@@ -7,9 +7,15 @@ use bevy::{camera::CameraOutputMode, render::render_resource::BlendState};
 use bevy::{camera::visibility::RenderLayers, gizmos::config::GizmoConfigStore, prelude::*};
 
 pub(super) const SYSTEM_OVERLAY_LAYER: usize = 1;
+/// Kept separate so transition-only orbit gizmos don't expose other system overlays.
+const SYSTEM_ORBIT_GIZMO_LAYER: usize = 4;
 
 #[derive(Component)]
 pub(super) struct SystemGizmoOverlayCamera;
+
+/// Keeps system-space orbit gizmos on the system camera while the main overlay uses starfield space.
+#[derive(Component)]
+pub(super) struct TransitionOrbitGizmoCamera;
 
 #[derive(Default, Reflect, GizmoConfigGroup)]
 pub(super) struct SystemOverlayGizmoConfig;
@@ -22,7 +28,7 @@ impl Plugin for SystemGizmoOverlayPlugin {
         if let Some(mut gizmo_configs) = app.world_mut().get_resource_mut::<GizmoConfigStore>()
             && let Some((config, _)) = gizmo_configs.get_config_mut::<SystemOverlayGizmoConfig>()
         {
-            config.render_layers = RenderLayers::layer(SYSTEM_OVERLAY_LAYER);
+            config.render_layers = RenderLayers::layer(SYSTEM_ORBIT_GIZMO_LAYER);
         }
 
         app.add_systems(
@@ -48,15 +54,43 @@ pub(super) fn spawn_camera(commands: &mut Commands, projection: &Projection, tra
         },
         projection.clone(),
         transform,
-        RenderLayers::layer(SYSTEM_OVERLAY_LAYER),
+        RenderLayers::layer(SYSTEM_OVERLAY_LAYER).with(SYSTEM_ORBIT_GIZMO_LAYER),
         SystemGizmoOverlayCamera,
+    ));
+}
+
+pub(super) fn spawn_transition_orbit_camera(
+    commands: &mut Commands,
+    projection: &Projection,
+    transform: Transform,
+) {
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 2,
+            is_active: false,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            output_mode: CameraOutputMode::Write {
+                blend_state: Some(BlendState::ALPHA_BLENDING),
+                clear_color: ClearColorConfig::None,
+            },
+            ..default()
+        },
+        projection.clone(),
+        transform,
+        RenderLayers::layer(SYSTEM_ORBIT_GIZMO_LAYER),
+        TransitionOrbitGizmoCamera,
     ));
 }
 
 pub(super) fn synchronize_overlay_camera(
     system_camera: Single<
         (&Camera, &Transform, &Projection),
-        (With<SystemCamera>, Without<SystemGizmoOverlayCamera>),
+        (
+            With<SystemCamera>,
+            Without<SystemGizmoOverlayCamera>,
+            Without<TransitionOrbitGizmoCamera>,
+        ),
     >,
     overlay_camera: Single<
         (
@@ -65,19 +99,42 @@ pub(super) fn synchronize_overlay_camera(
             &mut Projection,
             &mut RenderLayers,
         ),
-        (With<SystemGizmoOverlayCamera>, Without<SystemCamera>),
+        (
+            With<SystemGizmoOverlayCamera>,
+            Without<SystemCamera>,
+            Without<TransitionOrbitGizmoCamera>,
+        ),
+    >,
+    transition_orbit_camera: Single<
+        (
+            &mut Camera,
+            &mut Transform,
+            &mut Projection,
+            &mut RenderLayers,
+        ),
+        (
+            With<TransitionOrbitGizmoCamera>,
+            Without<SystemCamera>,
+            Without<SystemGizmoOverlayCamera>,
+        ),
     >,
     mut view_state: ResMut<InterstellarViewState>,
 ) {
     let (system_camera, system_transform, system_projection) = system_camera.into_inner();
     let (mut camera, mut transform, mut projection, mut render_layers) =
         overlay_camera.into_inner();
+    let (mut orbit_camera, mut orbit_transform, mut orbit_projection, mut orbit_render_layers) =
+        transition_orbit_camera.into_inner();
     let viewport = system_camera
         .physical_viewport_size()
         .unwrap_or(UVec2::new(1280, 720));
     let fov = vertical_fov(system_projection);
     let aspect_ratio = viewport.x.max(1) as f32 / viewport.y.max(1) as f32;
     let source_view = view_state.source_camera_view(fov, aspect_ratio);
+    *orbit_transform = *system_transform;
+    *orbit_projection = system_projection.clone();
+    *orbit_render_layers = RenderLayers::layer(SYSTEM_ORBIT_GIZMO_LAYER);
+    orbit_camera.is_active = source_view.is_some();
     let overlay_layer = if let Some((source_transform, source_far_plane)) = source_view {
         *transform = source_transform;
         let mut source_projection = system_projection.clone();
@@ -94,7 +151,12 @@ pub(super) fn synchronize_overlay_camera(
             PresentationViewMode::System => SYSTEM_OVERLAY_LAYER,
             PresentationViewMode::Interstellar => INTERSTELLAR_OVERLAY_RENDER_LAYER,
         };
-        RenderLayers::layer(layer)
+        let render_layers = RenderLayers::layer(layer);
+        if view_state.mode == PresentationViewMode::System {
+            render_layers.with(SYSTEM_ORBIT_GIZMO_LAYER)
+        } else {
+            render_layers
+        }
     };
     camera.is_active = true;
     *render_layers = overlay_layer;

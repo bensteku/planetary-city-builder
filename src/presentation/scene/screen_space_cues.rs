@@ -118,6 +118,19 @@ pub(super) fn update_screen_space_cues(
             let stellar_mesh_emission_weight = body.stellar_mesh_emission_weight;
             let star_surface_material = body.star_surface_material.clone();
             let appearance_color_srgb = body.appearance.base_color_srgb;
+            let radial_extent = presentation
+                .orbit_bounds
+                .get(body_index)
+                .copied()
+                .unwrap_or(body.presentation_radius);
+            let reveal_weight = view_state.body_reveal_weight(
+                body_id,
+                body_kind,
+                radial_extent,
+                presentation.system_pan_radius,
+            );
+            let marker_alpha = marker_alpha * reveal_weight;
+            let stellar_point_cue_weight = stellar_point_cue_weight * reveal_weight;
             let Some(&center) = presentation.display_positions.get(body_index) else {
                 continue;
             };

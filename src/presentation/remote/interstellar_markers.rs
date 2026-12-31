@@ -16,6 +16,7 @@ use super::super::{
         INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS,
         INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU, INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND,
         InterstellarTransitionDriver, InterstellarViewState, MAX_INTERSTELLAR_RADIUS_DISPLAY_UNITS,
+        MINOR_MOON_EXTENT_SPAN, MINOR_MOON_REVEAL_DURATION, MINOR_MOON_REVEAL_START,
         ORBIT_INDICATOR_REVEAL_DELAY, ORBIT_INDICATOR_REVEAL_DURATION, ORBITING_BODY_EXTENT_SPAN,
         ORBITING_BODY_REVEAL_DURATION, ORBITING_BODY_REVEAL_START, SECONDARY_CENTER_EXTENT_SPAN,
         SECONDARY_CENTER_REVEAL_DURATION, SECONDARY_CENTER_REVEAL_START,
@@ -273,6 +274,9 @@ pub(super) fn interstellar_transition_json(view_state: &InterstellarViewState) -
                 "orbiting_body_start_progress": ORBITING_BODY_REVEAL_START,
                 "orbiting_body_extent_span": ORBITING_BODY_EXTENT_SPAN,
                 "orbiting_body_duration": ORBITING_BODY_REVEAL_DURATION,
+                "minor_moon_start_progress": MINOR_MOON_REVEAL_START,
+                "minor_moon_extent_span": MINOR_MOON_EXTENT_SPAN,
+                "minor_moon_duration": MINOR_MOON_REVEAL_DURATION,
                 "orbit_indicator_delay": ORBIT_INDICATOR_REVEAL_DELAY,
                 "orbit_indicator_duration": ORBIT_INDICATOR_REVEAL_DURATION
             }

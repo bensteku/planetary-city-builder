@@ -119,6 +119,11 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
         ))
         .id();
     gizmo_overlay::spawn_camera(&mut commands, &camera_projection, camera_transform);
+    gizmo_overlay::spawn_transition_orbit_camera(
+        &mut commands,
+        &camera_projection,
+        camera_transform,
+    );
     if let Some(starfield_view) = starfield_view.as_deref() {
         starfield_layers::spawn_starfield_layers(
             &mut commands,
