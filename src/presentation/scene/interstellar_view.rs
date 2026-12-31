@@ -1,5 +1,8 @@
 use super::state::{PreparedSystemHandoff, PresentationState};
-use crate::{presentation::actions::PresentationViewMode, universe::SystemId};
+use crate::{
+    presentation::actions::PresentationViewMode,
+    universe::{BodyId, SystemId},
+};
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 
 mod camera;
@@ -34,6 +37,12 @@ pub(in crate::presentation) use system_lock::{
 pub(in crate::presentation) use system_lock::{
     InterstellarSoftAcquisition, InterstellarSystemLock, SystemSelectionSource,
 };
+
+pub(super) fn system_display_units_per_interstellar_du(
+    presentation: &PresentationState,
+) -> Option<f32> {
+    camera_bridge::system_display_units_per_interstellar_du(presentation)
+}
 pub(in crate::presentation::scene) use transition_control::advance_interstellar_transition;
 pub(in crate::presentation::scene) use transition_reveal::apply_system_content_reveal;
 #[cfg(feature = "dev-control")]
@@ -302,6 +311,32 @@ impl InterstellarViewState {
         self.marker_records
             .iter()
             .find(|marker| marker.system_id == system_id)
+    }
+
+    pub(in crate::presentation::scene) fn locked_marker_component_radius(
+        &self,
+        body_id: BodyId,
+    ) -> Option<f32> {
+        let system_id = self.system_lock?.system_id;
+        let marker = self.marker_record(system_id)?;
+        let component = match &marker.composition {
+            crate::presentation::scene::appearance::SystemCenterMarkerComposition::Single(
+                component,
+            )
+            | crate::presentation::scene::appearance::SystemCenterMarkerComposition::DominantRepresentative(
+                component,
+            ) => component,
+            crate::presentation::scene::appearance::SystemCenterMarkerComposition::Compressed(
+                components,
+            ) => components.iter().find(|component| component.body_id == body_id)?,
+        };
+        if component.body_id != body_id {
+            return None;
+        }
+        super::interstellar_placement::marker_radius_display_units(
+            component.radius_fraction_of_envelope,
+        )
+        .map(|radius| radius as f32)
     }
 
     pub(in crate::presentation::scene) fn selected_marker_position_relative_to_catalog_center(

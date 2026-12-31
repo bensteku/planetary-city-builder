@@ -137,7 +137,8 @@ pub(in crate::presentation::scene) fn populate_presentation(
                         Mesh3d(sphere_meshes.pulsar_beam_topology.clone()),
                         MeshMaterial3d(beam_material.clone()),
                         Transform::default(),
-                        Visibility::Visible,
+                        // The first update installs the transition-aware beam size and opacity.
+                        Visibility::Hidden,
                         // Vertex-shader geometry reaches far beyond the shared mesh's CPU AABB.
                         NoFrustumCulling,
                     ))

@@ -86,13 +86,10 @@ impl SystemCameraBridge {
             return None;
         }
 
-        let central_radius = central_visual_radius(presentation)?;
         // Maps one interstellar DU of marker radius to system-scene display units by matching
         // angular radius; applying it to marker depth yields the corresponding system camera depth.
-        let system_display_units_per_interstellar_du =
-            central_radius / INTERSTELLAR_MARKER_ENVELOPE_RADIUS_DU;
-        let start_depth_system_du =
-            self.marker_forward_depth_interstellar_du * system_display_units_per_interstellar_du;
+        let display_unit_scale = system_display_units_per_interstellar_du(presentation)?;
+        let start_depth_system_du = self.marker_forward_depth_interstellar_du * display_unit_scale;
         let system_origin = (-presentation.render_frame.origin_display).as_vec3();
         let endpoint_depth_system_du =
             (system_origin - overview_transform.translation).dot(*overview_transform.forward());
@@ -142,6 +139,14 @@ fn central_visual_radius(presentation: &PresentationState) -> Option<f32> {
         })
         .fold(0.0_f32, f32::max);
     (radius.is_finite() && radius > 0.0).then_some(radius)
+}
+
+/// Coordinate scale from interstellar display units (`DU`) to system-view display units (`DU`).
+pub(super) fn system_display_units_per_interstellar_du(
+    presentation: &PresentationState,
+) -> Option<f32> {
+    let central_radius = central_visual_radius(presentation)?;
+    Some(central_radius / INTERSTELLAR_MARKER_ENVELOPE_RADIUS_DU)
 }
 
 fn rotation_quat(rotation: StarfieldRotation) -> Option<Quat> {
