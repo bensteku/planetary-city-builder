@@ -1,7 +1,8 @@
 use super::super::camera_aim::camera_transform;
 use super::super::interstellar_placement::SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS;
 use super::super::interstellar_view::{
-    INTERSTELLAR_RENDER_LAYER, InterstellarViewState, SYSTEM_WORLD_RENDER_LAYER,
+    INTERSTELLAR_RENDER_LAYER, InterstellarViewState, SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER,
+    SYSTEM_WORLD_RENDER_LAYER,
 };
 use super::super::state::{
     MutableSceneCamera, MutableSelectionIndicator, PresentationState, SelectionIndicator,
@@ -103,7 +104,8 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
         return;
     }
 
-    **camera_render_layers = RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER);
+    **camera_render_layers = RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER)
+        .with(SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER);
     let overview_transform = camera_transform(&navigation, &presentation);
     let logical_viewport_size = camera
         .logical_viewport_size()

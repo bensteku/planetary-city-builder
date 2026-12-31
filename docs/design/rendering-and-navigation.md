@@ -33,19 +33,26 @@ Atmospheric planets, climate-guided biome distribution, oceans, clouds, winds an
 
 ### 7.5 UI and post-processing composition
 
-UI elements must be assigned according to whether they should participate in world rendering effects. World-anchored indicators that should remain visually stable—such as the system selector and orbit guides—belong in a post-effect overlay pass. Keep them spatially anchored and projected by the system camera, but render them after effects such as black-hole lensing so the effect changes the scene behind them without bending the indicators.
+Choose an overlay's behavior along three independent axes: whether world effects change it, whether world geometry occludes it, and whether it is world-anchored or screen-anchored. `RenderLayers` route an entity to cameras; layer numbers do not define draw order or share depth between cameras.
 
-The current system view implements this with two render layers and two cameras:
+Use these composition roles:
 
-- Layer 0 is the world scene. The primary 3D camera renders it and owns the black-hole lensing pass.
-- Layer 1 is the unwarped system overlay. Orbit gizmos use a dedicated gizmo configuration for this layer; the retained selection indicator and habitability overlay meshes are assigned to it explicitly.
-- A second 3D camera follows the primary camera, uses the same projection, and renders layer 1 after the primary view. Its own color buffer is cleared to transparent each frame, then alpha-blended over the already rendered scene without clearing that final output.
+- **World scene:** Simulated bodies and their presentation geometry render with world depth and participate in world effects such as black-hole lensing.
+- **World-occluded annotations:** World-anchored marks stay visually stable but are hidden by nearer opaque or depth-writing simulated geometry. Render them in the system world camera so they use its depth buffer. If a post-process changes screen positions, compensate their projected positions for that effect so the final image keeps the annotation stable while depth testing occurs against the same source pixels.
+- **Foreground overlays:** Selection cues, surface overlays and UI that must remain visible over bodies render after world effects without testing against world depth. Screen-space Bevy UI needs a suitable UI camera/pass; assigning a `RenderLayers` component to a UI node does not route it like a 3D entity.
 
-Keep the overlay camera's two clear operations distinct: its transparent camera-buffer clear prevents old indicator pixels from accumulating between frames; `CameraOutputMode::Write` must preserve the primary image and alpha-blend the overlay. Leaving the overlay buffer uncleared causes trails during camera movement, while clearing the final output erases the world beneath it.
+The system view implements these roles with separate routing layers and cameras:
 
-This arrangement currently covers world-space selection and orbit indicators, not every future UI widget automatically. New overlays must explicitly choose whether they belong in the world-effect pass or after it. Screen-space UI should target an appropriate post-effect UI pass; do not assume that assigning an entity to the system overlay layer also routes Bevy UI widgets there. Add other camera layers or passes only when an effect needs a different composition order.
+- Layer 0 contains the system world. The primary 3D camera renders it and runs the black-hole lensing pass.
+- Layer 5 contains system annotations that use world depth. Orbital indicators use this layer and the primary camera. Their projected points are pre-compensated with the same screen-space source mapping as the lensing shader, so the final guides stay straight while opaque bodies can occlude them.
+- Layer 1 contains foreground system overlays, including the retained selection indicator and habitability overlay. A second 3D camera follows the primary camera, uses the same projection, and composites this layer after world effects.
+- Layer 4 is reserved for orbit guides during the system/interstellar handoff. A dedicated camera follows the system camera and renders these guides while the foreground overlay camera is showing the interstellar source view.
 
-Current system-view references: [overlay camera and layer configuration](../../src/presentation/scene/gizmo_overlay.rs), [scene camera and selection-layer setup](../../src/presentation/scene/setup.rs), [orbit gizmo group use](../../src/presentation/scene/orbit_visuals.rs), and [black-hole post-processing](../../src/presentation/scene/black_hole_lensing/render.rs).
+Keep the foreground overlay camera's clear operations distinct: its transparent camera-buffer clear prevents old pixels from accumulating between frames; `CameraOutputMode::Write` preserves the primary image and alpha-blends the overlay. Leaving the overlay buffer uncleared causes trails during camera movement, while clearing the final output erases the world beneath it.
+
+The lens compensation follows the current black-hole mapping. The lens pass deliberately leaves pixels unchanged when it detects foreground geometry in front of the black hole, so guides can shift locally where that safeguard bypasses the mapping. It paints the dark core directly, which continues to hide guides crossing the core. Revisit the compensation if the lens mapping changes or another screen-space effect needs stable, depth-aware annotations. Add a camera or pass only when its effect, depth, or composition behavior requires it.
+
+Current system-view references: [overlay cameras and gizmo layers](../../src/presentation/scene/gizmo_overlay.rs), [scene camera and selection-layer setup](../../src/presentation/scene/setup.rs), [orbit gizmo projection](../../src/presentation/scene/orbit_visuals.rs), and [black-hole post-processing](../../src/presentation/scene/black_hole_lensing/render.rs).
 
 ### 7.6 Interstellar target cues
 

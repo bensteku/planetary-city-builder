@@ -31,6 +31,38 @@ pub(super) struct BlackHoleLensingSettings {
     pub(super) view: Vec4,
 }
 
+impl BlackHoleLensingSettings {
+    /// Maps a desired post-effect UV to the source UV sampled by the black-hole pass.
+    pub(super) fn source_uv_for_unwarped_overlay(self, uv: Vec2) -> Vec2 {
+        let lens_radius = self.lens.z;
+        let strength = self.lens.w;
+        if self.view.z < 0.5 || strength <= 0.0 || lens_radius <= 0.0 {
+            return uv;
+        }
+
+        let aspect = self.view.y.max(0.001);
+        let uv_delta = Vec2::new((uv.x - self.lens.x) * aspect, uv.y - self.lens.y);
+        let radius = uv_delta.length();
+        let normalized_radius = radius / lens_radius;
+        if normalized_radius >= 3.8 {
+            return uv;
+        }
+
+        let direction = uv_delta / radius.max(lens_radius * 0.0001);
+        let fade_amount = ((normalized_radius - 2.2) / (3.8 - 2.2)).clamp(0.0, 1.0);
+        let edge_fade = 1.0 - fade_amount * fade_amount * (3.0 - 2.0 * fade_amount);
+        let softened_radius = radius.max(lens_radius * 0.32);
+        let deflection = (strength * lens_radius * lens_radius / softened_radius * edge_fade)
+            .min(lens_radius * 1.6);
+        let source_radius = radius - deflection;
+        Vec2::new(
+            self.lens.x + direction.x * source_radius / aspect,
+            self.lens.y + direction.y * source_radius,
+        )
+        .clamp(Vec2::ZERO, Vec2::ONE)
+    }
+}
+
 pub(super) struct BlackHoleLensingPlugin;
 
 impl Plugin for BlackHoleLensingPlugin {
@@ -38,8 +70,10 @@ impl Plugin for BlackHoleLensingPlugin {
         app.add_plugins(ExtractComponentPlugin::<BlackHoleLensingSettings>::default())
             .add_plugins(UniformComponentPlugin::<BlackHoleLensingSettings>::default())
             .add_systems(
-                PostUpdate,
-                update_settings.after(TransformSystems::Propagate),
+                Update,
+                update_settings
+                    .after(super::navigation::update_navigation_camera)
+                    .before(super::orbit_visuals::update_orbit_visuals),
             );
 
         render::configure(app);
@@ -52,7 +86,7 @@ fn update_settings(
         (
             Entity,
             &Camera,
-            &GlobalTransform,
+            &Transform,
             &Projection,
             &mut BlackHoleLensingSettings,
             Has<DepthPrepass>,
@@ -62,35 +96,46 @@ fn update_settings(
     window: PrimaryWindowSingle,
     presentation: Res<PresentationState>,
 ) {
-    let (
-        camera_entity,
-        camera,
-        camera_global_transform,
-        projection,
-        mut settings,
-        has_depth_prepass,
-    ) = camera.into_inner();
-    *settings = BlackHoleLensingSettings::default();
-
+    let (camera_entity, camera, camera_transform, projection, mut settings, has_depth_prepass) =
+        camera.into_inner();
     let viewport = camera
         .physical_viewport_size()
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
-    if viewport.x == 0 || viewport.y == 0 {
+    *settings = screen_lensing_settings(
+        camera,
+        *camera_transform,
+        projection,
+        viewport,
+        &presentation,
+    );
+    if settings.view.z < 0.5 {
         disable_depth_prepass(&mut commands, camera_entity, has_depth_prepass);
         return;
     }
+    if !has_depth_prepass {
+        commands.entity(camera_entity).insert(DepthPrepass);
+    }
+}
 
+pub(super) fn screen_lensing_settings(
+    camera: &Camera,
+    camera_transform: Transform,
+    projection: &Projection,
+    viewport: UVec2,
+    presentation: &PresentationState,
+) -> BlackHoleLensingSettings {
+    if viewport.x == 0 || viewport.y == 0 {
+        return BlackHoleLensingSettings::default();
+    }
     let tangent_half_fov = (vertical_fov(projection) * 0.5).tan();
     if !tangent_half_fov.is_finite() || tangent_half_fov <= 0.0 {
-        disable_depth_prepass(&mut commands, camera_entity, has_depth_prepass);
-        return;
+        return BlackHoleLensingSettings::default();
     }
 
-    let camera_transform = camera_global_transform.compute_transform();
     let camera_position = camera_transform.translation;
     let camera_forward = camera_transform.rotation * Vec3::NEG_Z;
-    let clip_from_world =
-        camera.clip_from_view() * Mat4::from(camera_global_transform.affine().inverse());
+    let clip_from_world = camera.clip_from_view()
+        * Mat4::from(GlobalTransform::from(camera_transform).affine().inverse());
 
     let mut nearest_lens: Option<(f32, Vec4, f32, f32)> = None;
     for (index, body) in presentation.bodies.iter().enumerate() {
@@ -162,19 +207,17 @@ fn update_settings(
     }
 
     let Some((_, lens, depth_ndc, dark_core_radius_uv)) = nearest_lens else {
-        disable_depth_prepass(&mut commands, camera_entity, has_depth_prepass);
-        return;
+        return BlackHoleLensingSettings::default();
     };
-    if !has_depth_prepass {
-        commands.entity(camera_entity).insert(DepthPrepass);
+    BlackHoleLensingSettings {
+        lens,
+        view: Vec4::new(
+            depth_ndc,
+            viewport.x as f32 / viewport.y as f32,
+            1.0,
+            dark_core_radius_uv,
+        ),
     }
-    settings.lens = lens;
-    settings.view = Vec4::new(
-        depth_ndc,
-        viewport.x as f32 / viewport.y as f32,
-        1.0,
-        dark_core_radius_uv,
-    );
 }
 
 fn disable_depth_prepass(commands: &mut Commands, camera_entity: Entity, has_depth_prepass: bool) {

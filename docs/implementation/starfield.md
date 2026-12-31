@@ -16,6 +16,8 @@ While viewing a system, supply its global/interstellar position and orientation 
 
 M2 adds interstellar selection and system transitions plus queries for global state, system identity, localization and current view. Navigation locks to the selected system during approach and releases the target after returning to interstellar view. Since system-local and interstellar coordinates are independent, the transition preserves screen-space position and apparent size at camera handoff. The current diffuse Milky Way and galaxy meshes remain background presentation in the system scene; a navigable galaxy view is deferred beyond M2. Returning to a system must preserve its global identity and location.
 
+The steady interstellar camera and sky presentation use the fixed Galactic frame. Do not orient the Milky Way band or distant starfield cues by the active system's generated localization; the band should remain aligned with the default camera's apparent left-right direction after global regeneration. During system transitions, retain the source or target system orientation used by the camera bridge until the transition settles.
+
 ## Coordinate and generation rules
 
 - Store global system locations as high-precision physical offsets in the fixed right-handed starfield orientation, in metres. Store orientation as a normalized system-to-global rotation. Keep system-local physical positions and global localization as separate values, with no conversion between their coordinate frames.

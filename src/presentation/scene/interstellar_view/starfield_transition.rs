@@ -4,7 +4,7 @@ use crate::{
         actions::PresentationViewMode,
         scene::{starfield_view::StarfieldViewConfig, transition_blend::camera_pullback_progress},
     },
-    starfield::{StarfieldPositionM, StarfieldViewInput},
+    starfield::{StarfieldPositionM, StarfieldRotation, StarfieldViewInput},
 };
 
 pub(super) struct StarfieldCameraPath {
@@ -49,6 +49,14 @@ impl InterstellarViewState {
         active_view_input: StarfieldViewInput,
     ) -> StarfieldViewInput {
         let Some(path) = self.starfield_transition.as_ref() else {
+            if self.mode == PresentationViewMode::Interstellar {
+                // System-local orientation cannot rotate the Milky Way plane or distant
+                // starfield sources away from the fixed Galactic camera frame.
+                return StarfieldViewInput {
+                    system_to_starfield_rotation: StarfieldRotation::IDENTITY,
+                    ..active_view_input
+                };
+            }
             return active_view_input;
         };
         if self.mode == PresentationViewMode::Interstellar {

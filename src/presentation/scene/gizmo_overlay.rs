@@ -1,4 +1,7 @@
-use super::interstellar_view::{INTERSTELLAR_OVERLAY_RENDER_LAYER, InterstellarViewState};
+use super::interstellar_view::{
+    INTERSTELLAR_OVERLAY_RENDER_LAYER, InterstellarViewState,
+    SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER,
+};
 use super::{
     interstellar_view::INTERSTELLAR_RENDER_LAYER, navigation::vertical_fov, state::SystemCamera,
 };
@@ -7,8 +10,8 @@ use bevy::{camera::CameraOutputMode, render::render_resource::BlendState};
 use bevy::{camera::visibility::RenderLayers, gizmos::config::GizmoConfigStore, prelude::*};
 
 pub(super) const SYSTEM_OVERLAY_LAYER: usize = 1;
-/// Kept separate so transition-only orbit gizmos don't expose other system overlays.
-const SYSTEM_ORBIT_GIZMO_LAYER: usize = 4;
+/// Kept separate so transition orbit guides use the source-view camera during handoff.
+const TRANSITION_ORBIT_GIZMO_LAYER: usize = 4;
 
 #[derive(Component)]
 pub(super) struct SystemGizmoOverlayCamera;
@@ -18,17 +21,26 @@ pub(super) struct SystemGizmoOverlayCamera;
 pub(super) struct TransitionOrbitGizmoCamera;
 
 #[derive(Default, Reflect, GizmoConfigGroup)]
-pub(super) struct SystemOverlayGizmoConfig;
+pub(super) struct SystemOccludedGizmoConfig;
+
+#[derive(Default, Reflect, GizmoConfigGroup)]
+pub(super) struct TransitionOrbitGizmoConfig;
 
 pub(super) struct SystemGizmoOverlayPlugin;
 
 impl Plugin for SystemGizmoOverlayPlugin {
     fn build(&self, app: &mut App) {
-        app.init_gizmo_group::<SystemOverlayGizmoConfig>();
+        app.init_gizmo_group::<SystemOccludedGizmoConfig>();
         if let Some(mut gizmo_configs) = app.world_mut().get_resource_mut::<GizmoConfigStore>()
-            && let Some((config, _)) = gizmo_configs.get_config_mut::<SystemOverlayGizmoConfig>()
+            && let Some((config, _)) = gizmo_configs.get_config_mut::<SystemOccludedGizmoConfig>()
         {
-            config.render_layers = RenderLayers::layer(SYSTEM_ORBIT_GIZMO_LAYER);
+            config.render_layers = RenderLayers::layer(SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER);
+        }
+        app.init_gizmo_group::<TransitionOrbitGizmoConfig>();
+        if let Some(mut gizmo_configs) = app.world_mut().get_resource_mut::<GizmoConfigStore>()
+            && let Some((config, _)) = gizmo_configs.get_config_mut::<TransitionOrbitGizmoConfig>()
+        {
+            config.render_layers = RenderLayers::layer(TRANSITION_ORBIT_GIZMO_LAYER);
         }
 
         app.add_systems(
@@ -54,7 +66,7 @@ pub(super) fn spawn_camera(commands: &mut Commands, projection: &Projection, tra
         },
         projection.clone(),
         transform,
-        RenderLayers::layer(SYSTEM_OVERLAY_LAYER).with(SYSTEM_ORBIT_GIZMO_LAYER),
+        RenderLayers::layer(SYSTEM_OVERLAY_LAYER),
         SystemGizmoOverlayCamera,
     ));
 }
@@ -78,7 +90,7 @@ pub(super) fn spawn_transition_orbit_camera(
         },
         projection.clone(),
         transform,
-        RenderLayers::layer(SYSTEM_ORBIT_GIZMO_LAYER),
+        RenderLayers::layer(TRANSITION_ORBIT_GIZMO_LAYER),
         TransitionOrbitGizmoCamera,
     ));
 }
@@ -133,7 +145,7 @@ pub(super) fn synchronize_overlay_camera(
     let source_view = view_state.source_camera_view(fov, aspect_ratio);
     *orbit_transform = *system_transform;
     *orbit_projection = system_projection.clone();
-    *orbit_render_layers = RenderLayers::layer(SYSTEM_ORBIT_GIZMO_LAYER);
+    *orbit_render_layers = RenderLayers::layer(TRANSITION_ORBIT_GIZMO_LAYER);
     orbit_camera.is_active = source_view.is_some();
     let overlay_layer = if let Some((source_transform, source_far_plane)) = source_view {
         *transform = source_transform;
@@ -152,11 +164,7 @@ pub(super) fn synchronize_overlay_camera(
             PresentationViewMode::Interstellar => INTERSTELLAR_OVERLAY_RENDER_LAYER,
         };
         let render_layers = RenderLayers::layer(layer);
-        if view_state.mode == PresentationViewMode::System {
-            render_layers.with(SYSTEM_ORBIT_GIZMO_LAYER)
-        } else {
-            render_layers
-        }
+        render_layers
     };
     camera.is_active = true;
     *render_layers = overlay_layer;

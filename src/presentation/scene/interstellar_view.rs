@@ -55,6 +55,8 @@ pub(in crate::presentation) use transition_reveal::{
 };
 
 pub(super) const SYSTEM_WORLD_RENDER_LAYER: usize = 0;
+/// World-anchored annotations drawn with the system world's depth buffer.
+pub(super) const SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER: usize = 5;
 pub(super) const INTERSTELLAR_RENDER_LAYER: usize = 2;
 pub(super) const INTERSTELLAR_OVERLAY_RENDER_LAYER: usize = 3;
 /// Beam extension on each pole in local central-object body-radius units.
