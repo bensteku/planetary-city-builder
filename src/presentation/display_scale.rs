@@ -177,9 +177,29 @@ impl DisplayScale {
 
     /// Smooth the render-only scale toward the profile selected by camera zoom or mode.
     pub fn advance(&mut self, delta_seconds: f32, camera_distance: f32, minor_zoom_active: bool) {
+        let minor_focus_zoom_range = minor_zoom_active.then_some((
+            MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE,
+            FULL_PHYSICAL_BLEND_DISTANCE,
+        ));
+        self.advance_with_minor_focus_zoom_range(
+            delta_seconds,
+            camera_distance,
+            minor_focus_zoom_range,
+        );
+    }
+
+    pub(crate) fn advance_with_minor_focus_zoom_range(
+        &mut self,
+        delta_seconds: f32,
+        camera_distance: f32,
+        minor_focus_zoom_range: Option<(f32, f32)>,
+    ) {
+        let minor_zoom_active = minor_focus_zoom_range.is_some();
         let target = match self.mode {
-            ScaleMode::Adaptive if minor_zoom_active => {
-                Self::minor_focus_adaptive_blend(camera_distance)
+            ScaleMode::Adaptive
+                if let Some((start_distance, minimum_distance)) = minor_focus_zoom_range =>
+            {
+                Self::minor_focus_adaptive_blend(camera_distance, start_distance, minimum_distance)
             }
             ScaleMode::Adaptive => Self::adaptive_blend(camera_distance),
             ScaleMode::Presentation => 0.0,
@@ -225,16 +245,24 @@ impl DisplayScale {
         0.0
     }
 
-    fn minor_focus_adaptive_blend(camera_distance: f32) -> f32 {
-        if !camera_distance.is_finite() || camera_distance >= MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE {
+    fn minor_focus_adaptive_blend(
+        camera_distance: f32,
+        start_distance: f32,
+        minimum_distance: f32,
+    ) -> f32 {
+        if !camera_distance.is_finite()
+            || !start_distance.is_finite()
+            || !minimum_distance.is_finite()
+            || start_distance <= minimum_distance
+            || minimum_distance <= 0.0
+            || camera_distance >= start_distance
+        {
             return 0.0;
         }
-        if camera_distance <= FULL_PHYSICAL_BLEND_DISTANCE {
+        if camera_distance <= minimum_distance {
             return 1.0;
         }
-        let amount = (camera_distance / FULL_PHYSICAL_BLEND_DISTANCE).ln()
-            / (MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE / FULL_PHYSICAL_BLEND_DISTANCE).ln();
-        1.0 - smoothstep(amount)
+        (start_distance / camera_distance).ln() / (start_distance / minimum_distance).ln()
     }
 
     /// Exaggerates body size by class, keeping moons visually distinct from planets.

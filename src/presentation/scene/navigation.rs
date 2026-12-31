@@ -193,7 +193,15 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
     );
     let max_view_fraction = display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
     let tangent_half_fov = (vertical_fov_rad * 0.5).tan();
-    let minimum_distance = focal_body_radius / (max_view_fraction * tangent_half_fov);
+    let minimum_focal_radius =
+        if display_scale.mode() == ScaleMode::Adaptive && body.kind == BodyKind::MinorMoon {
+            // Adaptive minor moons shrink toward physical scale during close focus; use that endpoint
+            // for the zoom floor so the camera does not stop at the old presentation-sized distance.
+            display_scale.map_body_radius_blended(body.radius_m, body.kind, 1.0)
+        } else {
+            focal_body_radius
+        };
+    let minimum_distance = minimum_focal_radius / (max_view_fraction * tangent_half_fov);
 
     let (anchor_body_id, distance, yaw_rad, pitch_rad) = match body.kind {
         BodyKind::MinorMoon => {

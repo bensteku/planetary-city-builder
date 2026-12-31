@@ -307,7 +307,7 @@ pub(in crate::presentation::remote) fn describe(
                 "facet_plane_count": MINOR_BODY_SHAPE_TUNING.facet_plane_count,
                 "facet_plane_offset_range": MINOR_BODY_SHAPE_TUNING.facet_plane_offset_range
             },
-            "closeup_frame": "game.inspect.minor_body_closeup; in Adaptive mode camera zoom uses an earlier distance curve toward physical scale. The shared camera-relative render origin follows the focused minor body and subtracts DVec3 positions before f32 conversion, while other bodies, orbit paths, and ring systems remain available. Changing scale mode applies immediately and smoothly retargets the camera. Zooming out follows the Adaptive distance curve; ReturnToOverview remains an explicit camera action",
+            "closeup_frame": "game.inspect.minor_body_closeup; in Adaptive mode minor-moon radius blends from focus-entry to minimum camera distance in log space, in step with the zoom, before reaching physical scale. The shared camera-relative render origin follows the focused minor body and subtracts DVec3 positions before f32 conversion, while other bodies, orbit paths, and ring systems remain available. Changing scale mode applies immediately and smoothly retargets the camera. Zooming out follows the Adaptive distance curve; ReturnToOverview remains an explicit camera action",
             "mesh_cache": "bounded to 128 shape descriptors; four cached LODs per descriptor, with the highest level capped at 5,120 triangles",
         },
         "unresolved_body_markers": {

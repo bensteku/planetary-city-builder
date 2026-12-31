@@ -1,3 +1,5 @@
+mod focus_zoom;
+
 use bevy::math::DVec3;
 use bevy::prelude::{Resource, Vec2, Vec3};
 
@@ -11,7 +13,8 @@ use super::{
 
 const OVERVIEW_MIN_DISTANCE: f32 = 10.0;
 const OVERVIEW_LIMIT_CATCHUP_RATE: f32 = 8.0;
-const MAX_FOCUS_PAN_DISTANCE: f32 = 10.0;
+/// Maximum focused target offset, in system-scene display units.
+const MAX_FOCUS_PAN_DISTANCE: f32 = 20.0;
 const FOCUS_TRANSITION_SECONDS: f32 = 0.75;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FocusTarget {

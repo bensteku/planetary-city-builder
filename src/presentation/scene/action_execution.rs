@@ -397,10 +397,12 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         }
     }
 
-    display_scale.advance(
+    let minor_focus_zoom_range = focused_minor_body_id(&navigation, &presentation)
+        .and_then(|_| navigation.focused_zoom_range());
+    display_scale.advance_with_minor_focus_zoom_range(
         time.delta_secs(),
         navigation.pose.distance,
-        focused_minor_body_id(&navigation, &presentation).is_some(),
+        minor_focus_zoom_range,
     );
     if habitability_screen.bypass_change_detection().poll_rebuild() {
         habitability_screen.set_changed();

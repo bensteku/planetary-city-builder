@@ -155,6 +155,9 @@ impl StarSurfaceUniform {
                 temperature_color.blue,
                 1.0,
             ),
+            // Compact-star surface relief is intentionally much smaller than the shared
+            // ordinary-star default so close views keep a round limb.
+            surface: Vec4::new(0.0003, 0.00004, 0.0, 0.0),
             // Reuse the ordinary photosphere while adding soft, rotating magnetic-pole caps.
             identity: UVec4::new(
                 input.profile_seed as u32,
