@@ -15,6 +15,9 @@ use super::{
 use crate::universe::{BodyId, GeneratedSystemMetadata, GlobalUniverse, SystemId};
 use bevy::{camera::visibility::RenderLayers, ecs::system::SystemParam, prelude::*};
 
+/// Dimensionless handoff progress by which the selected system's interstellar marker disappears.
+const SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS: f32 = 0.14;
+
 pub(super) type OriginalBackgroundLayersQuery<'w, 's> = Query<
     'w,
     's,
@@ -72,6 +75,8 @@ pub(super) fn update_source_view_blend(
     if let Some(progress) = view_state.source_blend_progress() {
         let opacity = 1.0 - smoothstep01(progress);
         let marker_scale = opacity * opacity;
+        let selected_marker_scale =
+            (1.0 - smoothstep01(progress / SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS)).powi(2);
         let (system_camera, system_camera_transform, projection) = *system_camera;
         let Projection::Perspective(perspective) = projection else {
             return;
@@ -140,11 +145,23 @@ pub(super) fn update_source_view_blend(
                     );
                     transform.rotation = marker.base_transform.rotation;
                 }
-                transform.scale = Vec3::splat(marker.base_scale * marker_scale);
+                let target_marker_scale = if marker.system_id == metadata.id {
+                    selected_marker_scale
+                } else {
+                    1.0
+                };
+                transform.scale =
+                    Vec3::splat(marker.base_scale * marker_scale * target_marker_scale);
             }
         } else {
             for (marker, mut transform) in &mut markers {
-                transform.scale = Vec3::splat(marker.base_scale * marker_scale);
+                let target_marker_scale = if marker.system_id == metadata.id {
+                    selected_marker_scale
+                } else {
+                    1.0
+                };
+                transform.scale =
+                    Vec3::splat(marker.base_scale * marker_scale * target_marker_scale);
             }
         }
         return;
