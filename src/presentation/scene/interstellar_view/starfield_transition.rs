@@ -1,6 +1,9 @@
 use super::InterstellarViewState;
 use crate::{
-    presentation::{actions::PresentationViewMode, scene::starfield_view::StarfieldViewConfig},
+    presentation::{
+        actions::PresentationViewMode,
+        scene::{starfield_view::StarfieldViewConfig, transition_blend::camera_pullback_progress},
+    },
     starfield::{StarfieldPositionM, StarfieldViewInput},
 };
 
@@ -13,9 +16,11 @@ pub(super) struct StarfieldCameraPath {
 impl InterstellarViewState {
     pub(in crate::presentation::scene) fn system_starfield_cue_progress(&self) -> Option<f32> {
         (self.mode == PresentationViewMode::System).then(|| {
-            self.system_lock
-                .map_or(1.0, |lock| lock.approach_progress)
-                .clamp(0.0, 1.0)
+            camera_pullback_progress(
+                self.system_lock
+                    .map_or(1.0, |lock| lock.approach_progress)
+                    .clamp(0.0, 1.0),
+            )
         })
     }
 
@@ -52,6 +57,7 @@ impl InterstellarViewState {
         let progress = self
             .system_lock
             .map_or(1.0, |lock| lock.approach_progress.clamp(0.0, 1.0));
+        let progress = camera_pullback_progress(progress);
         let amount = progress * progress * (3.0 - 2.0 * progress);
         let start = path.start_observer_m;
         let target = path.target_view.observer_position_m;

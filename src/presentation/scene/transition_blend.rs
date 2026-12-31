@@ -18,6 +18,13 @@ use bevy::{camera::visibility::RenderLayers, ecs::system::SystemParam, prelude::
 /// Dimensionless handoff progress by which the selected system's interstellar marker disappears.
 pub(super) const SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS: f32 = 0.14;
 
+/// Dimensionless camera progress after the selected marker has handed off to the system view.
+pub(super) fn camera_pullback_progress(progress: f32) -> f32 {
+    ((progress - SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS)
+        / (1.0 - SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS))
+        .clamp(0.0, 1.0)
+}
+
 pub(super) fn selected_system_marker_scale(progress: f32) -> f32 {
     (1.0 - smoothstep01(progress / SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS)).powi(2)
 }
@@ -80,6 +87,7 @@ pub(super) fn update_source_view_blend(
         let opacity = 1.0 - smoothstep01(progress);
         let marker_scale = opacity * opacity;
         let selected_marker_scale = selected_system_marker_scale(progress);
+        let camera_progress = smoothstep01(camera_pullback_progress(progress));
         let (system_camera, system_camera_transform, projection) = *system_camera;
         let Projection::Perspective(perspective) = projection else {
             return;
@@ -135,8 +143,7 @@ pub(super) fn update_source_view_blend(
                     let screen_position = target_screen_position.as_ref().map_or(
                         source_screen_position,
                         |target_screen_position| {
-                            source_screen_position
-                                .lerp(*target_screen_position, smoothstep01(progress))
+                            source_screen_position.lerp(*target_screen_position, camera_progress)
                         },
                     );
                     transform.translation = point_on_camera_plane(

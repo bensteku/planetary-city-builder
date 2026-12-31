@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
 use super::super::state::PresentationState;
+use super::super::transition_blend::camera_pullback_progress;
 use super::camera::InterstellarCameraSnapshot;
 use crate::starfield::StarfieldRotation;
 
@@ -100,7 +101,7 @@ impl SystemCameraBridge {
             return None;
         }
 
-        let linear_progress = progress.clamp(0.0, 1.0);
+        let linear_progress = camera_pullback_progress(progress);
         let eased_progress = linear_progress * linear_progress * (3.0 - 2.0 * linear_progress);
         let rotation = self
             .system_local_start_rotation
