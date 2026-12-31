@@ -287,6 +287,7 @@ impl Plugin for SystemScenePlugin {
             (
                 proxy_update::update_body_proxies,
                 pulsar_beam_update::update_pulsar_beams,
+                interstellar_view::update_marker_pulsar_beams,
                 navigation::update_navigation_camera,
                 orbit_visuals::update_orbit_visuals,
                 transition_blend::update_source_view_blend,

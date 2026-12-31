@@ -26,6 +26,7 @@ pub(in crate::presentation::scene) use locked_indicator::spawn_locked_system_ind
 pub(in crate::presentation::scene) use locked_indicator::update_locked_system_indicator;
 pub(super) use marker_catalog::{InterstellarMarkerMaterialCache, synchronize_marker_catalog};
 pub(in crate::presentation) use marker_catalog::{SystemMarker, SystemMarkerDerivation};
+pub(super) use marker_render::update_marker_pulsar_beams;
 pub(in crate::presentation) use picking::pick_system_marker;
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use system_lock::{

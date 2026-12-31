@@ -96,9 +96,10 @@ pub(super) fn update_pulsar_beams(
                 let blended_length =
                     interstellar_length + (system_length - interstellar_length) * size_blend;
                 let blended_radius = marker_radius + (display_radius - marker_radius) * size_blend;
+                // Keep beam phase aligned with the neutron-star surface on the global simulation clock.
                 (
                     beam_profile,
-                    elapsed_seconds * f64::from(blend),
+                    elapsed_seconds,
                     blended_length,
                     blended_radius,
                 )

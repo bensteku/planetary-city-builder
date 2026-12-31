@@ -7,16 +7,17 @@ use super::{
 use crate::presentation::scene::{
     accretion_disk_setup::spawn_accretion_disk_proxy,
     appearance::{
-        AccretionDiskMaterial, AccretionDiskVisualProfile, PulsarBeamMaterial, SolarMappedMaterial,
-        StarAtmosphereMaterial, StarSurfaceMaterial, maximum_planetary_inclination_rad,
-        pulsar_beam_material, surface_appearance,
+        AccretionDiskMaterial, AccretionDiskVisualProfile, NeutronStarPulsarProfile,
+        PulsarBeamMaterial, SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial,
+        maximum_planetary_inclination_rad, pulsar_beam_material, surface_appearance,
+        update_pulsar_beam_material,
     },
     central_object_render::{
         central_object_surface_materials, central_system_luminosity_w, spawn_star_atmosphere,
     },
     state::SharedSphereMeshes,
 };
-use crate::universe::{BodyKind, GlobalSystemRecord};
+use crate::universe::{BodyKind, GlobalSystemRecord, SandboxClock};
 use bevy::{
     camera::visibility::{NoFrustumCulling, RenderLayers},
     light::NotShadowCaster,
@@ -24,6 +25,41 @@ use bevy::{
 };
 
 const MINIATURE_ACCRETION_DISK_EXTENT_IN_BODY_RADII: f32 = 2.5;
+
+#[derive(Component)]
+pub(in crate::presentation::scene) struct InterstellarPulsarBeam {
+    profile: NeutronStarPulsarProfile,
+    profile_seed: u64,
+    material: Handle<PulsarBeamMaterial>,
+}
+
+pub(in crate::presentation::scene) fn update_marker_pulsar_beams(
+    clock: Res<SandboxClock>,
+    mut materials: ResMut<Assets<PulsarBeamMaterial>>,
+    mut beams: Query<(&InterstellarPulsarBeam, &mut Transform)>,
+) {
+    let elapsed_seconds = clock.elapsed_seconds();
+    for (beam, mut transform) in &mut beams {
+        let orientation = beam
+            .profile
+            .presentation_orientation_at_elapsed_seconds(elapsed_seconds);
+        transform.rotation = Quat::from_xyzw(
+            orientation.x as f32,
+            orientation.y as f32,
+            orientation.z as f32,
+            orientation.w as f32,
+        );
+        update_pulsar_beam_material(
+            &mut materials,
+            &beam.material,
+            beam.profile,
+            beam.profile_seed,
+            elapsed_seconds,
+            INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
+            1.0,
+        );
+    }
+}
 
 pub(super) struct MarkerRenderAssets<'a> {
     pub(super) sphere_meshes: &'a SharedSphereMeshes,
@@ -149,6 +185,11 @@ pub(super) fn spawn_central_object_marker(
                     "interstellar pulsar beams for {}",
                     component.body_id
                 )),
+                InterstellarPulsarBeam {
+                    profile: interstellar_beam_profile,
+                    profile_seed: central_input.profile_seed,
+                    material: material.clone(),
+                },
                 Mesh3d(assets.sphere_meshes.pulsar_beam_topology.clone()),
                 MeshMaterial3d(material),
                 RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
