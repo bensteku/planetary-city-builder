@@ -62,18 +62,19 @@ pub(in crate::presentation::scene) fn advance_navigation_state(
     let (camera, _, projection) = *camera;
     let anchor_position = navigation_anchor_position(&navigation, &presentation, &body_records);
     navigation.update_overview_target_for_system(presentation.system_pan_radius);
+    let system_overview_radius = overview_system_radius(&presentation);
     let viewport = camera
         .physical_viewport_size()
         .unwrap_or_else(|| UVec2::new(window.physical_width(), window.physical_height()));
     if !presentation.bodies.is_empty() && navigation.needs_initial_overview_fit() {
         let maximum_distance = overview_max_distance(
-            presentation.system_pan_radius,
+            system_overview_radius,
             navigation.pose.target,
             vertical_fov(projection),
             viewport.as_vec2(),
         );
         let initial_distance = overview_initial_distance(
-            presentation.system_pan_radius,
+            system_overview_radius,
             navigation.pose.target,
             vertical_fov(projection),
             viewport.as_vec2(),
@@ -82,13 +83,24 @@ pub(in crate::presentation::scene) fn advance_navigation_state(
     }
     navigation.advance(time.delta_secs(), anchor_position);
     let maximum_distance = overview_max_distance(
-        presentation.system_pan_radius,
+        system_overview_radius,
         navigation.pose.target,
         vertical_fov(projection),
         viewport.as_vec2(),
     );
     navigation.update_overview_max_distance(maximum_distance, time.delta_secs());
     presentation.render_frame.camera_local_transform = camera_transform(&navigation, &presentation);
+}
+
+/// Fit the overview to bodies legible at system scale; subpixel minor moons do not set the frame.
+fn overview_system_radius(presentation: &PresentationState) -> f32 {
+    presentation
+        .bodies
+        .iter()
+        .enumerate()
+        .filter(|(_, body)| body.kind != BodyKind::MinorMoon)
+        .filter_map(|(index, _)| presentation.orbit_bounds.get(index).copied())
+        .fold(0.0, f32::max)
 }
 
 pub(in crate::presentation::scene) fn navigation_anchor_position(

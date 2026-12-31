@@ -176,14 +176,19 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 return Ok(());
             }
             if transition_progress == Some(1.0) && wheel_steps < 0.0 {
-                if navigation.mode != crate::presentation::navigation::NavigationMode::Overview {
+                if navigation.focus_zoom_out_limit_reached() {
                     navigation.return_to_overview();
                     return Ok(());
                 }
-                system_wheel_steps =
-                    view_state.split_system_zoom_out(wheel_steps, navigation.pose.distance);
-                if system_wheel_steps == 0.0 {
-                    return Ok(());
+                if navigation.mode == crate::presentation::navigation::NavigationMode::Overview {
+                    system_wheel_steps = view_state.split_system_zoom_out(
+                        wheel_steps,
+                        navigation.pose.distance,
+                        navigation.overview_max_distance(),
+                    );
+                    if system_wheel_steps == 0.0 {
+                        return Ok(());
+                    }
                 }
             }
             let current_camera_transform = camera_transform(navigation, presentation);

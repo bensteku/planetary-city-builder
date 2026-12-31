@@ -196,18 +196,27 @@ impl InterstellarViewState {
         &self,
         wheel_steps: f32,
         current_distance: f32,
+        overview_max_distance: f32,
     ) -> f32 {
         if wheel_steps >= 0.0 {
             return wheel_steps;
         }
-        let Some(endpoint) = self.system_lock.and_then(|lock| lock.system_overview_pose) else {
-            return 0.0;
-        };
-        if !current_distance.is_finite() || current_distance >= endpoint.distance {
+        if self
+            .system_lock
+            .and_then(|lock| lock.system_overview_pose)
+            .is_none()
+        {
             return 0.0;
         }
-        let steps_to_endpoint =
-            (current_distance / endpoint.distance).ln() / SYSTEM_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP;
+        if !current_distance.is_finite()
+            || !overview_max_distance.is_finite()
+            || overview_max_distance <= 0.0
+            || current_distance >= overview_max_distance
+        {
+            return 0.0;
+        }
+        let steps_to_endpoint = (current_distance / overview_max_distance).ln()
+            / SYSTEM_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP;
         wheel_steps.max(steps_to_endpoint)
     }
 
@@ -219,13 +228,15 @@ impl InterstellarViewState {
     pub(in crate::presentation::scene) fn at_system_return_threshold(
         &self,
         current_distance: f32,
+        overview_max_distance: f32,
     ) -> bool {
         self.system_lock.is_some_and(|lock| {
             lock.approach_progress >= 1.0
                 && lock.driver.is_none()
-                && lock
-                    .system_overview_pose
-                    .is_some_and(|overview| current_distance >= overview.distance * (1.0 - 1.0e-5))
+                && lock.system_overview_pose.is_some()
+                && overview_max_distance.is_finite()
+                && overview_max_distance > 0.0
+                && current_distance >= overview_max_distance * (1.0 - 1.0e-5)
         })
     }
 }

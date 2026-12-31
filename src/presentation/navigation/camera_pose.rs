@@ -2,9 +2,9 @@ use bevy::math::DVec3;
 use bevy::prelude::{Transform, Vec2, Vec3};
 
 const ORBIT_PITCH_LIMIT_RAD: f32 = 1.45;
-/// Existing overview range floor and focused-camera cap, in system-scene display units.
+/// Fallback camera distance when viewport or system-fit inputs are unavailable, in system-scene display units.
 pub(super) const BASE_MAX_CAMERA_DISTANCE: f32 = 2_000.0;
-/// Initial overview distance for compact systems, in system-scene display units.
+/// Fallback initial overview distance when viewport or system-fit inputs are unavailable, in system-scene display units.
 const DEFAULT_OVERVIEW_DISTANCE: f32 = 180.0;
 /// Maximum full-system diameter as a fraction of the limiting viewport dimension.
 const SYSTEM_OVERVIEW_DIAMETER_VIEW_FRACTION: f32 = 0.8;
@@ -115,11 +115,10 @@ pub(crate) fn overview_max_distance(
         vertical_fov_rad,
         viewport_size_px,
     )
-    .map(|distance| distance.max(BASE_MAX_CAMERA_DISTANCE))
     .unwrap_or(BASE_MAX_CAMERA_DISTANCE)
 }
 
-/// Returns the natural overview distance in system-scene display units without the zoom-range floor.
+/// Returns the initial overview distance that fits this system in system-scene display units.
 pub(crate) fn overview_initial_distance(
     system_pan_radius: f32,
     target: DVec3,
@@ -132,7 +131,6 @@ pub(crate) fn overview_initial_distance(
         vertical_fov_rad,
         viewport_size_px,
     )
-    .map(|distance| distance.max(DEFAULT_OVERVIEW_DISTANCE))
     .unwrap_or(DEFAULT_OVERVIEW_DISTANCE)
 }
 

@@ -121,7 +121,10 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             GameAction::ZoomCamera { wheel_steps } if wheel_steps < 0.0
         ) && !view_state.is_interstellar()
             && navigation.mode == crate::presentation::navigation::NavigationMode::Overview
-            && view_state.at_system_return_threshold(navigation.pose.distance);
+            && view_state.at_system_return_threshold(
+                navigation.pose.distance,
+                navigation.overview_max_distance(),
+            );
         let should_prepare_locked_target =
             matches!(command.action, GameAction::ZoomCamera { .. }) && view_state.is_interstellar();
         let mut result = if let GameAction::RebuildGlobalUniverse {

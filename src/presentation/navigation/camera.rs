@@ -131,6 +131,11 @@ impl NavigationState {
         self.mode == NavigationMode::Overview && self.overview_zoom_out_locked
     }
 
+    pub(crate) fn focus_zoom_out_limit_reached(&self) -> bool {
+        self.mode == NavigationMode::Focused
+            && self.pose.distance >= self.overview_max_distance * (1.0 - 1.0e-5)
+    }
+
     pub(crate) fn update_overview_max_distance(
         &mut self,
         maximum_distance: f32,
@@ -139,7 +144,7 @@ impl NavigationState {
         if !maximum_distance.is_finite() || maximum_distance <= 0.0 {
             return;
         }
-        self.overview_max_distance = maximum_distance.max(BASE_MAX_CAMERA_DISTANCE);
+        self.overview_max_distance = maximum_distance.max(OVERVIEW_MIN_DISTANCE);
         if self.mode != NavigationMode::Overview {
             return;
         }
@@ -397,7 +402,7 @@ impl NavigationState {
             NavigationMode::Overview | NavigationMode::Focusing | NavigationMode::Returning => {
                 overview_maximum_distance
             }
-            NavigationMode::Focused => BASE_MAX_CAMERA_DISTANCE,
+            NavigationMode::Focused => self.overview_max_distance,
         };
         let old_distance = self.pose.distance;
         let old_camera_position = self.pose.transform(render_origin_display).translation;
