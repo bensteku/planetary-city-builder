@@ -274,7 +274,6 @@ pub(in crate::presentation::scene) fn advance_interstellar_transition(
     }
 
     if view_state.mode == PresentationViewMode::System
-        && lock.approach_progress >= 1.0
         && lock.system_overview_pose.is_none()
         && navigation.mode == NavigationMode::Overview
     {
@@ -289,10 +288,16 @@ pub(in crate::presentation::scene) fn advance_interstellar_transition(
         view_state.system_lock = Some(lock);
         return;
     };
-    if target < lock.approach_progress && navigation.mode != NavigationMode::Overview {
-        if navigation.mode != NavigationMode::Returning {
-            navigation.return_to_overview();
-        }
+    if target < lock.approach_progress && navigation.mode == NavigationMode::Returning {
+        navigation.return_to_system_overview();
+    }
+    if target < lock.approach_progress
+        && !matches!(
+            navigation.mode,
+            NavigationMode::Overview | NavigationMode::Returning
+        )
+    {
+        navigation.return_to_overview();
         return;
     }
 

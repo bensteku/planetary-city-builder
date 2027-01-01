@@ -1,4 +1,5 @@
 mod focus_zoom;
+mod overview_return;
 
 use bevy::math::DVec3;
 use bevy::prelude::{Resource, Vec2, Vec3};
