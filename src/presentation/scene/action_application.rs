@@ -18,7 +18,7 @@ use crate::presentation::{
     navigation::{BODY_PICK_TOLERANCE_PIXELS, NavigationState, PickRay, pick_body},
 };
 use crate::universe::{
-    BodyKind, BodyRecord, DEFAULT_SANDBOX_TIME_SCALE, GeneratedSystemMetadata,
+    BodyKind, BodyRecord, ColonyNetworkState, DEFAULT_SANDBOX_TIME_SCALE, GeneratedSystemMetadata,
     HabitabilityScreenRuntime, OrbitalFrameRecord, SandboxClock,
 };
 use bevy::prelude::*;
@@ -109,6 +109,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
     view_state: &mut InterstellarViewState,
     global_universe: Option<&crate::universe::GlobalUniverse>,
     habitability_overlay: &mut HabitabilityOverlayState,
+    colony_network: &mut ColonyNetworkState,
     body_records: &Query<&BodyRecord>,
 ) -> Result<(), String> {
     action.validate()?;
@@ -414,6 +415,57 @@ pub(in crate::presentation::scene) fn apply_game_action(
         } => {
             ambient_light.color = Color::srgb(color_srgb[0], color_srgb[1], color_srgb[2]);
             ambient_light.brightness = brightness;
+        }
+        GameAction::EstablishColony { body_id } => {
+            let record = presentation
+                .bodies
+                .iter()
+                .find(|body| body.body_id == body_id)
+                .and_then(|body| body_records.get(body.domain_entity).ok())
+                .ok_or_else(|| format!("body {body_id} does not exist in the current scene"))?;
+            let colony = colony_network.establish_colony(record, clock.elapsed_seconds())?;
+            let system_id = colony.system_id;
+            info!("established colony '{}' on {body_id}", colony.name);
+            if let Some(target) = colony_network.next_colony_target(system_id, body_id, body_id) {
+                let _ = colony_network.launch_rocket(
+                    system_id,
+                    body_id,
+                    target,
+                    clock.elapsed_seconds(),
+                    0.0,
+                    true,
+                );
+            }
+        }
+        GameAction::LaunchRocket {
+            origin_body_id,
+            destination_body_id,
+        } => {
+            if !presentation
+                .bodies
+                .iter()
+                .any(|b| b.body_id == origin_body_id)
+                || !presentation
+                    .bodies
+                    .iter()
+                    .any(|b| b.body_id == destination_body_id)
+            {
+                return Err(
+                    "origin and destination bodies must exist in the current scene".to_owned(),
+                );
+            }
+            let rocket = colony_network.launch_rocket(
+                origin_body_id.system,
+                origin_body_id,
+                destination_body_id,
+                clock.elapsed_seconds(),
+                0.0,
+                false,
+            )?;
+            info!(
+                "launched rocket #{} ({}) from {origin_body_id} to {destination_body_id}",
+                rocket.id.0, rocket.cargo_label
+            );
         }
         GameAction::SetBodyMass { .. }
         | GameAction::SetBodyRadius { .. }

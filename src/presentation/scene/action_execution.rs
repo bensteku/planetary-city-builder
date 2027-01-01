@@ -24,8 +24,8 @@ use crate::presentation::{
     navigation::NavigationState,
 };
 use crate::universe::{
-    BodyRecord, GeneratedSystemMetadata, GlobalUniverse, HabitabilityScreenRuntime,
-    OrbitalFrameRecord, SandboxClock, generate_global_universe,
+    BodyRecord, ColonyNetworkState, GeneratedSystemMetadata, GlobalUniverse,
+    HabitabilityScreenRuntime, OrbitalFrameRecord, SandboxClock, generate_global_universe,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -46,6 +46,7 @@ pub(super) struct GameActionExecution<'w, 's> {
     presentation: ResMut<'w, PresentationState>,
     ui_overlays: ResMut<'w, UiOverlayState>,
     habitability_overlay: ResMut<'w, HabitabilityOverlayState>,
+    colony_network: ResMut<'w, ColonyNetworkState>,
     view_state: ResMut<'w, InterstellarViewState>,
     overlay_pipeline_warmup: Res<'w, OverlayPipelineWarmupSignal>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
@@ -90,6 +91,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut presentation,
         mut ui_overlays,
         mut habitability_overlay,
+        mut colony_network,
         mut view_state,
         overlay_pipeline_warmup,
         system_metadata,
@@ -389,6 +391,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 &mut view_state,
                 global_universe.as_deref(),
                 &mut habitability_overlay,
+                &mut colony_network,
                 &body_records,
             )
         };

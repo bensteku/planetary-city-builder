@@ -175,7 +175,6 @@ impl InterstellarViewState {
         matches!(self.mode, PresentationViewMode::Interstellar)
     }
 
-    #[cfg(feature = "dev-control")]
     pub(in crate::presentation) const fn mode(&self) -> PresentationViewMode {
         self.mode
     }

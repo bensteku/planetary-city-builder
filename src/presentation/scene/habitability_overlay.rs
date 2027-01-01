@@ -29,7 +29,6 @@ pub(in crate::presentation) struct HabitabilityOverlayState {
 }
 
 impl HabitabilityOverlayState {
-    #[cfg(any(feature = "dev-control", test))]
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }

@@ -1,0 +1,47 @@
+{
+    "name": "Planetary City-Builder (Rust + Bevy)",
+    "build": {
+        "dockerfile": "Dockerfile",
+        "context": "."
+    },
+    "remoteUser": "dev",
+    "updateRemoteUserUID": true,
+    "forwardPorts": [15702],
+    "portsAttributes": {
+        "15702": {
+            "label": "Dev Control HTTP (BRP JSON-RPC)",
+            "onAutoForward": "silent"
+        }
+    },
+    "runArgs": [
+        "--security-opt=label=disable",
+        "--device=/dev/dri:/dev/dri",
+        "--ipc=host"
+    ],
+    "mounts": [
+        "source=planetary-city-builder-cargo-registry,target=/usr/local/cargo/registry,type=volume",
+        "source=planetary-city-builder-cargo-git,target=/usr/local/cargo/git,type=volume",
+        "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
+        "source=${localEnv:XDG_RUNTIME_DIR:/tmp},target=/tmp/host-runtime,type=bind,consistency=cached"
+    ],
+    "containerEnv": {
+        "DISPLAY": "${localEnv:DISPLAY}",
+        "WAYLAND_DISPLAY": "${localEnv:WAYLAND_DISPLAY}",
+        "XDG_RUNTIME_DIR": "/tmp/host-runtime",
+        "BEVY_ASSET_ROOT": "/workspaces/planetary-city-builder",
+        "RUST_LOG": "info,wgpu=warn"
+    },
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "rust-lang.rust-analyzer",
+                "tamasfe.even-better-toml",
+                "streetsidesoftware.code-spell-checker"
+            ],
+            "settings": {
+                "rust-analyzer.check.extraArgs": ["-j1"],
+                "rust-analyzer.cargo.features": ["dev-control"]
+            }
+        }
+    }
+}

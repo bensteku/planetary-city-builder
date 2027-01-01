@@ -154,6 +154,13 @@ pub(crate) enum GameAction {
         world_seed: u64,
         settings: GlobalUniverseSettings,
     },
+    EstablishColony {
+        body_id: BodyId,
+    },
+    LaunchRocket {
+        origin_body_id: BodyId,
+        destination_body_id: BodyId,
+    },
 }
 
 impl GameAction {
@@ -195,7 +202,15 @@ impl GameAction {
             | Self::ClearSystemSelection
             | Self::TogglePause
             | Self::PauseTime
-            | Self::ResumeTime => Ok(()),
+            | Self::ResumeTime
+            | Self::EstablishColony { .. } => Ok(()),
+            Self::LaunchRocket {
+                origin_body_id,
+                destination_body_id,
+            } if origin_body_id != destination_body_id => Ok(()),
+            Self::LaunchRocket { .. } => {
+                Err("origin_body_id and destination_body_id must be distinct".to_owned())
+            }
             Self::RebuildGlobalUniverse { settings, .. } => settings
                 .validate()
                 .map_err(|error| format!("invalid global universe settings: {error}")),

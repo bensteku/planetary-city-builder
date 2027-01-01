@@ -11,18 +11,20 @@ use super::super::{
     actions::{ACTION_SCHEMA_VERSION, ActionQueue},
     navigation::NavigationState,
     scene::{
-        CloudWindSpeedMultiplier, HabitabilityOverlayState, InterstellarViewState,
-        MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_GENERATOR_VERSION, MINOR_BODY_SHAPE_TUNING,
-        MinorBodyShapeMeshCache, PresentationState, RING_TIME_RATE_BLEND_END_MULTIPLIER,
-        RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND, RegenerationDiagnostics, RingMotionClock,
-        StarfieldExposureState, SystemCamera, UiOverlayState, central_object_presentation_input,
-        evaluate_jet_phases, evaluate_storm_motion, minor_body_shape_axis_scales,
+        CloudWindSpeedMultiplier, DopplerShiftTelemetry, HabitabilityOverlayState,
+        InterstellarViewState, MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_GENERATOR_VERSION,
+        MINOR_BODY_SHAPE_TUNING, MinorBodyShapeMeshCache, PresentationState,
+        RING_TIME_RATE_BLEND_END_MULTIPLIER, RING_TIME_RATE_CAP_SIM_SECONDS_PER_REAL_SECOND,
+        RegenerationDiagnostics, RingMotionClock, StarfieldExposureState, SystemCamera,
+        UiOverlayState, central_object_presentation_input, evaluate_jet_phases,
+        evaluate_storm_motion, minor_body_shape_axis_scales,
         minor_body_shape_feature_axis_body_local, minor_body_shape_morphology,
         ring_effective_time_rate, ring_presentation_time_multiplier, star_presentation_input,
     },
 };
 mod camera;
 mod central_object;
+mod colonies;
 mod coordinates;
 mod frames;
 mod habitability;
@@ -399,6 +401,7 @@ pub(super) fn inspect_scene(
             .map(|body| body.body_id)
             .collect()
     });
+    let ambient_srgb = ambient_light.color.to_srgba();
     Ok(json!({
         "schema_version": ACTION_SCHEMA_VERSION,
         "navigation": {
@@ -413,13 +416,12 @@ pub(super) fn inspect_scene(
         },
         "scale": scale_state_json(*display_scale),
         "name_indicators": name_indicators::name_indicator_state_json(world),
+        "colony_network": colonies::colony_network_json(world),
         "minor_body_closeup": {
             "active": minor_body_closeup.is_some(),
             "selected_body_id": minor_body_closeup.map(|view| view.body_id),
             "host_body_id": minor_body_closeup.map(|view| view.host_id),
-            "origin_physical_m": minor_body_closeup.map(|_| {
-                presentation.render_frame.origin_physical_m.to_array()
-            }),
+            "origin_physical_m": minor_body_closeup.map(|_| presentation.render_frame.origin_physical_m.to_array()),
             "meters_per_display_unit": crate::presentation::DisplayScale::METERS_PER_DISPLAY_UNIT,
             "physical_scale_blend": display_scale.blend(),
             "context_body_ids": minor_context_body_ids,
@@ -460,14 +462,11 @@ pub(super) fn inspect_scene(
         },
         "presentation": {
             "cloud_wind_speed_multiplier": cloud_wind_speed_multiplier.multiplier(),
-            "starfield_exposure": starfield_exposure_json(world.resource::<StarfieldExposureState>())
+            "starfield_exposure": starfield_exposure_json(world.resource::<StarfieldExposureState>()),
+            "doppler_beta": world.resource::<DopplerShiftTelemetry>().beta
         },
         "ambient_light": {
-            "color_srgb": [
-                ambient_light.color.to_srgba().red,
-                ambient_light.color.to_srgba().green,
-                ambient_light.color.to_srgba().blue
-            ],
+            "color_srgb": [ambient_srgb.red, ambient_srgb.green, ambient_srgb.blue],
             "brightness": ambient_light.brightness
         },
         "commands": {"pending": queue.pending_count()},

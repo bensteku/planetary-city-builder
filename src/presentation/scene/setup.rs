@@ -2,6 +2,7 @@ use super::regeneration::StarPresentationAssets;
 use super::{
     appearance::{RingDisplayMaterial, SolarMappedMaterial},
     black_hole_lensing::BlackHoleLensingSettings,
+    doppler_shift::DopplerShiftSettings,
     geometry::{
         MinorBodyShapeMeshCache, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
@@ -115,6 +116,7 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
             camera_projection.clone(),
             bevy::camera::visibility::RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER),
             BlackHoleLensingSettings::default(),
+            DopplerShiftSettings::default(),
             SystemCamera,
         ))
         .id();

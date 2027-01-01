@@ -1,3 +1,4 @@
+mod colonies;
 mod ecs;
 mod generation;
 mod global;
@@ -8,6 +9,10 @@ mod snapshot;
 mod summary;
 mod time;
 
+pub use colonies::{
+    ColonyId, ColonyNetworkState, ColonyRecord, GravityWell, MAX_ACTIVE_ROCKETS, MAX_COLONIES,
+    RocketFlightPhase, RocketId, RocketRecord, predict_future_gravity_arc,
+};
 pub use ecs::{
     GeneratedSystemMetadata, InstallError, install_generated_system, install_global_system,
 };

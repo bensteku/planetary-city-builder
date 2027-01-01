@@ -7,6 +7,7 @@ use super::{
 use crate::presentation::{
     actions::{ActionQueue, GameAction, PresentationViewMode, ViewTransitionPolicy},
     navigation::{BODY_PICK_TOLERANCE_PIXELS, NavigationMode, NavigationState, PickRay, pick_body},
+    ui::UiPointerCapture,
 };
 use crate::universe::{GenerationConfig, GlobalUniverse, SandboxClock};
 use bevy::ecs::system::SystemParam;
@@ -36,6 +37,7 @@ pub(super) struct NavigationInput<'w, 's> {
     presentation: Res<'w, PresentationState>,
     global_universe: Option<Res<'w, GlobalUniverse>>,
     view_state: ResMut<'w, InterstellarViewState>,
+    ui_pointer: Res<'w, UiPointerCapture>,
     markers: Query<'w, 's, (&'static SystemMarker, &'static GlobalTransform)>,
 }
 
@@ -53,6 +55,7 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
         presentation,
         global_universe,
         view_state,
+        ui_pointer,
         markers,
     } = input;
     #[cfg(feature = "dev-control")]
@@ -142,6 +145,19 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
 
     if keyboard.just_pressed(KeyCode::Space) {
         actions.push_local(GameAction::TogglePause);
+    }
+
+    let ui_blocks_pointer = ui_pointer.blocks_world_pointer();
+    let ui_blocks_scroll = ui_pointer.blocks_world_scroll();
+    if ui_blocks_scroll {
+        let _ = mouse_wheel.read().count();
+    }
+    if ui_blocks_pointer {
+        let _ = mouse_motion.read().count();
+        navigation.left_dragged = false;
+        navigation.left_drag_accumulated = Vec2::ZERO;
+        navigation.left_drag_distance = 0.0;
+        return;
     }
 
     if requested_view_mode.unwrap_or(view_state.mode) == PresentationViewMode::Interstellar {

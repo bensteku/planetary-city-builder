@@ -12,6 +12,8 @@ mod body_edit;
 mod body_positions;
 mod camera_aim;
 mod central_object_render;
+mod colonies;
+mod doppler_shift;
 mod focused_major_moon_positions;
 mod frame_edit;
 mod frame_positions;
@@ -42,6 +44,7 @@ mod ring_wake_debug_startup;
 mod ring_wake_diagnostics;
 mod ring_wake_field;
 mod ring_wakes;
+mod rockets;
 mod screen_space_cues;
 mod setup;
 mod star_clusters;
@@ -114,6 +117,8 @@ pub(super) use appearance::{evaluate_jet_phases, evaluate_storm_motion};
 #[cfg(feature = "dev-control")]
 pub(super) use body_positions::ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
 #[cfg(feature = "dev-control")]
+pub(super) use doppler_shift::DopplerShiftTelemetry;
+#[cfg(feature = "dev-control")]
 pub(super) use geometry::STAR_STREAMER_FAN_COUNT;
 #[cfg(feature = "dev-control")]
 pub(super) use geometry::{MINOR_BODY_LOD_LEVEL_COUNT, MINOR_BODY_SHAPE_TUNING};
@@ -127,9 +132,7 @@ pub(super) use geometry::{
     minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
     minor_body_shape_morphology,
 };
-pub(in crate::presentation) use gizmo_overlay::SystemGizmoOverlayCamera;
-#[cfg(feature = "dev-control")]
-pub(super) use habitability_overlay::HabitabilityOverlayState;
+pub(in crate::presentation) use habitability_overlay::HabitabilityOverlayState;
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use interstellar_placement::{
     DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_DISPLAY_UNITS_AT_REFERENCE_DISTANCE,
@@ -196,10 +199,11 @@ pub(super) use screen_space_cues::{STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_E
 #[cfg(feature = "dev-control")]
 pub(super) use starfield_exposure::StarfieldExposureState;
 pub(in crate::presentation) use state::PresentationState;
+pub(super) use state::RegenerationDiagnostics;
 #[cfg(feature = "dev-control")]
 pub(super) use state::RingPresentationTelemetry;
 pub(in crate::presentation) use state::SystemCamera;
-pub(super) use state::{RegenerationDiagnostics, UiOverlayState};
+pub(in crate::presentation) use state::{UiOverlayMode, UiOverlayState};
 #[cfg(feature = "dev-control")]
 pub(super) use stellar_eclipse::STAR_POINT_FADE_START_DIAMETER_PX;
 #[cfg(feature = "dev-control")]
@@ -253,6 +257,10 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<interstellar_view::InterstellarViewState>()
         .init_resource::<interstellar_view::InterstellarMarkerMaterialCache>()
         .init_resource::<UiOverlayState>()
+        .init_resource::<crate::universe::ColonyNetworkState>()
+        .init_resource::<super::ui::UiPalette>()
+        .init_resource::<super::ui::UiChromeState>()
+        .init_resource::<super::ui::UiPointerCapture>()
         .init_resource::<super::ui::NameIndicatorState>()
         .init_resource::<habitability_overlay::HabitabilityOverlayState>()
         .init_resource::<MinorBodyShapeMeshCache>()
@@ -268,6 +276,7 @@ impl Plugin for SystemScenePlugin {
         .add_plugins(MaterialPlugin::<appearance::AccretionDiskMaterial>::default())
         .add_plugins(MaterialPlugin::<world_occlusion::WorldOcclusionMaterial>::default())
         .add_plugins(black_hole_lensing::BlackHoleLensingPlugin)
+        .add_plugins(doppler_shift::DopplerShiftPlugin)
         .add_plugins(gizmo_overlay::SystemGizmoOverlayPlugin)
         .add_plugins(MaterialPlugin::<
             habitability_overlay::HabitabilityOverlayMaterial,
@@ -275,17 +284,19 @@ impl Plugin for SystemScenePlugin {
         .add_plugins(MaterialPlugin::<appearance::RingDisplayMaterial>::default())
         .add_plugins(UiMaterialPlugin::<super::ui::PanelSurfaceMaterial>::default())
         .add_systems(Startup, setup::spawn_system_scene)
-        .add_systems(Startup, super::ui::spawn_bottom_bar)
+        .add_systems(Startup, super::ui::spawn_ui_root)
         .add_systems(
             Update,
             (
                 input::advance_sandbox_clock,
                 ring_motion::synchronize_ring_motion_clock,
+                super::ui::handle_ui_interactions,
                 input::process_navigation_input,
                 action_execution::process_game_actions,
                 regeneration::apply_pending_regeneration,
                 interstellar_view::synchronize_marker_catalog,
                 position_update::update_scene_positions,
+                colonies::advance_colony_network,
                 stellar_shadow::rebuild_stellar_shadow_index,
                 navigation::advance_navigation_state,
                 interstellar_view::advance_interstellar_transition,
@@ -294,7 +305,11 @@ impl Plugin for SystemScenePlugin {
         )
         .add_systems(
             Update,
-            super::ui::update_bottom_bar
+            (
+                super::ui::update_hud,
+                super::ui::update_navigator_drawer,
+                super::ui::update_inspector_panel,
+            )
                 .after(action_execution::process_game_actions)
                 .after(navigation::advance_navigation_state),
         )
@@ -307,6 +322,8 @@ impl Plugin for SystemScenePlugin {
                 interstellar_view::update_marker_pulsar_beams,
                 navigation::update_navigation_camera,
                 orbit_visuals::update_orbit_visuals,
+                colonies::synchronize_colony_visuals,
+                rockets::synchronize_rocket_visuals,
                 transition_blend::update_source_view_blend,
                 interstellar_view::update_locked_system_indicator,
                 habitability_overlay::update_habitability_overlay,
