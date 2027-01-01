@@ -24,7 +24,7 @@ pub(in crate::presentation::scene) struct AccretionDiskExtension {
 
 #[derive(ShaderType, Reflect, Debug, Clone, Copy, Default, PartialEq)]
 pub(in crate::presentation::scene) struct AccretionDiskUniform {
-    /// Elapsed disk phase, stable phase offset, and reserved animation controls.
+    /// Elapsed disk phase, stable phase offset, transition visibility, and reserved control.
     pub(in crate::presentation::scene) timing: Vec4,
     /// Inner radius fraction, thickness fraction, turbulent flow strength and emission gain.
     pub(in crate::presentation::scene) profile: Vec4,
@@ -159,7 +159,7 @@ impl AccretionDiskVisualProfile {
         let outer = srgb_to_linear(self.outer_color_srgb);
         let inner = srgb_to_linear(self.inner_color_srgb);
         AccretionDiskUniform {
-            timing: Vec4::new(phase, self.phase_at_epoch_rad, 0.0, 0.0),
+            timing: Vec4::new(phase, self.phase_at_epoch_rad, 1.0, 0.0),
             profile: Vec4::new(
                 self.inner_radius_fraction,
                 self.thickness_fraction,

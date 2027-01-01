@@ -11,13 +11,14 @@ use planetary_city_builder::{
     universe::{
         ASTRONOMICAL_UNIT_M, CountRange, DEFAULT_GLOBAL_SYSTEM_COUNT,
         DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig, GlobalSystemRecord, GlobalUniverse,
-        GlobalUniverseSettings, MAX_GLOBAL_SYSTEM_COUNT, PlayableRegionPlacement, SystemId,
-        SystemLocalization, ValueRange, generate_global_system_record, generate_system,
-        install_global_system,
+        GlobalUniverseSettings, MAX_GLOBAL_SYSTEM_COUNT, PlayableRegionPlacement,
+        StarLikeObjectFixture, SystemId, SystemLocalization, ValueRange,
+        generate_global_system_record, generate_system, install_global_system,
     },
 };
 
 const STARTUP_SYSTEM_SEED: u64 = 1225;
+const STARTUP_BLACK_HOLE_CATALOG_INDEX: u32 = 1;
 // Seed 453 gives a 4.50 AU S-type binary for close companion viewing.
 const BINARY_EVALUATION_SEED: u64 = 453;
 const STARTUP_STARFIELD_SEED_DOMAIN: u64 = 0x5354_4152_4649_454c;
@@ -89,8 +90,8 @@ fn main() {
     let active_localization =
         SystemLocalization::new(StarfieldPositionM::ORIGIN, StarfieldRotation::IDENTITY)
             .expect("the initial system localization is valid");
-    // The active startup record keeps the showcase profile; the rest of the catalog and future
-    // world rebuilds use ordinary settings that do not require a gas giant in every system.
+    // The active startup record keeps the showcase profile. The first generated slot uses an
+    // accreting black-hole fixture; all other slots and future rebuilds use ordinary settings.
     let global_settings = GlobalUniverseSettings::new(
         DEFAULT_GLOBAL_SYSTEM_COUNT,
         MAX_GLOBAL_SYSTEM_COUNT,
@@ -98,6 +99,16 @@ fn main() {
         PROVISIONAL_STARFIELD_GENERATION_SETTINGS,
     )
     .expect("the initial global universe settings are valid");
+    let black_hole_settings = GlobalUniverseSettings::new(
+        global_settings.system_count(),
+        global_settings.maximum_system_count(),
+        GenerationConfig {
+            star_like_object_fixture: Some(StarLikeObjectFixture::AccretingBlackHole),
+            ..GenerationConfig::default()
+        },
+        global_settings.starfield_generation(),
+    )
+    .expect("the startup black-hole showcase settings are valid");
     let playable_region =
         PlayableRegionPlacement::new(generated_starfield.origin_placement.sol_to_origin_m)
             .expect("the generated playable region placement is valid");
@@ -106,8 +117,13 @@ fn main() {
     let mut startup_systems = Vec::with_capacity(DEFAULT_GLOBAL_SYSTEM_COUNT as usize);
     startup_systems.push(active_record);
     for catalog_index in 1..global_settings.system_count() {
+        let record_settings = if catalog_index == STARTUP_BLACK_HOLE_CATALOG_INDEX {
+            black_hole_settings
+        } else {
+            global_settings
+        };
         startup_systems.push(
-            generate_global_system_record(seed, catalog_index, global_settings)
+            generate_global_system_record(seed, catalog_index, record_settings)
                 .expect("the default development population is valid for the startup seed"),
         );
     }

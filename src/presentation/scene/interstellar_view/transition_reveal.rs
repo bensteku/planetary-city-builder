@@ -1,4 +1,5 @@
 use super::super::{
+    appearance::AccretionDiskMaterial,
     appearance::RingDisplayMaterial,
     state::{
         AccretionDiskProxy, PresentationState, PulsarBeamProxy, RenderProxy, RingProxy, StarLight,
@@ -30,6 +31,10 @@ pub(in crate::presentation) const MINOR_MOON_REVEAL_DURATION: f32 = 0.24;
 pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DELAY: f32 = -0.18;
 /// Dimensionless transition progress required to reveal an orbit indicator.
 pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DURATION: f32 = 0.48;
+/// Dimensionless transition progress where the full system accretion disk begins to appear.
+pub(in crate::presentation) const ACCRETION_DISK_REVEAL_START: f32 = 0.82;
+/// Dimensionless transition progress span for the system accretion-disk fade.
+pub(in crate::presentation) const ACCRETION_DISK_REVEAL_DURATION: f32 = 0.18;
 
 impl InterstellarViewState {
     pub(in crate::presentation::scene) fn transition_reveal_progress(&self) -> Option<f32> {
@@ -104,6 +109,17 @@ impl InterstellarViewState {
         )
     }
 
+    pub(in crate::presentation::scene) fn accretion_disk_reveal_weight(&self) -> f32 {
+        let Some(progress) = self.transition_reveal_progress() else {
+            return 1.0;
+        };
+        reveal_weight(
+            progress,
+            ACCRETION_DISK_REVEAL_START,
+            ACCRETION_DISK_REVEAL_DURATION,
+        )
+    }
+
     fn marker_represents_center(&self, body_id: crate::universe::BodyId) -> bool {
         let Some(system_id) = self.system_lock.map(|lock| lock.system_id) else {
             return false;
@@ -132,6 +148,7 @@ impl InterstellarViewState {
 pub(in crate::presentation::scene) fn apply_system_content_reveal(
     presentation: Res<PresentationState>,
     view_state: Res<InterstellarViewState>,
+    mut accretion_disk_materials: ResMut<Assets<AccretionDiskMaterial>>,
     mut ring_materials: ResMut<Assets<RingDisplayMaterial>>,
     mut body_proxies: Query<
         (&mut Transform, &mut Visibility),
@@ -161,7 +178,7 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
         ),
     >,
     mut disk_proxies: Query<
-        (&mut Transform, &mut Visibility),
+        &mut Visibility,
         (
             With<AccretionDiskProxy>,
             Without<RenderProxy>,
@@ -176,6 +193,7 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
     }
 
     let total_extent = presentation.system_pan_radius;
+    let accretion_disk_reveal = view_state.accretion_disk_reveal_weight();
     for (index, body) in presentation.bodies.iter().enumerate() {
         let radial_extent = presentation
             .orbit_bounds
@@ -191,6 +209,15 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
             });
         let reveal =
             view_state.body_reveal_weight(body.body_id, body.kind, radial_extent, total_extent);
+        // A central body can remain continuously visible while its full-size disk waits for handoff.
+        if let Some(disk) = &body.accretion_disk {
+            if let Some(mut material) = accretion_disk_materials.get_mut(&disk.material) {
+                material.extension.params.timing.z = accretion_disk_reveal;
+            }
+            if let Ok(mut visibility) = disk_proxies.get_mut(disk.proxy_entity) {
+                set_reveal_visibility(&mut visibility, accretion_disk_reveal);
+            }
+        }
         if reveal >= 1.0 {
             continue;
         }
@@ -201,12 +228,6 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
         }
         if let Some(beam) = &body.pulsar_beam
             && let Ok((mut transform, mut visibility)) = beam_proxies.get_mut(beam.proxy_entity)
-        {
-            transform.scale *= reveal;
-            set_reveal_visibility(&mut visibility, reveal);
-        }
-        if let Some(disk) = &body.accretion_disk
-            && let Ok((mut transform, mut visibility)) = disk_proxies.get_mut(disk.proxy_entity)
         {
             transform.scale *= reveal;
             set_reveal_visibility(&mut visibility, reveal);

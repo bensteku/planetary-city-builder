@@ -48,15 +48,18 @@ pub(in crate::presentation::scene) use transition_control::advance_interstellar_
 pub(in crate::presentation::scene) use transition_reveal::apply_system_content_reveal;
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use transition_reveal::{
-    MINOR_MOON_EXTENT_SPAN, MINOR_MOON_REVEAL_DURATION, MINOR_MOON_REVEAL_START,
-    ORBIT_INDICATOR_REVEAL_DELAY, ORBIT_INDICATOR_REVEAL_DURATION, ORBITING_BODY_EXTENT_SPAN,
-    ORBITING_BODY_REVEAL_DURATION, ORBITING_BODY_REVEAL_START, SECONDARY_CENTER_EXTENT_SPAN,
-    SECONDARY_CENTER_REVEAL_DURATION, SECONDARY_CENTER_REVEAL_START,
+    ACCRETION_DISK_REVEAL_DURATION, ACCRETION_DISK_REVEAL_START, MINOR_MOON_EXTENT_SPAN,
+    MINOR_MOON_REVEAL_DURATION, MINOR_MOON_REVEAL_START, ORBIT_INDICATOR_REVEAL_DELAY,
+    ORBIT_INDICATOR_REVEAL_DURATION, ORBITING_BODY_EXTENT_SPAN, ORBITING_BODY_REVEAL_DURATION,
+    ORBITING_BODY_REVEAL_START, SECONDARY_CENTER_EXTENT_SPAN, SECONDARY_CENTER_REVEAL_DURATION,
+    SECONDARY_CENTER_REVEAL_START,
 };
 
 pub(super) const SYSTEM_WORLD_RENDER_LAYER: usize = 0;
-/// World-anchored annotations drawn with the system world's depth buffer.
+/// World-anchored annotations drawn after effects with body-proxy depth.
 pub(super) const SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER: usize = 5;
+/// Invisible body meshes that supply depth to the post-lensing annotation camera.
+pub(super) const SYSTEM_OCCLUSION_PROXY_RENDER_LAYER: usize = 6;
 pub(super) const INTERSTELLAR_RENDER_LAYER: usize = 2;
 pub(super) const INTERSTELLAR_OVERLAY_RENDER_LAYER: usize = 3;
 /// Beam extension on each pole in local central-object body-radius units.

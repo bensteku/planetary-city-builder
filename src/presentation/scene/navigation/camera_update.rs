@@ -1,8 +1,7 @@
 use super::super::camera_aim::camera_transform;
 use super::super::interstellar_placement::SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS;
 use super::super::interstellar_view::{
-    INTERSTELLAR_RENDER_LAYER, InterstellarViewState, SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER,
-    SYSTEM_WORLD_RENDER_LAYER,
+    INTERSTELLAR_RENDER_LAYER, InterstellarViewState, SYSTEM_WORLD_RENDER_LAYER,
 };
 use super::super::state::{
     MutableSceneCamera, MutableSelectionIndicator, PresentationState, SelectionIndicator,
@@ -19,6 +18,8 @@ use bevy::prelude::*;
 
 /// Dimensionless multiplier from marker-envelope DU to selection-ring radius DU.
 const INTERSTELLAR_SELECTION_RING_ENVELOPE_SCALE: f32 = 1.6;
+/// Dimensionless center-distance threshold for close-up compact-object near-plane precision.
+const MANUAL_COMPACT_OBJECT_NEAR_PLANE_RADIUS_FACTOR: f32 = 2.0;
 
 pub(in crate::presentation::scene) fn update_navigation_camera(
     time: Res<Time<Real>>,
@@ -104,8 +105,7 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
         return;
     }
 
-    **camera_render_layers = RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER)
-        .with(SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER);
+    **camera_render_layers = RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER);
     let overview_transform = camera_transform(&navigation, &presentation);
     let logical_viewport_size = camera
         .logical_viewport_size()
@@ -152,7 +152,24 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
                 .is_some_and(|body| {
                     matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar)
                 });
-        let near_floor = if is_minor_body_closeup || is_focused_compact_object {
+        let is_manual_compact_object_closeup = display_scale.mode() == ScaleMode::Physical
+            && presentation.bodies.iter().enumerate().any(|(index, body)| {
+                if !matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar) {
+                    return false;
+                }
+                presentation
+                    .display_positions
+                    .get(index)
+                    .zip(presentation.display_radii.get(index))
+                    .is_some_and(|(position, radius)| {
+                        active_camera_transform.translation.distance(*position)
+                            <= radius * MANUAL_COMPACT_OBJECT_NEAR_PLANE_RADIUS_FACTOR
+                    })
+            });
+        let near_floor = if is_minor_body_closeup
+            || is_focused_compact_object
+            || is_manual_compact_object_closeup
+        {
             DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS
         } else {
             1.0e-5

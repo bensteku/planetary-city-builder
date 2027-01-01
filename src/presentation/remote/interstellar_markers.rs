@@ -7,6 +7,7 @@ use std::time::Instant;
 use super::super::{
     actions::{ACTION_SCHEMA_VERSION, PresentationViewMode},
     scene::{
+        ACCRETION_DISK_REVEAL_DURATION, ACCRETION_DISK_REVEAL_START,
         DISTANCE_COMPRESSION_REFERENCE_DISTANCE_M, INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND,
         INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP,
         INTERSTELLAR_DISPLAY_UNITS_AT_REFERENCE_DISTANCE, INTERSTELLAR_DISTANCE_PRESENTATION_SCALE,
@@ -277,6 +278,8 @@ pub(super) fn interstellar_transition_json(view_state: &InterstellarViewState) -
                 "minor_moon_start_progress": MINOR_MOON_REVEAL_START,
                 "minor_moon_extent_span": MINOR_MOON_EXTENT_SPAN,
                 "minor_moon_duration": MINOR_MOON_REVEAL_DURATION,
+                "accretion_disk_start_progress": ACCRETION_DISK_REVEAL_START,
+                "accretion_disk_duration": ACCRETION_DISK_REVEAL_DURATION,
                 "orbit_indicator_delay": ORBIT_INDICATOR_REVEAL_DELAY,
                 "orbit_indicator_duration": ORBIT_INDICATOR_REVEAL_DURATION
             }

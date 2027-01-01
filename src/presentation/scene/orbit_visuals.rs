@@ -3,17 +3,13 @@ use super::{
         STAR_LIGHT_MINIMUM_RANGE_DISPLAY_UNITS, central_object_presentation_input,
         solar_luminous_power_lm,
     },
-    black_hole_lensing::BlackHoleLensingSettings,
     geometry::{adaptive_orbit_path_points, localize_orbit_path_point, orbit_color},
     gizmo_overlay::{SystemOccludedGizmoConfig, TransitionOrbitGizmoConfig},
     interstellar_view::InterstellarViewState,
     ring_aware_orbits::{
         MoonOrbitMapping, map_moon_orbit_offset, moon_orbit_mapping, scale_orbital_offset,
     },
-    state::{
-        PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight, SystemCamera,
-        UiOverlayState,
-    },
+    state::{PresentationState, PrimaryWindowSingle, SceneCameraSingle, StarLight, UiOverlayState},
 };
 use crate::presentation::{
     DisplayScale, ScaleMode,
@@ -43,11 +39,9 @@ pub(super) fn update_orbit_visuals(
     body_records: Query<&BodyRecord>,
     frame_records: Query<&OrbitalFrameRecord>,
     mut star_lights: Query<(&StarLight, &mut Transform, &mut PointLight)>,
-    lensing_settings: Single<&BlackHoleLensingSettings, With<SystemCamera>>,
     mut gizmos: Gizmos<SystemOccludedGizmoConfig>,
     mut transition_gizmos: Gizmos<TransitionOrbitGizmoConfig>,
     mut orbit_points: Local<Vec<Vec3>>,
-    mut compensated_orbit_points: Local<Vec<Vec3>>,
 ) {
     if view_state.is_interstellar() {
         return;
@@ -60,11 +54,6 @@ pub(super) fn update_orbit_visuals(
     let clip_from_world = camera.clip_from_view()
         * Mat4::from(GlobalTransform::from(camera_transform).affine().inverse());
     let transition_orbits_active = view_state.source_blend_progress().is_some();
-    let lensing = if transition_orbits_active {
-        BlackHoleLensingSettings::default()
-    } else {
-        **lensing_settings
-    };
     let focused_body_id = matches!(
         navigation.mode,
         NavigationMode::Focusing | NavigationMode::Focused
@@ -252,13 +241,7 @@ pub(super) fn update_orbit_visuals(
         if transition_orbits_active {
             transition_gizmos.linestrip(orbit_points.iter().copied(), color);
         } else {
-            prewarp_orbit_points(
-                &orbit_points,
-                &mut compensated_orbit_points,
-                clip_from_world,
-                lensing,
-            );
-            gizmos.linestrip(compensated_orbit_points.iter().copied(), color);
+            gizmos.linestrip(orbit_points.iter().copied(), color);
         }
     }
 
@@ -316,13 +299,7 @@ pub(super) fn update_orbit_visuals(
         if transition_orbits_active {
             transition_gizmos.linestrip(orbit_points.iter().copied(), color);
         } else {
-            prewarp_orbit_points(
-                &orbit_points,
-                &mut compensated_orbit_points,
-                clip_from_world,
-                lensing,
-            );
-            gizmos.linestrip(compensated_orbit_points.iter().copied(), color);
+            gizmos.linestrip(orbit_points.iter().copied(), color);
         }
     }
 
@@ -358,47 +335,6 @@ pub(super) fn update_orbit_visuals(
                 light.color = color;
             }
         }
-    }
-}
-
-fn prewarp_orbit_points(
-    points: &[Vec3],
-    compensated_points: &mut Vec<Vec3>,
-    clip_from_world: Mat4,
-    lensing: BlackHoleLensingSettings,
-) {
-    compensated_points.clear();
-    if lensing.view.z < 0.5 || lensing.lens.w <= 0.0 || lensing.lens.z <= 0.0 {
-        compensated_points.extend_from_slice(points);
-        return;
-    }
-
-    let world_from_clip = clip_from_world.inverse();
-    if !world_from_clip.is_finite() {
-        compensated_points.extend_from_slice(points);
-        return;
-    }
-
-    compensated_points.reserve(points.len());
-    for &point in points {
-        let clip = clip_from_world * point.extend(1.0);
-        if !clip.is_finite() || clip.w <= 0.0 {
-            compensated_points.push(point);
-            continue;
-        }
-
-        let ndc = clip.truncate() / clip.w;
-        let uv = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-        // The lens pass samples this source UV for the desired final UV. Drawing there keeps
-        // the guide visually straight and depth-tests it against the same opaque-world sample.
-        let source_uv = lensing.source_uv_for_unwarped_overlay(uv);
-        let source_ndc = Vec3::new(source_uv.x * 2.0 - 1.0, 1.0 - source_uv.y * 2.0, ndc.z);
-        let source_world = world_from_clip * source_ndc.extend(1.0);
-        if !source_world.is_finite() || source_world.w <= 0.0 {
-            compensated_points.push(point);
-            continue;
-        }
-        compensated_points.push(source_world.truncate() / source_world.w);
     }
 }
 

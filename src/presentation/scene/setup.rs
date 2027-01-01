@@ -6,10 +6,7 @@ use super::{
         MinorBodyShapeMeshCache, SharedRingMesh, create_ring_mesh, create_sphere_lod_meshes,
     },
     gizmo_overlay,
-    interstellar_view::{
-        self, INTERSTELLAR_OVERLAY_RENDER_LAYER, SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER,
-        SYSTEM_WORLD_RENDER_LAYER,
-    },
+    interstellar_view::{self, INTERSTELLAR_OVERLAY_RENDER_LAYER, SYSTEM_WORLD_RENDER_LAYER},
     screen_space_cues::spawn_screen_space_cue_mesh,
     starfield_layers,
     starfield_view::StarfieldViewConfig,
@@ -116,13 +113,17 @@ pub(in crate::presentation::scene) fn spawn_system_scene(
             Exposure::SUNLIGHT,
             camera_transform,
             camera_projection.clone(),
-            bevy::camera::visibility::RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER)
-                .with(SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER),
+            bevy::camera::visibility::RenderLayers::layer(SYSTEM_WORLD_RENDER_LAYER),
             BlackHoleLensingSettings::default(),
             SystemCamera,
         ))
         .id();
     gizmo_overlay::spawn_camera(&mut commands, &camera_projection, camera_transform);
+    gizmo_overlay::spawn_occluded_annotation_camera(
+        &mut commands,
+        &camera_projection,
+        camera_transform,
+    );
     gizmo_overlay::spawn_transition_orbit_camera(
         &mut commands,
         &camera_projection,

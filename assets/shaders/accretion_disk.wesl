@@ -321,11 +321,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         ray_direction = next_direction;
     }
 
-    let opacity = 1.0 - transmittance;
+    let optical_opacity = 1.0 - transmittance;
+    let transition_visibility = clamp(accretion_disk.timing.z, 0.0, 1.0);
+    let opacity = optical_opacity * transition_visibility;
     if (opacity < 0.003) {
         discard;
     }
-    let straight_color = accumulated_color / max(opacity, 0.003);
+    let straight_color = accumulated_color / max(optical_opacity, 0.003);
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = vec4<f32>(straight_color, opacity);
     var out: FragmentOutput;

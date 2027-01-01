@@ -6,7 +6,7 @@ use super::{
 };
 use crate::presentation::{
     actions::{ActionQueue, GameAction, PresentationViewMode, ViewTransitionPolicy},
-    navigation::{NavigationMode, NavigationState, PickRay, pick_body},
+    navigation::{BODY_PICK_TOLERANCE_PIXELS, NavigationMode, NavigationState, PickRay, pick_body},
 };
 use crate::universe::{GenerationConfig, GlobalUniverse, SandboxClock};
 use bevy::ecs::system::SystemParam;
@@ -290,7 +290,7 @@ pub(super) fn process_navigation_input(input: NavigationInput) {
                 body_candidates(&presentation),
                 logical_viewport.y,
                 vertical_fov(projection),
-                8.0,
+                BODY_PICK_TOLERANCE_PIXELS,
             );
             if let Some(body_id) = selected {
                 info!("selected {body_id}");

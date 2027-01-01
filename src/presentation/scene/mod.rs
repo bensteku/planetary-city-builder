@@ -60,6 +60,7 @@ mod system_presentation;
 mod tests;
 mod transition_blend;
 mod unresolved_visibility;
+mod world_occlusion;
 
 pub use starfield_view::{
     StarfieldPresentationSettings, StarfieldViewConfig, StarfieldViewConfigError,
@@ -133,6 +134,7 @@ pub(in crate::presentation) use interstellar_placement::{
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use interstellar_view::{
+    ACCRETION_DISK_REVEAL_DURATION, ACCRETION_DISK_REVEAL_START,
     INTERSTELLAR_APPROACH_PROGRESS_PER_SECOND, INTERSTELLAR_CAMERA_LOG_DISTANCE_PER_WHEEL_STEP,
     INTERSTELLAR_SYSTEM_ACQUISITION_DISTANCE_DU,
     INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES,
@@ -259,6 +261,7 @@ impl Plugin for SystemScenePlugin {
         .add_plugins(MaterialPlugin::<StarAtmosphereMaterial>::default())
         .add_plugins(MaterialPlugin::<appearance::PulsarBeamMaterial>::default())
         .add_plugins(MaterialPlugin::<appearance::AccretionDiskMaterial>::default())
+        .add_plugins(MaterialPlugin::<world_occlusion::WorldOcclusionMaterial>::default())
         .add_plugins(black_hole_lensing::BlackHoleLensingPlugin)
         .add_plugins(gizmo_overlay::SystemGizmoOverlayPlugin)
         .add_plugins(MaterialPlugin::<
@@ -286,6 +289,7 @@ impl Plugin for SystemScenePlugin {
             Update,
             (
                 proxy_update::update_body_proxies,
+                world_occlusion::synchronize_world_occlusion_proxies,
                 pulsar_beam_update::update_pulsar_beams,
                 interstellar_view::update_marker_pulsar_beams,
                 navigation::update_navigation_camera,

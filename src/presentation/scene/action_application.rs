@@ -12,13 +12,13 @@ use super::{
     state::{PresentationState, UiOverlayState},
 };
 use crate::presentation::{
-    DisplayScale,
+    DisplayScale, ScaleMode,
     actions::GameAction,
-    navigation::{NavigationState, PickRay, pick_body},
+    navigation::{BODY_PICK_TOLERANCE_PIXELS, NavigationState, PickRay, pick_body},
 };
 use crate::universe::{
-    BodyRecord, DEFAULT_SANDBOX_TIME_SCALE, GeneratedSystemMetadata, HabitabilityScreenRuntime,
-    OrbitalFrameRecord, SandboxClock,
+    BodyKind, BodyRecord, DEFAULT_SANDBOX_TIME_SCALE, GeneratedSystemMetadata,
+    HabitabilityScreenRuntime, OrbitalFrameRecord, SandboxClock,
 };
 use bevy::prelude::*;
 
@@ -207,7 +207,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
                         body_candidates(presentation),
                         logical_viewport.y,
                         vertical_fov(projection),
-                        0.0,
+                        BODY_PICK_TOLERANCE_PIXELS,
                     )
                 });
             let overview_minimum_distance = centered_body
@@ -228,11 +228,24 @@ pub(in crate::presentation::scene) fn apply_game_action(
                         display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
                     let camera_position = current_camera_transform.translation;
                     let view_direction = current_camera_transform.forward().as_vec3();
-                    let body_depth_from_target =
+                    let body_depth_from_camera =
                         (local_body_center - camera_position).dot(view_direction);
+                    // Convert the camera-space depth to the body's offset from the orbit target.
+                    let body_depth_from_pose_target =
+                        body_depth_from_camera - navigation.pose.distance;
                     let framing_distance =
                         radius / (max_view_fraction * (vertical_fov(projection) * 0.5).tan());
-                    Some((framing_distance - body_depth_from_target).max(1.0e-5))
+                    let minimum_distance_floor = if display_scale.mode() == ScaleMode::Physical
+                        && matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar)
+                    {
+                        DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS
+                    } else {
+                        1.0e-5
+                    };
+                    Some(
+                        (framing_distance - body_depth_from_pose_target)
+                            .max(minimum_distance_floor),
+                    )
                 })
                 .unwrap_or(10.0);
             let overview_maximum_distance = navigation.overview_max_distance();

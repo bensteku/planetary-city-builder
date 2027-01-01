@@ -1,6 +1,6 @@
 use super::interstellar_view::{
     INTERSTELLAR_OVERLAY_RENDER_LAYER, InterstellarViewState,
-    SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER,
+    SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER, SYSTEM_OCCLUSION_PROXY_RENDER_LAYER,
 };
 use super::{
     interstellar_view::INTERSTELLAR_RENDER_LAYER, navigation::vertical_fov, state::SystemCamera,
@@ -15,6 +15,9 @@ const TRANSITION_ORBIT_GIZMO_LAYER: usize = 4;
 
 #[derive(Component)]
 pub(super) struct SystemGizmoOverlayCamera;
+
+#[derive(Component)]
+pub(super) struct SystemOccludedAnnotationCamera;
 
 /// Keeps system-space orbit gizmos on the system camera while the main overlay uses starfield space.
 #[derive(Component)]
@@ -56,7 +59,7 @@ pub(super) fn spawn_camera(commands: &mut Commands, projection: &Projection, tra
     commands.spawn((
         Camera3d::default(),
         Camera {
-            order: 1,
+            order: 2,
             clear_color: ClearColorConfig::Custom(Color::NONE),
             output_mode: CameraOutputMode::Write {
                 blend_state: Some(BlendState::ALPHA_BLENDING),
@@ -71,6 +74,30 @@ pub(super) fn spawn_camera(commands: &mut Commands, projection: &Projection, tra
     ));
 }
 
+pub(super) fn spawn_occluded_annotation_camera(
+    commands: &mut Commands,
+    projection: &Projection,
+    transform: Transform,
+) {
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            output_mode: CameraOutputMode::Write {
+                blend_state: Some(BlendState::ALPHA_BLENDING),
+                clear_color: ClearColorConfig::None,
+            },
+            ..default()
+        },
+        projection.clone(),
+        transform,
+        RenderLayers::layer(SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER)
+            .with(SYSTEM_OCCLUSION_PROXY_RENDER_LAYER),
+        SystemOccludedAnnotationCamera,
+    ));
+}
+
 pub(super) fn spawn_transition_orbit_camera(
     commands: &mut Commands,
     projection: &Projection,
@@ -79,7 +106,7 @@ pub(super) fn spawn_transition_orbit_camera(
     commands.spawn((
         Camera3d::default(),
         Camera {
-            order: 2,
+            order: 3,
             is_active: false,
             clear_color: ClearColorConfig::Custom(Color::NONE),
             output_mode: CameraOutputMode::Write {
@@ -101,6 +128,7 @@ pub(super) fn synchronize_overlay_camera(
         (
             With<SystemCamera>,
             Without<SystemGizmoOverlayCamera>,
+            Without<SystemOccludedAnnotationCamera>,
             Without<TransitionOrbitGizmoCamera>,
         ),
     >,
@@ -114,6 +142,21 @@ pub(super) fn synchronize_overlay_camera(
         (
             With<SystemGizmoOverlayCamera>,
             Without<SystemCamera>,
+            Without<SystemOccludedAnnotationCamera>,
+            Without<TransitionOrbitGizmoCamera>,
+        ),
+    >,
+    occluded_camera: Single<
+        (
+            &mut Camera,
+            &mut Transform,
+            &mut Projection,
+            &mut RenderLayers,
+        ),
+        (
+            With<SystemOccludedAnnotationCamera>,
+            Without<SystemCamera>,
+            Without<SystemGizmoOverlayCamera>,
             Without<TransitionOrbitGizmoCamera>,
         ),
     >,
@@ -128,6 +171,7 @@ pub(super) fn synchronize_overlay_camera(
             With<TransitionOrbitGizmoCamera>,
             Without<SystemCamera>,
             Without<SystemGizmoOverlayCamera>,
+            Without<SystemOccludedAnnotationCamera>,
         ),
     >,
     mut view_state: ResMut<InterstellarViewState>,
@@ -135,6 +179,12 @@ pub(super) fn synchronize_overlay_camera(
     let (system_camera, system_transform, system_projection) = system_camera.into_inner();
     let (mut camera, mut transform, mut projection, mut render_layers) =
         overlay_camera.into_inner();
+    let (
+        mut occluded_camera,
+        mut occluded_transform,
+        mut occluded_projection,
+        mut occluded_render_layers,
+    ) = occluded_camera.into_inner();
     let (mut orbit_camera, mut orbit_transform, mut orbit_projection, mut orbit_render_layers) =
         transition_orbit_camera.into_inner();
     let viewport = system_camera
@@ -143,6 +193,14 @@ pub(super) fn synchronize_overlay_camera(
     let fov = vertical_fov(system_projection);
     let aspect_ratio = viewport.x.max(1) as f32 / viewport.y.max(1) as f32;
     let source_view = view_state.source_camera_view(fov, aspect_ratio);
+
+    *occluded_transform = *system_transform;
+    *occluded_projection = system_projection.clone();
+    *occluded_render_layers = RenderLayers::layer(SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER)
+        .with(SYSTEM_OCCLUSION_PROXY_RENDER_LAYER);
+    occluded_camera.is_active =
+        view_state.mode == PresentationViewMode::System && source_view.is_none();
+
     *orbit_transform = *system_transform;
     *orbit_projection = system_projection.clone();
     *orbit_render_layers = RenderLayers::layer(TRANSITION_ORBIT_GIZMO_LAYER);
@@ -163,8 +221,7 @@ pub(super) fn synchronize_overlay_camera(
             PresentationViewMode::System => SYSTEM_OVERLAY_LAYER,
             PresentationViewMode::Interstellar => INTERSTELLAR_OVERLAY_RENDER_LAYER,
         };
-        let render_layers = RenderLayers::layer(layer);
-        render_layers
+        RenderLayers::layer(layer)
     };
     camera.is_active = true;
     *render_layers = overlay_layer;

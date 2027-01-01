@@ -2,6 +2,9 @@ use bevy::prelude::Vec3;
 
 use crate::universe::BodyId;
 
+/// Logical-pixel expansion used for both click selection and center-screen zoom targeting.
+pub(crate) const BODY_PICK_TOLERANCE_PIXELS: f32 = 8.0;
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PickRay {
     /// Origin in render-local system-scene display units.

@@ -31,38 +31,6 @@ pub(super) struct BlackHoleLensingSettings {
     pub(super) view: Vec4,
 }
 
-impl BlackHoleLensingSettings {
-    /// Maps a desired post-effect UV to the source UV sampled by the black-hole pass.
-    pub(super) fn source_uv_for_unwarped_overlay(self, uv: Vec2) -> Vec2 {
-        let lens_radius = self.lens.z;
-        let strength = self.lens.w;
-        if self.view.z < 0.5 || strength <= 0.0 || lens_radius <= 0.0 {
-            return uv;
-        }
-
-        let aspect = self.view.y.max(0.001);
-        let uv_delta = Vec2::new((uv.x - self.lens.x) * aspect, uv.y - self.lens.y);
-        let radius = uv_delta.length();
-        let normalized_radius = radius / lens_radius;
-        if normalized_radius >= 3.8 {
-            return uv;
-        }
-
-        let direction = uv_delta / radius.max(lens_radius * 0.0001);
-        let fade_amount = ((normalized_radius - 2.2) / (3.8 - 2.2)).clamp(0.0, 1.0);
-        let edge_fade = 1.0 - fade_amount * fade_amount * (3.0 - 2.0 * fade_amount);
-        let softened_radius = radius.max(lens_radius * 0.32);
-        let deflection = (strength * lens_radius * lens_radius / softened_radius * edge_fade)
-            .min(lens_radius * 1.6);
-        let source_radius = radius - deflection;
-        Vec2::new(
-            self.lens.x + direction.x * source_radius / aspect,
-            self.lens.y + direction.y * source_radius,
-        )
-        .clamp(Vec2::ZERO, Vec2::ONE)
-    }
-}
-
 pub(super) struct BlackHoleLensingPlugin;
 
 impl Plugin for BlackHoleLensingPlugin {
@@ -117,7 +85,7 @@ fn update_settings(
     }
 }
 
-pub(super) fn screen_lensing_settings(
+fn screen_lensing_settings(
     camera: &Camera,
     camera_transform: Transform,
     projection: &Projection,
