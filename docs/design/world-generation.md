@@ -4,7 +4,7 @@
 
 ### 5.1 Global hierarchy and identity
 
-Conceptual hierarchy: global universe state → stellar systems → celestial bodies → surface addresses / regions. The global state is the primary owner of generated systems. Each system carries a stable identity and localization in the global/interstellar game-space frame; its internal physical positions remain system-local. M2 establishes this ownership and localization model. Settlements and infrastructure are persistent geographic and economic objects, not children whose lifetime depends on the current render scene.
+Conceptual hierarchy: global universe state → stellar systems → celestial bodies → surface addresses / regions. The global state is the primary owner of generated systems. Each system carries a stable identity and localization in the global/interstellar game-space frame; its internal physical positions remain system-local. M2 established this ownership and localization model; see the [M2 final brief](../milestones/M2-final.md) for the accepted implementation. Settlements and infrastructure are persistent geographic and economic objects, not children whose lifetime depends on the current render scene.
 
 Use stable domain identifiers for systems, planets, moons, chunks, buildings and tracked transports. Runtime ECS entity handles are not durable save-game IDs. Maintain parent relationships for orbital evaluation and geographic anchoring. Different systems need not be loaded at high detail concurrently.
 

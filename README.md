@@ -1,6 +1,6 @@
 # Planetary City-Builder
 
-M1 is closed. The current build is a seeded stellar-system sandbox with single, binary and hierarchical triple systems, procedural body appearances, system navigation, and a provisional starfield and potential-habitability screen. M2 is the interstellar system model and navigation milestone. See the [M1 final report](docs/milestones/M1-final.md) for delivered behavior, caveats and source locations.
+M1 and M2 are closed. The current build combines the seeded stellar-system sandbox with a deterministic global system catalog, selectable interstellar representations, and animated transitions between interstellar and system views. See the [M1 final report](docs/milestones/M1-final.md) and [M2 final brief](docs/milestones/M2-final.md) for delivered behavior, caveats and source locations.
 
 ## Requirements
 
