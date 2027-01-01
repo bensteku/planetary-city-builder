@@ -58,7 +58,7 @@ fn reconstruction_reuses_settings_and_preserves_a_catalog_system_id() {
     let current_view = starfield_view(&current, current_id);
 
     let (rebuilt, active_system, _) =
-        build_global_universe_replacement(731, settings, current_id, Some(&current_view))
+        build_global_universe_replacement(731, settings, current_id, Some(&current_view), None)
             .expect("global universe reconstruction succeeds");
 
     assert_eq!(rebuilt, current);
@@ -81,6 +81,7 @@ fn reconstruction_uses_first_stable_catalog_id_when_current_id_is_absent() {
         reconstruction_settings,
         SystemId(0),
         Some(&current_view),
+        None,
     )
     .expect("global universe reconstruction succeeds");
 
@@ -97,9 +98,14 @@ fn reconstruction_uses_settings_supplied_by_the_action() {
     let current_view = starfield_view(&current, current_id);
     let requested_settings = settings(3);
 
-    let (rebuilt, _, _) =
-        build_global_universe_replacement(732, requested_settings, current_id, Some(&current_view))
-            .expect("global universe reconstruction succeeds");
+    let (rebuilt, _, _) = build_global_universe_replacement(
+        732,
+        requested_settings,
+        current_id,
+        Some(&current_view),
+        None,
+    )
+    .expect("global universe reconstruction succeeds");
 
     assert_eq!(rebuilt.settings(), requested_settings);
     assert_eq!(rebuilt.system_count(), 3);
@@ -134,8 +140,13 @@ fn failed_global_rebuild_preparation_leaves_installed_universe_and_view_unchange
     )
     .expect("settings pass validation and fail at deterministic system generation");
 
-    let result =
-        build_global_universe_replacement(2_222, failing_settings, current_id, Some(&current_view));
+    let result = build_global_universe_replacement(
+        2_222,
+        failing_settings,
+        current_id,
+        Some(&current_view),
+        None,
+    );
 
     assert!(matches!(result, Err(error) if error.contains("catalog slot 0")));
     assert_eq!(installed.world_seed(), installed_world_seed);

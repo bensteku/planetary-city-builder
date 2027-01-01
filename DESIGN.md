@@ -86,6 +86,7 @@ Use original assets, code and visual designs. References describe desired qualit
 |---|---|
 | City-building, industry and logistics | [City-building and logistics](docs/design/city-building-and-logistics.md) |
 | Universe, procedural generation and physical plausibility | [World generation](docs/design/world-generation.md) |
+| Editable name lists and CEL conditions | [Name-list files and conditions](docs/design/name-list-format.md) |
 | Stellar appearance and presentation | [Stellar appearance](docs/design/stellar-appearance.md) |
 | Planetary terrain, editing and streaming | [Planetary surface](docs/design/planetary-surface.md) |
 | Rendering, navigation and spatial precision | [Rendering and navigation](docs/design/rendering-and-navigation.md) |

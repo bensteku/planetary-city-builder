@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "condition_language": "cel",
+  "id": "roman-mythology",
+  "title": "Roman Mythology",
+  "applies_to": {
+    "object_kinds": ["system", "body"],
+    "body_kinds": [
+      "star",
+      "brown-dwarf",
+      "white-dwarf",
+      "neutron-star",
+      "black-hole",
+      "gas-giant",
+      "rocky-moon",
+      "icy-moon",
+      "minor-moon"
+    ]
+  },
+  "list_weight": 1.0,
+  "sections": [
+    {
+      "id": "founding-places",
+      "when": "target_object_kind == 'system'",
+      "entries": [
+        { "id": "latium", "name": "Latium", "weight": 1.0 },
+        { "id": "alba-longa", "name": "Alba Longa", "weight": 1.0 },
+        { "id": "lavinium", "name": "Lavinium", "weight": 1.0 },
+        { "id": "roma-aeterna", "name": "Roma Aeterna", "weight": 1.0 },
+        { "id": "pallanteum", "name": "Pallanteum", "weight": 1.0 },
+        { "id": "laurentum", "name": "Laurentum", "weight": 1.0 },
+        { "id": "aventine", "name": "Aventine", "weight": 1.0 },
+        { "id": "palatine", "name": "Palatine", "weight": 1.0 },
+        { "id": "capitoline", "name": "Capitoline", "weight": 1.0 },
+        { "id": "quirinal", "name": "Quirinal", "weight": 1.0 },
+        { "id": "janiculum", "name": "Janiculum", "weight": 1.0 },
+        { "id": "caelian", "name": "Caelian", "weight": 1.0 },
+        { "id": "esquiline", "name": "Esquiline", "weight": 1.0 },
+        { "id": "viminal", "name": "Viminal", "weight": 1.0 },
+        { "id": "aricia", "name": "Aricia", "weight": 1.0 },
+        { "id": "tusculum", "name": "Tusculum", "weight": 1.0 },
+        { "id": "tibur", "name": "Tibur", "weight": 1.0 },
+        { "id": "antium", "name": "Antium", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "gas-giants",
+      "when": "target_object_kind == 'body' && target_body_kind == 'gas-giant'",
+      "entries": [
+        { "id": "ianus", "name": "Ianus", "weight": 1.0 },
+        { "id": "saturnus", "name": "Saturnus", "weight": 1.0 },
+        { "id": "quirinus", "name": "Quirinus", "weight": 1.0 },
+        { "id": "consus", "name": "Consus", "weight": 1.0 },
+        { "id": "vulcanus", "name": "Vulcanus", "weight": 1.0 },
+        { "id": "portunus", "name": "Portunus", "weight": 1.0 },
+        { "id": "terminus", "name": "Terminus", "weight": 1.0 },
+        { "id": "jupiter", "name": "Jupiter", "weight": 1.0 },
+        { "id": "mars", "name": "Mars", "weight": 1.0 },
+        { "id": "mercurius", "name": "Mercurius", "weight": 1.0 },
+        { "id": "neptunus", "name": "Neptunus", "weight": 1.0 },
+        { "id": "liber", "name": "Liber", "weight": 1.0 },
+        { "id": "hercules", "name": "Hercules", "weight": 1.0 },
+        { "id": "bellona", "name": "Bellona", "weight": 1.0 },
+        { "id": "fortuna", "name": "Fortuna", "weight": 1.0 },
+        { "id": "romulus", "name": "Romulus", "weight": 1.0 },
+        { "id": "remus", "name": "Remus", "weight": 1.0 },
+        { "id": "numa-pompilius", "name": "Numa Pompilius", "weight": 1.0 },
+        { "id": "cincinnatus", "name": "Cincinnatus", "weight": 1.0 },
+        { "id": "tanaquil", "name": "Tanaquil", "weight": 1.0 },
+        { "id": "cloelia", "name": "Cloelia", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "moons",
+      "when": "target_object_kind == 'body' && target_body_kind in ['rocky-moon', 'icy-moon']",
+      "entries": [
+        { "id": "egeria", "name": "Egeria", "weight": 1.0 },
+        { "id": "juturna", "name": "Juturna", "weight": 1.0 },
+        { "id": "carmenta", "name": "Carmenta", "weight": 1.0 },
+        { "id": "canens", "name": "Canens", "weight": 1.0 },
+        { "id": "pomona", "name": "Pomona", "weight": 1.0 },
+        { "id": "feronia", "name": "Feronia", "weight": 1.0 },
+        { "id": "anna-perenna", "name": "Anna Perenna", "weight": 1.0 },
+        { "id": "angerona", "name": "Angerona", "weight": 1.0 },
+        { "id": "lara", "name": "Lara", "weight": 1.0 },
+        { "id": "diana", "name": "Diana", "weight": 1.0 },
+        { "id": "minerva", "name": "Minerva", "weight": 1.0 },
+        { "id": "juno", "name": "Juno", "weight": 1.0 },
+        { "id": "venus", "name": "Venus", "weight": 1.0 },
+        { "id": "ceres", "name": "Ceres", "weight": 1.0 },
+        { "id": "proserpina", "name": "Proserpina", "weight": 1.0 },
+        { "id": "flora", "name": "Flora", "weight": 1.0 },
+        { "id": "luna", "name": "Luna", "weight": 1.0 },
+        { "id": "libera", "name": "Libera", "weight": 1.0 },
+        { "id": "bona-dea", "name": "Bona Dea", "weight": 1.0 },
+        { "id": "rhea-silvia", "name": "Rhea Silvia", "weight": 1.0 },
+        { "id": "lavinia", "name": "Lavinia", "weight": 1.0 },
+        { "id": "camilla", "name": "Camilla", "weight": 1.0 },
+        { "id": "hersilia", "name": "Hersilia", "weight": 1.0 },
+        { "id": "amata", "name": "Amata", "weight": 1.0 },
+        { "id": "acca-larentia", "name": "Acca Larentia", "weight": 1.0 },
+        { "id": "tullia", "name": "Tullia", "weight": 1.0 },
+        { "id": "lucretia", "name": "Lucretia", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "minor-moons",
+      "when": "target_object_kind == 'body' && target_body_kind == 'minor-moon'",
+      "entries": [
+        { "id": "lares", "name": "Lares", "weight": 1.0 },
+        { "id": "penates", "name": "Penates", "weight": 1.0 },
+        { "id": "manes", "name": "Manes", "weight": 1.0 },
+        { "id": "lemures", "name": "Lemures", "weight": 1.0 },
+        { "id": "cardea", "name": "Cardea", "weight": 1.0 },
+        { "id": "forculus", "name": "Forculus", "weight": 1.0 },
+        { "id": "limentinus", "name": "Limentinus", "weight": 1.0 },
+        { "id": "genius", "name": "Genius", "weight": 1.0 },
+        { "id": "picumnus", "name": "Picumnus", "weight": 1.0 },
+        { "id": "pilumnus", "name": "Pilumnus", "weight": 1.0 },
+        { "id": "lar-familiaris", "name": "Lar Familiaris", "weight": 1.0 },
+        { "id": "lares-praestites", "name": "Lares Praestites", "weight": 1.0 },
+        { "id": "penates-publici", "name": "Penates Publici", "weight": 1.0 },
+        { "id": "genius-loci", "name": "Genius Loci", "weight": 1.0 },
+        { "id": "compitales", "name": "Compitales", "weight": 1.0 },
+        { "id": "dea-dia", "name": "Dea Dia", "weight": 1.0 },
+        { "id": "deverra", "name": "Deverra", "weight": 1.0 },
+        { "id": "vica-pota", "name": "Vica Pota", "weight": 1.0 },
+        { "id": "cloacina", "name": "Cloacina", "weight": 1.0 },
+        { "id": "fornax", "name": "Fornax", "weight": 1.0 },
+        { "id": "cunina", "name": "Cunina", "weight": 1.0 },
+        { "id": "cuba", "name": "Cuba", "weight": 1.0 },
+        { "id": "rumina", "name": "Rumina", "weight": 1.0 },
+        { "id": "vaticanus", "name": "Vaticanus", "weight": 1.0 },
+        { "id": "fabulinus", "name": "Fabulinus", "weight": 1.0 },
+        { "id": "statilinus", "name": "Statilinus", "weight": 1.0 },
+        { "id": "nundina", "name": "Nundina", "weight": 1.0 },
+        { "id": "educa", "name": "Educa", "weight": 1.0 },
+        { "id": "potina", "name": "Potina", "weight": 1.0 },
+        { "id": "intercidona", "name": "Intercidona", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "ordinary-stars",
+      "when": "target_object_kind == 'body' && target_body_kind == 'star'",
+      "entries": [
+        { "id": "sol-indiges", "name": "Sol Indiges", "weight": 1.0 },
+        { "id": "aurora", "name": "Aurora", "weight": 1.0 },
+        { "id": "vesper", "name": "Vesper", "weight": 1.0 },
+        { "id": "mater-matuta", "name": "Mater Matuta", "weight": 1.0 },
+        { "id": "lucifer", "name": "Lucifer", "weight": 1.0 },
+        { "id": "lucina", "name": "Lucina", "weight": 1.0 },
+        { "id": "candelifera", "name": "Candelifera", "weight": 1.0 },
+        { "id": "caelus", "name": "Caelus", "weight": 1.0 },
+        { "id": "sol-invictus", "name": "Sol Invictus", "weight": 1.0 },
+        { "id": "vesperugo", "name": "Vesperugo", "weight": 1.0 },
+        { "id": "noctiluca", "name": "Noctiluca", "weight": 1.0 },
+        { "id": "dies", "name": "Dies", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "brown-dwarfs",
+      "when": "target_object_kind == 'body' && target_body_kind == 'brown-dwarf'",
+      "entries": [
+        { "id": "faunus", "name": "Faunus", "weight": 1.0 },
+        { "id": "silvanus", "name": "Silvanus", "weight": 1.0 },
+        { "id": "picus", "name": "Picus", "weight": 1.0 },
+        { "id": "pales", "name": "Pales", "weight": 1.0 },
+        { "id": "marica", "name": "Marica", "weight": 1.0 },
+        { "id": "latinus", "name": "Latinus", "weight": 1.0 },
+        { "id": "tiberinus", "name": "Tiberinus", "weight": 1.0 },
+        { "id": "evander", "name": "Evander", "weight": 1.0 },
+        { "id": "ascanius", "name": "Ascanius", "weight": 1.0 },
+        { "id": "numitor", "name": "Numitor", "weight": 1.0 },
+        { "id": "amulius", "name": "Amulius", "weight": 1.0 },
+        { "id": "servius-tullius", "name": "Servius Tullius", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "white-dwarfs",
+      "when": "target_object_kind == 'body' && target_body_kind == 'white-dwarf'",
+      "entries": [
+        { "id": "vesta", "name": "Vesta", "weight": 1.0 },
+        { "id": "fides", "name": "Fides", "weight": 1.0 },
+        { "id": "concordia", "name": "Concordia", "weight": 1.0 },
+        { "id": "pax", "name": "Pax", "weight": 1.0 },
+        { "id": "victoria", "name": "Victoria", "weight": 1.0 },
+        { "id": "salus", "name": "Salus", "weight": 1.0 },
+        { "id": "felicitas", "name": "Felicitas", "weight": 1.0 },
+        { "id": "aequitas", "name": "Aequitas", "weight": 1.0 },
+        { "id": "pietas", "name": "Pietas", "weight": 1.0 },
+        { "id": "virtus", "name": "Virtus", "weight": 1.0 },
+        { "id": "honos", "name": "Honos", "weight": 1.0 },
+        { "id": "moneta", "name": "Moneta", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "neutron-stars",
+      "when": "target_object_kind == 'body' && target_body_kind == 'neutron-star'",
+      "entries": [
+        { "id": "summanus", "name": "Summanus", "weight": 1.0 },
+        { "id": "nox", "name": "Nox", "weight": 1.0 },
+        { "id": "mors", "name": "Mors", "weight": 1.0 },
+        { "id": "fulgora", "name": "Fulgora", "weight": 1.0 },
+        { "id": "mavors", "name": "Mavors", "weight": 1.0 },
+        { "id": "fulgur", "name": "Fulgur", "weight": 1.0 },
+        { "id": "tonans", "name": "Tonans", "weight": 1.0 },
+        { "id": "pavor", "name": "Pavor", "weight": 1.0 },
+        { "id": "pallor", "name": "Pallor", "weight": 1.0 },
+        { "id": "neria", "name": "Neria", "weight": 1.0 },
+        { "id": "sancus", "name": "Sancus", "weight": 1.0 },
+        { "id": "rediculus", "name": "Rediculus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "black-holes",
+      "when": "target_object_kind == 'body' && target_body_kind == 'black-hole'",
+      "entries": [
+        { "id": "orcus", "name": "Orcus", "weight": 1.0 },
+        { "id": "dis-pater", "name": "Dis Pater", "weight": 1.0 },
+        { "id": "avernus", "name": "Avernus", "weight": 1.0 },
+        { "id": "mania", "name": "Mania", "weight": 1.0 },
+        { "id": "furrina", "name": "Furrina", "weight": 1.0 },
+        { "id": "nenia", "name": "Nenia", "weight": 1.0 },
+        { "id": "vediovis", "name": "Vediovis", "weight": 1.0 },
+        { "id": "laverna", "name": "Laverna", "weight": 1.0 },
+        { "id": "larva", "name": "Larva", "weight": 1.0 },
+        { "id": "lemuria", "name": "Lemuria", "weight": 1.0 },
+        { "id": "muta", "name": "Muta", "weight": 1.0 },
+        { "id": "tacita", "name": "Tacita", "weight": 1.0 }
+      ]
+    }
+  ]
+}

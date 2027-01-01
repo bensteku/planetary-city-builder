@@ -231,7 +231,7 @@ pub fn evaluate_system_positions_with_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::universe::{OrbitElements, SystemId};
+    use crate::universe::{BodyKind, OrbitElements, SystemId};
     #[test]
     fn system_positions_sum_parent_relative_moon_offsets() {
         let system_id = SystemId(5);

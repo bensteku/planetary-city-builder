@@ -3,6 +3,7 @@ use super::super::model::{
     HABITABILITY_SCREEN_ALGORITHM_VERSION, HabitabilityScreen, OrbitalFrameRecord,
     PlanetHabitabilityAssessment, ResolvedGenerationConfig, SystemId,
 };
+use super::super::naming::{NameConditionError, NameListCatalog, assign_generated_names};
 use super::{
     GenerationError, GenerationProgress, GenerationStage, GenerationStageStatus,
     habitability_screen, minor_moons, moons, physical, planets, random, rings, stars, validation,
@@ -14,7 +15,17 @@ pub fn generate_system(
     seed: u64,
     config: &GenerationConfig,
 ) -> Result<GeneratedSystem, GenerationError> {
-    generate_system_with_progress(id, seed, config, |_| {})
+    generate_system_with_catalog_and_progress(id, seed, config, None, |_| {})
+}
+
+/// Generate a canonical system and assign names from the supplied validated catalog.
+pub fn generate_system_with_name_catalog(
+    id: SystemId,
+    seed: u64,
+    config: &GenerationConfig,
+    catalog: &NameListCatalog,
+) -> Result<GeneratedSystem, GenerationError> {
+    generate_system_with_catalog_and_progress(id, seed, config, Some(catalog), |_| {})
 }
 
 /// Generate a canonical system and report structured progress at stage boundaries.
@@ -26,6 +37,27 @@ pub fn generate_system_with_progress(
     id: SystemId,
     seed: u64,
     config: &GenerationConfig,
+    report_progress: impl FnMut(GenerationProgress),
+) -> Result<GeneratedSystem, GenerationError> {
+    generate_system_with_catalog_and_progress(id, seed, config, None, report_progress)
+}
+
+/// Generate a canonical system with naming from the supplied catalog and report stage progress.
+pub fn generate_system_with_name_catalog_and_progress(
+    id: SystemId,
+    seed: u64,
+    config: &GenerationConfig,
+    catalog: &NameListCatalog,
+    report_progress: impl FnMut(GenerationProgress),
+) -> Result<GeneratedSystem, GenerationError> {
+    generate_system_with_catalog_and_progress(id, seed, config, Some(catalog), report_progress)
+}
+
+fn generate_system_with_catalog_and_progress(
+    id: SystemId,
+    seed: u64,
+    config: &GenerationConfig,
+    catalog: Option<&NameListCatalog>,
     mut report_progress: impl FnMut(GenerationProgress),
 ) -> Result<GeneratedSystem, GenerationError> {
     let settings = run_stage(
@@ -115,6 +147,21 @@ pub fn generate_system_with_progress(
         || validation::validate_generated_bodies(&bodies, &frames),
     )?;
 
+    let mut system_name = id.to_string();
+    run_stage(&mut report_progress, GenerationStage::AssignNames, || {
+        if let Some(catalog) = catalog {
+            assign_generated_names(
+                id,
+                seed,
+                &mut system_name,
+                &mut bodies,
+                catalog,
+                config.name_draw_policy,
+            )?;
+        }
+        Ok::<_, NameConditionError>(())
+    })?;
+
     run_stage(
         &mut report_progress,
         GenerationStage::FinalizeSystem,
@@ -128,7 +175,7 @@ pub fn generate_system_with_progress(
 
             Ok::<_, GenerationError>(GeneratedSystem {
                 id,
-                name: id.to_string(),
+                name: system_name,
                 seed,
                 generator_version: GENERATION_VERSION,
                 config: GenerationConfig {
@@ -141,6 +188,7 @@ pub fn generate_system_with_progress(
                     gas_giant_appearance: settings.gas_giant_appearance,
                     minor_moons: settings.minor_moons,
                     habitability_screen: settings.habitability_screen,
+                    name_draw_policy: config.name_draw_policy,
                 },
                 resolved_config: settings,
                 frames,

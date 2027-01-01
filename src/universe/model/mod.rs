@@ -21,10 +21,10 @@ pub(crate) use generation::select_stellar_class;
 pub use generation::{
     AccretionDiskGenerationSettings, CountRange, GasGiantAppearanceSettings, GenerationConfig,
     GenerationConfigError, GenerationOverrides, GenerationProfileWeights,
-    MajorMoonGenerationSettings, MinorMoonGenerationSettings, PlanetaryOrbitGenerationSettings,
-    ResolvedGenerationConfig, StarLikeObjectFixture, StarLikeObjectWeights,
-    StellarOrbitGenerationSettings, StellarPopulationSettings, StellarPopulationWeights,
-    ValueRange,
+    MajorMoonGenerationSettings, MinorMoonGenerationSettings, NameDrawPolicy,
+    PlanetaryOrbitGenerationSettings, ResolvedGenerationConfig, StarLikeObjectFixture,
+    StarLikeObjectWeights, StellarOrbitGenerationSettings, StellarPopulationSettings,
+    StellarPopulationWeights, ValueRange,
 };
 pub use habitability::{
     CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION, CIRCUMSTELLAR_SWEEP_PHASE_SAMPLES_PER_ORBIT,

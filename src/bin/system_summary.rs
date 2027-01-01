@@ -1,7 +1,8 @@
 use std::process::ExitCode;
 
 use planetary_city_builder::universe::{
-    GenerationConfig, SystemId, format_system_summary, generate_system,
+    GenerationConfig, NameListCatalog, SystemId, format_system_summary,
+    generate_system_with_name_catalog,
 };
 
 fn main() -> ExitCode {
@@ -42,8 +43,18 @@ fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         }
     }
 
-    let system = generate_system(SystemId(system_id), seed, &GenerationConfig::default())
-        .map_err(|error| error.to_string())?;
+    let catalog_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets")
+        .join("namelists");
+    let catalog = NameListCatalog::load_from_dir(catalog_path)
+        .map_err(|error| format!("could not load name-list catalog: {error}"))?;
+    let system = generate_system_with_name_catalog(
+        SystemId(system_id),
+        seed,
+        &GenerationConfig::default(),
+        &catalog,
+    )
+    .map_err(|error| error.to_string())?;
     print!("{}", format_system_summary(&system));
     Ok(())
 }

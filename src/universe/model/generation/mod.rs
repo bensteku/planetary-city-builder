@@ -11,7 +11,7 @@ mod validation;
 
 pub use config::{
     CountRange, GasGiantAppearanceSettings, GenerationConfig, GenerationConfigError,
-    GenerationOverrides, GenerationProfileWeights, MinorMoonGenerationSettings,
+    GenerationOverrides, GenerationProfileWeights, MinorMoonGenerationSettings, NameDrawPolicy,
     ResolvedGenerationConfig, StarLikeObjectFixture, ValueRange,
 };
 pub use major_moons::MajorMoonGenerationSettings;

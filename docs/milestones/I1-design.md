@@ -26,11 +26,11 @@ I1 also introduces the first slice of a general object-naming capability. The de
 
 ### Naming behavior
 
-- Systems and bodies carry stored names in the domain model. Generation initializes current provisional values from each object's stable ID; inspection exposes the stored fields. Name-list generation and rename actions remain planned for I1 and are not implemented yet.
+- Systems and bodies carry stored names in the domain model. Generation assigns names from the validated local catalog using weighted eligible lists and entries; targets without an available name retain their stable-ID placeholder. Inspection exposes the stored fields. Rename actions remain planned for I1 and are not implemented yet.
 - Name lists are general sources that can apply to current and future object kinds. I1 uses them for systems and their bodies.
-- Lists are stored in editable local data files and discovered by the game. The file format and schema are open.
-- Conditions may apply to a whole list region or an individual entry. I1 needs to support useful broad scopes such as system and body kinds. More specific attribute predicates may be added during I1 or later; their full breadth is open.
-- Generated default names are reproducible from the same world seed and name-list data. Naming uses a separate seed domain so name changes do not perturb world generation.
+- Lists are stored in editable local JSON files and discovered by the game. Version 1 of the format and condition variables are specified in [name-list files and conditions](../design/name-list-format.md).
+- Conditions may apply to a list, a list section, or an individual entry. I1 supports system/body scopes, every current body kind, and CEL predicates over the documented naming target fields. Later fields can be added as generation data supports them.
+- Generated default names are reproducible from the same generation seed and config, name-list data and draw policy. Naming uses stable per-target streams in a separate seed domain so name changes do not perturb physical world generation. `unique` is the current default policy; `allow_redraws` permits repeats, while unique-mode shortages retain ID placeholders.
 - The prototype UI supports renaming any in-scope system or body. Name edits are session-only; there is no save-game serialization in I1. Regenerating a system reruns its name generation and discards edits within that system. Rebuilding the global universe reruns name generation for the catalog and discards all name edits.
 - Whether players can select active lists globally or per system through the I1 UI remains open.
 
@@ -69,7 +69,7 @@ The current name-indicator prototype uses screen-space plates with the bottom ba
 
 1. The HUD, location/focus indicator, body information pop-up, system labels, and body labels are demonstrable in their applicable views.
 2. Controls for supported game behavior use the shared action path and reflect the resulting state. Name edits are available through that same action/query boundary.
-3. With the same startup seed and name-list data, generated default names reproduce across launches. Name edits work for the current session without save files.
+3. With the same startup seed, generation config, name-list data and draw policy, generated default names reproduce across launches. Name edits work for the current session without save files.
 4. Object indicators render above world objects and below the main UI, remain legible across system/interstellar transitions, and fade without persistent overlap or rapid flicker in the reviewed scenes.
 5. Layout and indicator placement remain usable through viewport resizing and at the prototype's supported display scale.
 
@@ -77,12 +77,11 @@ The current name-indicator prototype uses screen-space plates with the bottom ba
 
 - Exact palette values, typography, panel proportions and opacity, effect intensity, and final interaction styling.
 - Exact physical data shown in the body pop-up and whether focus comes from selection, hover, or both.
-- Name-list file format, schema versioning, list selection controls, and the scope of I1's condition evaluator.
-- Name collision/uniqueness policy and rename input validation.
+- Whether list selection is global or per system, and rename input validation.
 - Label priorities, fade thresholds, overlap policy, and a representative maximum indicator count.
 
 ## Boundaries
 
 I1 is not a final UI system, save/load milestone, city/building naming rollout, loading-screen implementation, or planetary-surface implementation. The naming data model should leave those future object kinds possible, but they are not required to appear in the prototype.
 
-The detailed rendering guidance remains in [rendering and navigation](../design/rendering-and-navigation.md), the existing name-list intent remains in [world generation](../design/world-generation.md#56-celestial-body-naming), and shared action requirements remain in [technical architecture](../design/technical-architecture.md#84-shared-action-and-scripting-interface-decided).
+The detailed rendering guidance remains in [rendering and navigation](../design/rendering-and-navigation.md), the name-list format is defined in [name-list files and conditions](../design/name-list-format.md), and shared action requirements remain in [technical architecture](../design/technical-architecture.md#84-shared-action-and-scripting-interface-decided).

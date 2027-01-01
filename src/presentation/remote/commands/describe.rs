@@ -447,8 +447,8 @@ pub(in crate::presentation::remote) fn describe(
             "rate_cap_sim_seconds_per_real_second": "initially 648; effective ring-time rate is capped at this value after the 10x blend endpoint"
         },
         "regenerate_system": {
-            "seed": "u64; deterministic with the same normalized config and generator version",
-            "config": "GenerationConfig with an optional star_like_object_fixture (brown_dwarf, white_dwarf, neutron_star, accreting_neutron_star, isolated_black_hole, or accreting_black_hole) for deterministic one-center visual-development fixtures; otherwise star_like_object_weights for single-center kind selection, accretion_disks for disk priors and physical clearance, profile_weights for system and planet architecture, an independent stellar_population.weights prior for ordinary MK stars, optional class-conditioned stellar physical constraints, physical overrides, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
+            "seed": "u64; deterministic with the same normalized config, generator version, and local name-list catalog data",
+            "config": "GenerationConfig with name_draw_policy (unique by default or allow_redraws), an optional star_like_object_fixture (brown_dwarf, white_dwarf, neutron_star, accreting_neutron_star, isolated_black_hole, or accreting_black_hole) for deterministic one-center visual-development fixtures; otherwise star_like_object_weights for single-center kind selection, accretion_disks for disk priors and physical clearance, profile_weights for system and planet architecture, an independent stellar_population.weights prior for ordinary MK stars, optional class-conditioned stellar physical constraints, physical overrides, ring settings, gas_giant_appearance controls, and a separate minor_moons settings object"
         },
         "major_moon_population_schema": {
             "body_field": "bodies[].major_moon_population; present on generated rocky planets and gas giants",

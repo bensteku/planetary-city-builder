@@ -220,6 +220,19 @@ pub struct GenerationConfig {
     pub gas_giant_appearance: GasGiantAppearanceSettings,
     pub minor_moons: MinorMoonGenerationSettings,
     pub habitability_screen: HabitabilityScreenSettings,
+    /// Controls whether eligible names may be drawn more than once in one system.
+    pub name_draw_policy: NameDrawPolicy,
+}
+
+/// Policy for drawing names from the eligible list entries for one generated system.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameDrawPolicy {
+    /// Every body draws independently and may reuse a name.
+    AllowRedraws,
+    /// A displayed name is drawn at most once; exhausted targets retain their ID name.
+    #[default]
+    Unique,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

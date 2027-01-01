@@ -2,9 +2,9 @@ use super::phase::{PhaseSnapshot, evaluate_phase_ensemble};
 use super::*;
 use crate::universe::OrbitalPosition;
 use crate::universe::model::{
-    ASTRONOMICAL_UNIT_M, CountRange, GenerationConfig, GenerationOverrides, HabitabilityCell,
-    HabitabilityScreenSettings, OrbitElements, OrbitalFamilyScreen, OrbitalFrameId,
-    SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SystemId, ValueRange,
+    ASTRONOMICAL_UNIT_M, BodyKind, CountRange, GenerationConfig, GenerationOverrides,
+    HabitabilityCell, HabitabilityScreenSettings, OrbitElements, OrbitalFamilyScreen,
+    OrbitalFrameId, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG, SOLAR_RADIUS_M, SystemId, ValueRange,
 };
 
 fn orbit(semi_major_axis_m: f64, argument_of_periapsis_rad: f64) -> OrbitElements {

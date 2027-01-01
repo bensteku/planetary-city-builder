@@ -1,6 +1,7 @@
 use std::fmt;
 
 use super::model::{GenerationConfigError, StellarPopulationError};
+use super::naming::NameConditionError;
 
 mod habitability_screen;
 mod minor_moon_orbits;
@@ -27,7 +28,10 @@ mod validation;
 
 pub use habitability_screen::HabitabilityScreenGenerationError;
 pub(crate) use pipeline::{assess_habitability_planets, rebuild_habitability_screen};
-pub use pipeline::{generate_system, generate_system_with_progress};
+pub use pipeline::{
+    generate_system, generate_system_with_name_catalog,
+    generate_system_with_name_catalog_and_progress, generate_system_with_progress,
+};
 pub use progress::{GenerationProgress, GenerationStage, GenerationStageStatus};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +39,7 @@ pub enum GenerationError {
     InvalidConfig(GenerationConfigError),
     InvalidDerivedValue(&'static str),
     HabitabilityScreen(habitability_screen::HabitabilityScreenGenerationError),
+    NameCondition(NameConditionError),
     StellarPopulation(StellarPopulationError),
     NoStablePlanetOrbitZone,
     MissingForcedRingHost,
@@ -51,6 +56,7 @@ impl fmt::Display for GenerationError {
             Self::HabitabilityScreen(error) => {
                 write!(formatter, "habitability screen generation failed: {error}")
             }
+            Self::NameCondition(error) => write!(formatter, "name generation failed: {error}"),
             Self::StellarPopulation(error) => {
                 write!(formatter, "stellar population generation failed: {error}")
             }
@@ -91,5 +97,11 @@ impl From<habitability_screen::HabitabilityScreenGenerationError> for Generation
 impl From<StellarPopulationError> for GenerationError {
     fn from(error: StellarPopulationError) -> Self {
         Self::StellarPopulation(error)
+    }
+}
+
+impl From<NameConditionError> for GenerationError {
+    fn from(error: NameConditionError) -> Self {
+        Self::NameCondition(error)
     }
 }

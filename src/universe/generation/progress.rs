@@ -21,13 +21,15 @@ pub enum GenerationStage {
     GenerateMinorMoons,
     /// Validate the complete body and frame records.
     ValidateSystem,
+    /// Assign eligible names to the system and its bodies.
+    AssignNames,
     /// Assemble the final generated-system value and metadata.
     FinalizeSystem,
 }
 
 impl GenerationStage {
     /// All stages in their execution order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::ResolveConfiguration,
         Self::GenerateStars,
         Self::EvaluateOrbitalFamilies,
@@ -38,6 +40,7 @@ impl GenerationStage {
         Self::AssembleMajorMoons,
         Self::GenerateMinorMoons,
         Self::ValidateSystem,
+        Self::AssignNames,
         Self::FinalizeSystem,
     ];
 
@@ -54,6 +57,7 @@ impl GenerationStage {
             Self::AssembleMajorMoons => "assemble_major_moons",
             Self::GenerateMinorMoons => "generate_minor_moons",
             Self::ValidateSystem => "validate_system",
+            Self::AssignNames => "assign_names",
             Self::FinalizeSystem => "finalize_system",
         }
     }
@@ -71,6 +75,7 @@ impl GenerationStage {
             Self::AssembleMajorMoons => "Build planets and major moons",
             Self::GenerateMinorMoons => "Generate minor-moon populations",
             Self::ValidateSystem => "Validate generated system",
+            Self::AssignNames => "Assign system and body names",
             Self::FinalizeSystem => "Finalize generated system",
         }
     }
@@ -87,7 +92,8 @@ impl GenerationStage {
             Self::AssembleMajorMoons => 8,
             Self::GenerateMinorMoons => 9,
             Self::ValidateSystem => 10,
-            Self::FinalizeSystem => 11,
+            Self::AssignNames => 11,
+            Self::FinalizeSystem => 12,
         }
     }
 }

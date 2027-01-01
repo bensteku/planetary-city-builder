@@ -3,6 +3,7 @@ mod generation;
 mod global;
 mod habitability_runtime;
 mod model;
+mod naming;
 mod orbit;
 mod snapshot;
 mod summary;
@@ -13,7 +14,8 @@ pub use ecs::{
 };
 pub use generation::{
     GenerationError, GenerationProgress, GenerationStage, GenerationStageStatus,
-    HabitabilityScreenGenerationError, generate_system, generate_system_with_progress,
+    HabitabilityScreenGenerationError, generate_system, generate_system_with_name_catalog,
+    generate_system_with_name_catalog_and_progress, generate_system_with_progress,
 };
 pub use global::{
     DEFAULT_GLOBAL_SYSTEM_COUNT, GLOBAL_UNIVERSE_GENERATOR_VERSION, GlobalCatalogGenerationError,
@@ -22,8 +24,10 @@ pub use global::{
     MAX_GLOBAL_RETAINED_RECORD_BYTES, MAX_GLOBAL_SYSTEM_COUNT, MAX_SYSTEM_POSITION_PLANE_TILT_RAD,
     PlayableRegionPlacement, SYSTEM_POSITION_DISTRIBUTION_VERSION,
     SYSTEM_POSITION_LONG_AXIS_STARFIELD_XYZ, SYSTEM_POSITION_SEMI_AXIS_FACTORS, SystemLocalization,
-    SystemLocalizationError, generate_global_system_catalog, generate_global_system_record,
-    generate_global_universe, system_position_distribution_rotation,
+    SystemLocalizationError, generate_global_system_catalog,
+    generate_global_system_catalog_with_name_catalog, generate_global_system_record,
+    generate_global_system_record_with_name_catalog, generate_global_universe,
+    generate_global_universe_with_name_catalog, system_position_distribution_rotation,
 };
 pub use habitability_runtime::{HabitabilityScreenFreshness, HabitabilityScreenRuntime};
 pub use model::{
@@ -44,8 +48,8 @@ pub use model::{
     MIN_PLANET_SPACING_RATIO, MIN_STELLAR_PHASE_SAMPLES, MINOR_BODY_SHAPE_GENERATOR_VERSION,
     MOON_SPACING_RATIO, MajorMoonGenerationSettings, MajorMoonPopulationOutcome,
     MinorBodyShapeDescriptor, MinorMoonGenerationSettings, MinorMoonMaterial, MinorMoonOrbitClass,
-    MinorMoonProperties, OrbitElements, OrbitalFamilyId, OrbitalFamilyKind, OrbitalFamilyScreen,
-    OrbitalFrameId, OrbitalFrameRecord, PlanetHabitabilityAssessment,
+    MinorMoonProperties, NameDrawPolicy, OrbitElements, OrbitalFamilyId, OrbitalFamilyKind,
+    OrbitalFamilyScreen, OrbitalFrameId, OrbitalFrameRecord, PlanetHabitabilityAssessment,
     PlanetaryOrbitGenerationSettings, RING_PROFILE_VERSION, ResolvedGenerationConfig, RingGap,
     RingGenerationOutcome, RingMaterial, RingSystemProfile, SOLAR_LUMINOSITY_W, SOLAR_MASS_KG,
     SOLAR_RADIUS_M, SPEED_OF_LIGHT_M_S, STELLAR_REFERENCE_DATA_VERSION, SpectralClass,
@@ -57,6 +61,11 @@ pub use model::{
     effective_temperature_k, sample_class_conditioned_stellar_properties,
     sample_class_conditioned_stellar_properties_with_constraints,
     validate_class_conditioned_stellar_properties,
+};
+pub use naming::{
+    EligibleNameEntry, EligibleNameList, NAME_LIST_SCHEMA_VERSION, NameConditionError, NameEntry,
+    NameList, NameListCatalog, NameListError, NameListSection, NameObjectKind, NameScope,
+    NameTarget, NameWeightModifier, parse_name_list_json,
 };
 pub use orbit::{
     OrbitEvaluationError, OrbitalPosition, SystemBodyPosition, SystemFramePosition,

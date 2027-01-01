@@ -23,7 +23,9 @@ pub use generation::{
     GlobalCatalogGenerationError, GlobalUniverseGenerationError,
     MAX_SYSTEM_POSITION_PLANE_TILT_RAD, SYSTEM_POSITION_DISTRIBUTION_VERSION,
     SYSTEM_POSITION_LONG_AXIS_STARFIELD_XYZ, SYSTEM_POSITION_SEMI_AXIS_FACTORS,
-    generate_global_system_catalog, generate_global_system_record, generate_global_universe,
+    generate_global_system_catalog, generate_global_system_catalog_with_name_catalog,
+    generate_global_system_record, generate_global_system_record_with_name_catalog,
+    generate_global_universe, generate_global_universe_with_name_catalog,
     system_position_distribution_rotation,
 };
 
@@ -150,6 +152,7 @@ fn normalize_system_generation(
         gas_giant_appearance: resolved.gas_giant_appearance,
         minor_moons: resolved.minor_moons,
         habitability_screen: resolved.habitability_screen,
+        name_draw_policy: config.name_draw_policy,
     })
 }
 

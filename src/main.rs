@@ -3,7 +3,10 @@ use bevy::{
     prelude::*,
 };
 use planetary_city_builder::{
-    presentation::{StarfieldPresentationSettings, StarfieldViewConfig, SystemScenePlugin},
+    presentation::{
+        NameListCatalogResource, StarfieldPresentationSettings, StarfieldViewConfig,
+        SystemScenePlugin,
+    },
     starfield::{
         STARFIELD_POPULATION_FIT_VERSION, SphericalStarfieldBounds, StarfieldDistanceRangeM,
         StarfieldGenerationSettings, StarfieldPositionM, StarfieldRotation, generate_starfield,
@@ -11,9 +14,10 @@ use planetary_city_builder::{
     universe::{
         ASTRONOMICAL_UNIT_M, CountRange, DEFAULT_GLOBAL_SYSTEM_COUNT,
         DEFAULT_RING_SYSTEM_PROBABILITY, GenerationConfig, GlobalSystemRecord, GlobalUniverse,
-        GlobalUniverseSettings, MAX_GLOBAL_SYSTEM_COUNT, PlayableRegionPlacement,
+        GlobalUniverseSettings, MAX_GLOBAL_SYSTEM_COUNT, NameListCatalog, PlayableRegionPlacement,
         StarLikeObjectFixture, SystemId, SystemLocalization, ValueRange,
-        generate_global_system_record, generate_system, install_global_system,
+        generate_global_system_record_with_name_catalog, generate_system_with_name_catalog,
+        install_global_system,
     },
 };
 
@@ -80,8 +84,14 @@ fn main() {
         Some(EvaluationSystem::Binary) => BINARY_EVALUATION_SEED,
         _ => STARTUP_SYSTEM_SEED,
     };
-    let active_system = generate_system(SystemId(1), seed, &generation_config)
-        .expect("the default system configuration is valid");
+    let name_catalog_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets")
+        .join("namelists");
+    let name_catalog = NameListCatalog::load_from_dir(name_catalog_path)
+        .expect("the local name-list catalog must be valid");
+    let active_system =
+        generate_system_with_name_catalog(SystemId(1), seed, &generation_config, &name_catalog)
+            .expect("the default system configuration is valid");
     let generated_starfield = generate_starfield(
         seed ^ STARTUP_STARFIELD_SEED_DOMAIN,
         PROVISIONAL_STARFIELD_GENERATION_SETTINGS,
@@ -123,8 +133,13 @@ fn main() {
             global_settings
         };
         startup_systems.push(
-            generate_global_system_record(seed, catalog_index, record_settings)
-                .expect("the default development population is valid for the startup seed"),
+            generate_global_system_record_with_name_catalog(
+                seed,
+                catalog_index,
+                record_settings,
+                &name_catalog,
+            )
+            .expect("the default development population is valid for the startup seed"),
         );
     }
     let global_universe = GlobalUniverse::new(
@@ -148,13 +163,20 @@ fn main() {
     )
     .expect("the generated starfield and selected-system view are valid");
 
-    run_game(global_universe, active_system_id, starfield_view, options);
+    run_game(
+        global_universe,
+        active_system_id,
+        starfield_view,
+        NameListCatalogResource::new(name_catalog),
+        options,
+    );
 }
 
 fn run_game(
     global_universe: GlobalUniverse,
     active_system_id: SystemId,
     starfield_view: StarfieldViewConfig,
+    name_catalog: NameListCatalogResource,
     options: StartupOptions,
 ) {
     let window_title = match options.evaluation_system {
@@ -177,7 +199,8 @@ fn run_game(
         LogDiagnosticsPlugin::default(),
     ))
     .insert_resource(ClearColor(Color::srgb(0.008, 0.014, 0.035)))
-    .insert_resource(global_universe);
+    .insert_resource(global_universe)
+    .insert_resource(name_catalog);
 
     install_global_system(app.world_mut(), active_system_id)
         .expect("install the selected global system into the app world");

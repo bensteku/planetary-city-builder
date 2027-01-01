@@ -1,20 +1,23 @@
-use std::collections::BTreeSet;
-use std::fmt;
-
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
+use std::collections::BTreeSet;
 
 use crate::starfield::{
     StarfieldOffsetM, StarfieldOriginPlacement, StarfieldPositionM, StarfieldRotation,
-    StarfieldSettingsError, generate_starfield_at_origin,
+    generate_starfield_at_origin,
 };
 
-use super::super::{GenerationError, generate_system};
+use super::super::generate_system;
+use super::super::generation::generate_system_with_name_catalog;
+use super::super::naming::NameListCatalog;
 use super::{
-    GlobalSystemRecord, GlobalUniverse, GlobalUniverseError, GlobalUniverseSettings,
-    PlayableRegionPlacement, SystemLocalization,
+    GlobalSystemRecord, GlobalUniverse, GlobalUniverseSettings, PlayableRegionPlacement,
+    SystemLocalization,
 };
 use crate::universe::SystemId;
+
+mod errors;
+pub use errors::{GlobalCatalogGenerationError, GlobalUniverseGenerationError};
 
 const SYSTEM_ID_DOMAIN: u64 = 0x4d32_5359_535f_4944;
 const SYSTEM_CONTENT_DOMAIN: u64 = 0x4d32_5359_535f_434f;
@@ -78,11 +81,19 @@ pub fn generate_global_universe(
     world_seed: u64,
     settings: GlobalUniverseSettings,
 ) -> Result<GlobalUniverse, GlobalUniverseGenerationError> {
+    generate_global_universe_impl(world_seed, settings, None)
+}
+
+fn generate_global_universe_impl(
+    world_seed: u64,
+    settings: GlobalUniverseSettings,
+    catalog: Option<&NameListCatalog>,
+) -> Result<GlobalUniverse, GlobalUniverseGenerationError> {
     settings
         .validate()
         .map_err(GlobalUniverseGenerationError::InvalidSettings)?;
 
-    let systems = generate_global_system_catalog(world_seed, settings)
+    let systems = generate_global_system_catalog_impl(world_seed, settings, catalog)
         .map_err(GlobalUniverseGenerationError::CatalogGeneration)?;
     let playable_region_placement = sample_playable_region_placement(world_seed, settings)?;
     // Earth/Sol is a virtual interstellar anchor. It is represented only by starfield fixtures,
@@ -118,6 +129,14 @@ pub fn generate_global_system_catalog(
     world_seed: u64,
     settings: GlobalUniverseSettings,
 ) -> Result<Vec<GlobalSystemRecord>, GlobalCatalogGenerationError> {
+    generate_global_system_catalog_impl(world_seed, settings, None)
+}
+
+fn generate_global_system_catalog_impl(
+    world_seed: u64,
+    settings: GlobalUniverseSettings,
+    catalog: Option<&NameListCatalog>,
+) -> Result<Vec<GlobalSystemRecord>, GlobalCatalogGenerationError> {
     settings
         .validate()
         .map_err(GlobalCatalogGenerationError::InvalidSettings)?;
@@ -136,6 +155,7 @@ pub fn generate_global_system_catalog(
             catalog_index,
             settings,
             position_distribution_rotation,
+            catalog,
         )?;
         if !ids.insert(record.id()) {
             return Err(GlobalCatalogGenerationError::DuplicateGeneratedSystemId {
@@ -155,6 +175,15 @@ pub fn generate_global_system_record(
     catalog_index: u32,
     settings: GlobalUniverseSettings,
 ) -> Result<GlobalSystemRecord, GlobalCatalogGenerationError> {
+    generate_global_system_record_impl(world_seed, catalog_index, settings, None)
+}
+
+fn generate_global_system_record_impl(
+    world_seed: u64,
+    catalog_index: u32,
+    settings: GlobalUniverseSettings,
+    catalog: Option<&NameListCatalog>,
+) -> Result<GlobalSystemRecord, GlobalCatalogGenerationError> {
     settings
         .validate()
         .map_err(GlobalCatalogGenerationError::InvalidSettings)?;
@@ -170,6 +199,7 @@ pub fn generate_global_system_record(
         catalog_index,
         settings,
         system_position_distribution_rotation(world_seed),
+        catalog,
     )
 }
 
@@ -178,6 +208,7 @@ fn generate_record_for_index(
     catalog_index: u32,
     settings: GlobalUniverseSettings,
     position_distribution_rotation: StarfieldRotation,
+    catalog: Option<&NameListCatalog>,
 ) -> Result<GlobalSystemRecord, GlobalCatalogGenerationError> {
     let id = system_id_for_index(world_seed, catalog_index);
     let system_seed = derive_seed(
@@ -186,13 +217,16 @@ fn generate_record_for_index(
         id.0,
         SYSTEM_CONTENT_DOMAIN_VERSION,
     );
+    let system_generation = if let Some(catalog) = catalog {
+        generate_system_with_name_catalog(id, system_seed, settings.system_generation(), catalog)
+    } else {
+        generate_system(id, system_seed, settings.system_generation())
+    };
     let system =
-        generate_system(id, system_seed, settings.system_generation()).map_err(|error| {
-            GlobalCatalogGenerationError::SystemGeneration {
-                catalog_index,
-                system_id: id,
-                error,
-            }
+        system_generation.map_err(|error| GlobalCatalogGenerationError::SystemGeneration {
+            catalog_index,
+            system_id: id,
+            error,
         })?;
 
     let mut placement_rng = ChaCha8Rng::seed_from_u64(derive_seed(
@@ -320,141 +354,11 @@ fn sample_playable_region_placement(
         .map_err(GlobalUniverseGenerationError::InvalidPlayableRegionPlacement)
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum GlobalCatalogGenerationError {
-    InvalidSettings(GlobalUniverseError),
-    CatalogAllocationFailed(u32),
-    CatalogIndexOutOfRange {
-        index: u32,
-        count: u32,
-    },
-    SystemGeneration {
-        catalog_index: u32,
-        system_id: SystemId,
-        error: GenerationError,
-    },
-    InvalidGeneratedLocalization {
-        catalog_index: u32,
-        system_id: SystemId,
-        error: super::SystemLocalizationError,
-    },
-    InvalidGeneratedRecord {
-        catalog_index: u32,
-        system_id: SystemId,
-        error: GlobalUniverseError,
-    },
-    DuplicateGeneratedSystemId {
-        catalog_index: u32,
-        system_id: SystemId,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum GlobalUniverseGenerationError {
-    InvalidSettings(GlobalUniverseError),
-    InvalidPlayableRegionPlacement(GlobalUniverseError),
-    StarfieldGeneration(StarfieldSettingsError),
-    CatalogGeneration(GlobalCatalogGenerationError),
-    UniverseConstruction(GlobalUniverseError),
-}
-
-impl fmt::Display for GlobalUniverseGenerationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidSettings(error)
-            | Self::InvalidPlayableRegionPlacement(error)
-            | Self::UniverseConstruction(error) => error.fmt(formatter),
-            Self::StarfieldGeneration(error) => {
-                write!(formatter, "starfield generation failed: {error}")
-            }
-            Self::CatalogGeneration(error) => {
-                write!(
-                    formatter,
-                    "global system catalog generation failed: {error}"
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for GlobalUniverseGenerationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidSettings(error)
-            | Self::InvalidPlayableRegionPlacement(error)
-            | Self::UniverseConstruction(error) => Some(error),
-            Self::StarfieldGeneration(error) => Some(error),
-            Self::CatalogGeneration(error) => Some(error),
-        }
-    }
-}
-
-impl fmt::Display for GlobalCatalogGenerationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidSettings(error) => error.fmt(formatter),
-            Self::CatalogAllocationFailed(count) => write!(
-                formatter,
-                "could not reserve storage for {count} generated system records"
-            ),
-            Self::CatalogIndexOutOfRange { index, count } => write!(
-                formatter,
-                "catalog index {index} is outside the configured system count {count}"
-            ),
-            Self::SystemGeneration {
-                catalog_index,
-                system_id,
-                error,
-            } => write!(
-                formatter,
-                "catalog slot {catalog_index} (system ID {}) generation failed: {error}",
-                system_id.0
-            ),
-            Self::InvalidGeneratedLocalization {
-                catalog_index,
-                system_id,
-                error,
-            } => {
-                write!(
-                    formatter,
-                    "catalog slot {catalog_index} (system ID {}) localization is invalid: {error}",
-                    system_id.0
-                )
-            }
-            Self::InvalidGeneratedRecord {
-                catalog_index,
-                system_id,
-                error,
-            } => write!(
-                formatter,
-                "catalog slot {catalog_index} (system ID {}) is invalid: {error}",
-                system_id.0
-            ),
-            Self::DuplicateGeneratedSystemId {
-                catalog_index,
-                system_id,
-            } => {
-                write!(
-                    formatter,
-                    "catalog slot {catalog_index} generated duplicate system ID {}",
-                    system_id.0
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for GlobalCatalogGenerationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidSettings(error) => Some(error),
-            Self::InvalidGeneratedRecord { error, .. } => Some(error),
-            Self::SystemGeneration { error, .. } => Some(error),
-            Self::InvalidGeneratedLocalization { error, .. } => Some(error),
-            _ => None,
-        }
-    }
-}
-
+mod naming;
 #[cfg(test)]
 mod tests;
+
+pub use naming::{
+    generate_global_system_catalog_with_name_catalog,
+    generate_global_system_record_with_name_catalog, generate_global_universe_with_name_catalog,
+};

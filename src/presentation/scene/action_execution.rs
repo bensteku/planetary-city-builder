@@ -1,4 +1,7 @@
+mod generation;
 mod transition_gate;
+
+use self::generation::build_global_universe_replacement;
 
 use super::{
     action_application::{apply_game_action, apply_physical_edit, is_physical_edit_action},
@@ -19,13 +22,13 @@ use super::{
     system_handoff::{prepare_locked_system_handoff, prepare_system_view_mode},
 };
 use crate::presentation::{
-    DisplayScale,
+    DisplayScale, NameListCatalogResource,
     actions::{ActionQueue, GameAction, MAX_ACTIONS_PER_FRAME},
     navigation::NavigationState,
 };
 use crate::universe::{
     BodyRecord, GeneratedSystemMetadata, GlobalUniverse, HabitabilityScreenRuntime,
-    OrbitalFrameRecord, SandboxClock, generate_global_universe,
+    OrbitalFrameRecord, SandboxClock,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -49,6 +52,7 @@ pub(super) struct GameActionExecution<'w, 's> {
     view_state: ResMut<'w, InterstellarViewState>,
     overlay_pipeline_warmup: Res<'w, OverlayPipelineWarmupSignal>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
+    name_catalog: Option<Res<'w, NameListCatalogResource>>,
     global_universe: Option<Res<'w, GlobalUniverse>>,
     starfield_view_config: Option<ResMut<'w, StarfieldViewConfig>>,
     habitability_screen: ResMut<'w, HabitabilityScreenRuntime>,
@@ -93,6 +97,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut view_state,
         overlay_pipeline_warmup,
         system_metadata,
+        name_catalog,
         global_universe,
         mut starfield_view_config,
         mut habitability_screen,
@@ -168,6 +173,9 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                     settings,
                     system_metadata.id,
                     starfield_view_config.as_deref(),
+                    name_catalog
+                        .as_deref()
+                        .map(NameListCatalogResource::catalog),
                 );
                 diagnostics.generation_ms =
                     Some(generation_start.elapsed().as_secs_f64() * 1_000.0);
@@ -201,8 +209,14 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                 ))
             } else {
                 let generation_start = Instant::now();
-                let generated =
-                    generate_system_with_console_progress(system_metadata.id, seed, &config);
+                let generated = generate_system_with_console_progress(
+                    system_metadata.id,
+                    seed,
+                    &config,
+                    name_catalog
+                        .as_deref()
+                        .map(NameListCatalogResource::catalog),
+                );
                 diagnostics.generation_ms =
                     Some(generation_start.elapsed().as_secs_f64() * 1_000.0);
                 match generated {
@@ -451,38 +465,6 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
     if habitability_screen.bypass_change_detection().poll_rebuild() {
         habitability_screen.set_changed();
     }
-}
-
-fn build_global_universe_replacement(
-    world_seed: u64,
-    settings: crate::universe::GlobalUniverseSettings,
-    current_system_id: crate::universe::SystemId,
-    current_starfield_view: Option<&StarfieldViewConfig>,
-) -> Result<
-    (
-        GlobalUniverse,
-        crate::universe::GeneratedSystem,
-        StarfieldViewConfig,
-    ),
-    String,
-> {
-    let current_starfield_view = current_starfield_view
-        .ok_or_else(|| "starfield view configuration is not installed".to_owned())?;
-    let universe = generate_global_universe(world_seed, settings)
-        .map_err(|error| format!("global universe generation failed: {error}"))?;
-    let active_system = universe
-        .system(current_system_id)
-        .or_else(|| universe.systems().next())
-        .ok_or_else(|| "generated global universe has no active system".to_owned())?;
-    let system = active_system.system().clone();
-    let starfield_view = StarfieldViewConfig::new(
-        universe.starfield().clone(),
-        active_system.localization().starfield_view_input(),
-        current_starfield_view.presentation_settings(),
-    )
-    .map_err(|error| format!("starfield view rebuild failed: {error}"))?;
-
-    Ok((universe, system, starfield_view))
 }
 
 #[cfg(test)]

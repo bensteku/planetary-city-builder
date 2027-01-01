@@ -1,5 +1,6 @@
 use crate::universe::{
-    GeneratedSystem, GenerationConfig, GenerationError, GenerationStageStatus, SystemId,
+    GeneratedSystem, GenerationConfig, GenerationError, GenerationProgress, GenerationStageStatus,
+    NameListCatalog, SystemId, generate_system_with_name_catalog_and_progress,
     generate_system_with_progress,
 };
 use bevy::prelude::*;
@@ -9,10 +10,11 @@ pub(super) fn generate_system_with_console_progress(
     id: SystemId,
     seed: u64,
     config: &GenerationConfig,
+    catalog: Option<&NameListCatalog>,
 ) -> Result<GeneratedSystem, GenerationError> {
     info!(seed = seed, "system generation started");
     let mut stage_started_at = None;
-    generate_system_with_progress(id, seed, config, |progress| {
+    let mut report_progress = |progress: GenerationProgress| {
         let stage = progress.stage;
         match progress.status {
             GenerationStageStatus::Started => {
@@ -58,5 +60,16 @@ pub(super) fn generate_system_with_console_progress(
                 );
             }
         }
-    })
+    };
+    if let Some(catalog) = catalog {
+        generate_system_with_name_catalog_and_progress(
+            id,
+            seed,
+            config,
+            catalog,
+            &mut report_progress,
+        )
+    } else {
+        generate_system_with_progress(id, seed, config, &mut report_progress)
+    }
 }
