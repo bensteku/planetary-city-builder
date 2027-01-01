@@ -1,6 +1,6 @@
 # I1 design sketch — beta UI and naming
 
-**Status:** Design sketch; implementation has not started. I1 follows closed M2 and precedes M3. It does not change M3's planetary-surface goals.
+**Status:** Design sketch; the initial bottom-bar slice is implemented, with the remaining I1 scope still planned. I1 follows closed M2 and precedes M3. It does not change M3's planetary-surface goals.
 
 ## Intent
 

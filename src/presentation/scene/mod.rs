@@ -268,7 +268,9 @@ impl Plugin for SystemScenePlugin {
             habitability_overlay::HabitabilityOverlayMaterial,
         >::default())
         .add_plugins(MaterialPlugin::<appearance::RingDisplayMaterial>::default())
+        .add_plugins(UiMaterialPlugin::<super::ui::PanelSurfaceMaterial>::default())
         .add_systems(Startup, setup::spawn_system_scene)
+        .add_systems(Startup, super::ui::spawn_bottom_bar)
         .add_systems(
             Update,
             (
@@ -284,6 +286,12 @@ impl Plugin for SystemScenePlugin {
                 interstellar_view::advance_interstellar_transition,
             )
                 .chain(),
+        )
+        .add_systems(
+            Update,
+            super::ui::update_bottom_bar
+                .after(action_execution::process_game_actions)
+                .after(navigation::advance_navigation_state),
         )
         .add_systems(
             Update,

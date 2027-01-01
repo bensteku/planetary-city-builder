@@ -4,6 +4,7 @@ mod navigation;
 #[cfg(feature = "dev-control")]
 mod remote;
 mod scene;
+mod ui;
 
 pub use display_scale::{DisplayScale, ScaleMode};
 pub use scene::{

@@ -47,6 +47,7 @@ Document every addition or change to a development keyboard toggle or shortcut i
 10. Game screenshots and other visual captures require the user's explicit authorization in the current turn. Permission expires at the end of that turn and must be renewed in a later turn. Without it, do not request, take or review a game screenshot, or use another screen-capture method. You may explain that a capture would help or ask the user to authorize one. When authorized, use only the game's automated `game.capture` feature; do not use desktop or browser screenshots.
 11. Before any authorized game-capture setup or screenshot attempt, read `docs/capture-handbook.md` in full and follow its launch, RPC, lighting, camera-validation and framing procedures.
 12. The executing agent, i.e. the agent reading this document, is explicitly encouraged to give advice, propose and critique design ideas, point out inconsistencies or weaknesses during discussion and design phases. However, once implementation has been ordered and started, the agreed-upon steps must be adhered too.
+13. Do not run cargo tests unless explicitly asked to.
 
 ## Running with development control
 
