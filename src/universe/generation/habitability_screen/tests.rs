@@ -28,6 +28,7 @@ fn star(
 ) -> BodyRecord {
     BodyRecord {
         id,
+        name: id.to_string(),
         parent: None,
         parent_frame,
         kind: BodyKind::Star,

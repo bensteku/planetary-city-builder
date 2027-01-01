@@ -109,8 +109,10 @@ pub(super) fn generate_stars(
             settings.body_spin_tilt_rad,
             0.02,
         );
+        let id = star_id(system_id, index);
         stars.push(BodyRecord {
-            id: star_id(system_id, index),
+            id,
+            name: id.to_string(),
             parent: None,
             parent_frame: None,
             kind: BodyKind::Star,

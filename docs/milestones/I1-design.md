@@ -1,6 +1,6 @@
 # I1 design sketch — beta UI and naming
 
-**Status:** Design sketch; the initial bottom-bar slice is implemented, with the remaining I1 scope still planned. I1 follows closed M2 and precedes M3. It does not change M3's planetary-surface goals.
+**Status:** Design sketch; the bottom bar, provisional stored names, and first system/body name-indicator slice are implemented. The remaining I1 scope is still planned. I1 follows closed M2 and precedes M3. It does not change M3's planetary-surface goals.
 
 ## Intent
 
@@ -26,6 +26,7 @@ I1 also introduces the first slice of a general object-naming capability. The de
 
 ### Naming behavior
 
+- Systems and bodies carry stored names in the domain model. Generation initializes current provisional values from each object's stable ID; inspection exposes the stored fields. Name-list generation and rename actions remain planned for I1 and are not implemented yet.
 - Name lists are general sources that can apply to current and future object kinds. I1 uses them for systems and their bodies.
 - Lists are stored in editable local data files and discovered by the game. The file format and schema are open.
 - Conditions may apply to a whole list region or an individual entry. I1 needs to support useful broad scopes such as system and body kinds. More specific attribute predicates may be added during I1 or later; their full breadth is open.
@@ -40,6 +41,7 @@ I1 also introduces the first slice of a general object-naming capability. The de
 - Orange is the primary interface accent for focus and interaction. Rust-brown tones provide panel surfaces and depth. Green indicates active or available states; it should not also imply unrelated meanings such as safety or health by default.
 - Use warm, high-contrast text for readable labels and measurements. A geometric display style can distinguish headings and short identifiers, while longer descriptions and physical data need a clear, legible text face and aligned units.
 - Keep the persistent HUD restrained so it leaves the planetary and system views visible. Larger framed panels suit object information and menus. Glow and technical texture should emphasize selected or changing elements, not cover every surface.
+- Treat the bottom bar as I1's first concrete style specimen and a guide for other UI elements. Reuse its dark translucent rust surfaces, more solid layered borders, asymmetric edge highlights, warm orange emphasis, and restrained technical texture. Adapt the frame proportions and emphasis to each element's role rather than repeating the bottom bar's exact layout everywhere.
 - Represent colors through semantic palette roles rather than scattered literal values. I1 needs developer-configurable roles for iteration; a later player-facing setting can expose palette customization without changing the meaning of UI states.
 - Future loading screens may present in-world technical systems and processes, such as orbital schematics, planetary sections, terrain generation, or utility networks. This is a visual direction for later work, not an I1 implementation item.
 
@@ -51,9 +53,9 @@ Bevy `RenderLayers` route renderable entities to cameras; they do not define a g
 
 This puts I1 labels outside black-hole lensing and means they do not need the M2 world-occlusion proxy path used by orbit annotations. Existing world-occluded annotations retain their current policy. Camera targeting and ordering must be checked through system/interstellar transitions before settling the exact pass structure.
 
-The current Bevy dependency enables the 3D profile but not Bevy UI. Implementation will need the pinned Bevy 0.20.1 UI feature set alongside 3D. UI roots should target an explicit camera when relying on a particular composition order.
+The project enables Bevy 0.20.1's 3D and UI feature sets. UI roots should target an explicit camera when relying on a particular composition order.
 
-Indicator placement should have explicit priorities and deterministic tie-breaking, with fade hysteresis to reduce flicker. The first implementation should bound work to visible candidate indicators and use a simple screen-space placement strategy. Exact priorities, budgets, and visual thresholds remain open until the prototype is reviewed.
+The current name-indicator prototype uses screen-space plates with the bottom bar's rust/orange treatment and a green active state. Selected system/body labels bypass the size gate and sort first; other labels fade in at an 11 px projected diameter and remain eligible until they fall below 7 px. The layout tries above, right, left, and below positions in that order, rejects overlaps, and caps each view at 48 visible labels. Fades take about 0.22 seconds. These are reviewable prototype values; tune priorities, thresholds, placement, and capacity after checking representative views.
 
 ## Domain and code boundaries
 

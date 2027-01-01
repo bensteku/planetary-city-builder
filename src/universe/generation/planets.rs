@@ -99,8 +99,10 @@ pub(super) fn generate_planets(
             settings.body_spin_tilt_rad,
             0.05,
         );
+        let body_id = BodyId::planet(id, index);
         planets.push(BodyRecord {
-            id: BodyId::planet(id, index),
+            id: body_id,
+            name: body_id.to_string(),
             parent: orbit_parent.body,
             parent_frame: orbit_parent.frame,
             kind,

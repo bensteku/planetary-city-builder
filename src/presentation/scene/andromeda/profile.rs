@@ -1,3 +1,4 @@
+use crate::presentation::scene::STARFIELD_FIXTURE_EDGE_FADE_START;
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology},
@@ -114,7 +115,12 @@ pub(super) fn andromeda_profile_mesh() -> Mesh {
             normals.push([0.0, 0.0, 1.0]);
             uvs.push((point * 0.5 + Vec2::splat(0.5)).to_array());
             let edge_variation = 0.18 * (outer_edge_radius(angle) - 1.0);
-            let opacity = 1.0 - smootherstep(0.64 + edge_variation, 1.0, radius);
+            let opacity = 1.0
+                - smootherstep(
+                    STARFIELD_FIXTURE_EDGE_FADE_START + edge_variation,
+                    1.0,
+                    radius,
+                );
             colors.push(
                 (surface_emission(point) * opacity)
                     .extend(opacity)
@@ -178,7 +184,7 @@ fn surface_emission(point: Vec2) -> Vec3 {
     let radius = point.length();
     let angle = point.y.atan2(point.x);
     let normalized_radius = radius / outer_edge_radius(angle).max(0.75);
-    let edge_fade = 1.0 - smoothstep(0.68, 1.0, normalized_radius);
+    let edge_fade = 1.0 - smoothstep(STARFIELD_FIXTURE_EDGE_FADE_START, 1.0, normalized_radius);
     let bulge = 1.2 * (-(radius / 0.22).powi(2)).exp();
     let disk = 0.14 * (-2.1 * normalized_radius).exp() * edge_fade;
 

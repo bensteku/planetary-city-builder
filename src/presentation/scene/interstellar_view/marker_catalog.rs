@@ -49,7 +49,7 @@ impl InterstellarMarkerMaterialCache {
 
 #[derive(Component)]
 pub(in crate::presentation) struct SystemMarker {
-    pub(in crate::presentation::scene) system_id: SystemId,
+    pub(in crate::presentation) system_id: SystemId,
     pub(in crate::presentation::scene) body_id: BodyId,
     pub(in crate::presentation::scene) base_transform: Transform,
     pub(in crate::presentation::scene) base_scale: f32,

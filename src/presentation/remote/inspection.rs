@@ -26,6 +26,7 @@ mod central_object;
 mod coordinates;
 mod frames;
 mod habitability;
+mod name_indicators;
 mod ring_presentation;
 mod star;
 mod star_activity;
@@ -325,6 +326,7 @@ pub(super) fn inspect_scene(
                 system_display_position(presentation.system_display_positions.get(index).copied());
             Some(json!({
                 "id": body.body_id,
+                "name": record.name,
                 "parent_id": record.parent,
                 "parent_frame_id": record.parent_frame,
                 "kind": record.kind.as_str(),
@@ -410,6 +412,7 @@ pub(super) fn inspect_scene(
             "viewport_physical_px": viewport
         },
         "scale": scale_state_json(*display_scale),
+        "name_indicators": name_indicators::name_indicator_state_json(world),
         "minor_body_closeup": {
             "active": minor_body_closeup.is_some(),
             "selected_body_id": minor_body_closeup.map(|view| view.body_id),

@@ -4,6 +4,7 @@ use super::{
     cloud_detail::{large_magellanic_emission, small_magellanic_emission},
     gas::{M33_GAS, gas_emission},
 };
+use crate::presentation::scene::STARFIELD_FIXTURE_EDGE_FADE_START;
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, PrimitiveTopology},
@@ -93,13 +94,14 @@ fn mesh_resolution(appearance: GalaxyAppearance) -> (usize, usize) {
 
 fn outer_opacity(radius: f32, angle: f32, appearance: GalaxyAppearance) -> f32 {
     let fade_start = match appearance {
-        GalaxyAppearance::CompactElliptical | GalaxyAppearance::DiffuseElliptical => 0.72,
+        GalaxyAppearance::CompactElliptical
+        | GalaxyAppearance::DiffuseElliptical
+        | GalaxyAppearance::LargeMagellanic
+        | GalaxyAppearance::SmallMagellanic
+        | GalaxyAppearance::M51Companion => STARFIELD_FIXTURE_EDGE_FADE_START,
         GalaxyAppearance::LooseSpiral => 0.68,
-        GalaxyAppearance::LargeMagellanic => 0.58,
-        GalaxyAppearance::SmallMagellanic => 0.54,
         GalaxyAppearance::M81Spiral | GalaxyAppearance::M51Whirlpool => 0.66,
         GalaxyAppearance::M101FaceOn => 0.58,
-        GalaxyAppearance::M51Companion => 0.70,
         GalaxyAppearance::NGC253EdgeOn => 0.55,
     };
     let edge_variation = 0.025 * (3.0 * angle + 0.8).sin() + 0.015 * (5.0 * angle - 1.1).cos();
@@ -168,11 +170,13 @@ fn surface_emission(point: Vec2, appearance: GalaxyAppearance) -> Vec3 {
     let radius = point.length();
     let angle = point.y.atan2(point.x);
     let edge_fade_start = match appearance {
-        GalaxyAppearance::CompactElliptical => 0.78,
-        GalaxyAppearance::DiffuseElliptical => 0.68,
+        GalaxyAppearance::CompactElliptical | GalaxyAppearance::DiffuseElliptical => {
+            STARFIELD_FIXTURE_EDGE_FADE_START
+        }
         GalaxyAppearance::LooseSpiral => 0.66,
-        GalaxyAppearance::LargeMagellanic => 0.62,
-        GalaxyAppearance::SmallMagellanic => 0.55,
+        GalaxyAppearance::LargeMagellanic | GalaxyAppearance::SmallMagellanic => {
+            STARFIELD_FIXTURE_EDGE_FADE_START
+        }
         GalaxyAppearance::M81Spiral => 0.65,
         GalaxyAppearance::M101FaceOn => 0.53,
         GalaxyAppearance::M51Whirlpool => 0.62,

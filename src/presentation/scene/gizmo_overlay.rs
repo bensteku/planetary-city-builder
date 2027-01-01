@@ -18,7 +18,7 @@ pub(super) const SYSTEM_OVERLAY_LAYER: usize = 1;
 const TRANSITION_ORBIT_GIZMO_LAYER: usize = 4;
 
 #[derive(Component)]
-pub(super) struct SystemGizmoOverlayCamera;
+pub(in crate::presentation) struct SystemGizmoOverlayCamera;
 
 #[derive(Component)]
 pub(super) struct SystemOccludedAnnotationCamera;

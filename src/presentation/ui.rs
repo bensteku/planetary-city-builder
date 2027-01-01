@@ -1,4 +1,9 @@
+mod name_indicators;
 mod panel_surface;
+
+#[cfg(feature = "dev-control")]
+pub(super) use name_indicators::IndicatorSubject;
+pub(super) use name_indicators::{NameIndicatorState, update_name_indicators};
 
 use super::navigation::NavigationState;
 use crate::universe::{BodyId, SandboxClock};
@@ -11,14 +16,14 @@ use bevy::{
 pub(super) use panel_surface::PanelSurfaceMaterial;
 
 const UI_CAMERA_ORDER: isize = 4;
-const BOTTOM_BAR_HEIGHT: f32 = 58.0;
-const ORANGE: Color = Color::srgb(0.94, 0.34, 0.08);
+pub(super) const BOTTOM_BAR_HEIGHT: f32 = 58.0;
+pub(super) const ORANGE: Color = Color::srgb(0.94, 0.34, 0.08);
 const ORANGE_TAB: Color = Color::srgba(0.25, 0.055, 0.012, 0.78);
 const GREEN_DIM: Color = Color::srgba(0.26, 0.44, 0.08, 0.82);
 const GREEN_TAB: Color = Color::srgba(0.07, 0.17, 0.015, 0.76);
-const PRIMARY_TEXT: Color = Color::srgb(0.95, 0.89, 0.78);
+pub(super) const PRIMARY_TEXT: Color = Color::srgb(0.95, 0.89, 0.78);
 const SECONDARY_TEXT: Color = Color::srgb(0.72, 0.59, 0.43);
-const ACTIVE_GREEN: Color = Color::srgb(0.53, 0.86, 0.2);
+pub(super) const ACTIVE_GREEN: Color = Color::srgb(0.53, 0.86, 0.2);
 const RATE_PLATE_COLOR: Color = Color::srgba(0.12, 0.25, 0.025, 0.68);
 
 #[derive(Component)]
@@ -44,6 +49,7 @@ pub(super) fn spawn_bottom_bar(
     let ui_camera = commands
         .spawn((
             Name::new("I1 UI camera"),
+            name_indicators::I1UiCamera,
             Camera2d,
             Camera {
                 order: UI_CAMERA_ORDER,
@@ -61,6 +67,7 @@ pub(super) fn spawn_bottom_bar(
     commands
         .spawn((
             Name::new("I1 bottom bar"),
+            GlobalZIndex(10),
             UiTargetCamera(ui_camera),
             Node {
                 position_type: PositionType::Absolute,

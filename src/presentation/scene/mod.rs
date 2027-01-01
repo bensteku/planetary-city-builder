@@ -62,6 +62,9 @@ mod transition_blend;
 mod unresolved_visibility;
 mod world_occlusion;
 
+/// Normalized fixture radius where extended pale starfield emission begins its edge fade.
+const STARFIELD_FIXTURE_EDGE_FADE_START: f32 = 0.48;
+
 pub use starfield_view::{
     StarfieldPresentationSettings, StarfieldViewConfig, StarfieldViewConfigError,
 };
@@ -124,6 +127,7 @@ pub(super) use geometry::{
     minor_body_shape_axis_scales, minor_body_shape_feature_axis_body_local,
     minor_body_shape_morphology,
 };
+pub(in crate::presentation) use gizmo_overlay::SystemGizmoOverlayCamera;
 #[cfg(feature = "dev-control")]
 pub(super) use habitability_overlay::HabitabilityOverlayState;
 #[cfg(feature = "dev-control")]
@@ -140,18 +144,18 @@ pub(in crate::presentation) use interstellar_view::{
     INTERSTELLAR_SYSTEM_ACQUISITION_MAX_PROJECTION_SAMPLES,
     INTERSTELLAR_SYSTEM_ACQUISITION_RADIUS_VIEWPORT_HEIGHTS, INTERSTELLAR_SYSTEM_LOCK_DISTANCE_DU,
     INTERSTELLAR_SYSTEM_SOFT_AIM_RESPONSE_PER_SECOND, InterstellarTransitionDriver,
-    InterstellarViewState, MINOR_MOON_EXTENT_SPAN, MINOR_MOON_REVEAL_DURATION,
-    MINOR_MOON_REVEAL_START, ORBIT_INDICATOR_REVEAL_DELAY, ORBIT_INDICATOR_REVEAL_DURATION,
-    ORBITING_BODY_EXTENT_SPAN, ORBITING_BODY_REVEAL_DURATION, ORBITING_BODY_REVEAL_START,
-    SECONDARY_CENTER_EXTENT_SPAN, SECONDARY_CENTER_REVEAL_DURATION, SECONDARY_CENTER_REVEAL_START,
-    SystemMarkerDerivation,
+    MINOR_MOON_EXTENT_SPAN, MINOR_MOON_REVEAL_DURATION, MINOR_MOON_REVEAL_START,
+    ORBIT_INDICATOR_REVEAL_DELAY, ORBIT_INDICATOR_REVEAL_DURATION, ORBITING_BODY_EXTENT_SPAN,
+    ORBITING_BODY_REVEAL_DURATION, ORBITING_BODY_REVEAL_START, SECONDARY_CENTER_EXTENT_SPAN,
+    SECONDARY_CENTER_REVEAL_DURATION, SECONDARY_CENTER_REVEAL_START, SystemMarkerDerivation,
 };
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use interstellar_view::{
     INTERSTELLAR_CAMERA_CATALOG_FIT_FRACTION, INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE,
     INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII, INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE,
-    SystemMarker, pick_system_marker,
+    pick_system_marker,
 };
+pub(in crate::presentation) use interstellar_view::{InterstellarViewState, SystemMarker};
 pub(super) use ring_motion::RingMotionClock;
 #[cfg(feature = "dev-control")]
 pub(super) use ring_motion::{
@@ -191,11 +195,11 @@ pub(super) use ring_wakes::{
 pub(super) use screen_space_cues::{STAR_POINT_CUE_DIAMETER_PX, STAR_POINT_FADE_END_DIAMETER_PX};
 #[cfg(feature = "dev-control")]
 pub(super) use starfield_exposure::StarfieldExposureState;
+pub(in crate::presentation) use state::PresentationState;
 #[cfg(feature = "dev-control")]
 pub(super) use state::RingPresentationTelemetry;
-#[cfg(feature = "dev-control")]
 pub(in crate::presentation) use state::SystemCamera;
-pub(super) use state::{PresentationState, RegenerationDiagnostics, UiOverlayState};
+pub(super) use state::{RegenerationDiagnostics, UiOverlayState};
 #[cfg(feature = "dev-control")]
 pub(super) use stellar_eclipse::STAR_POINT_FADE_START_DIAMETER_PX;
 #[cfg(feature = "dev-control")]
@@ -249,6 +253,7 @@ impl Plugin for SystemScenePlugin {
         .init_resource::<interstellar_view::InterstellarViewState>()
         .init_resource::<interstellar_view::InterstellarMarkerMaterialCache>()
         .init_resource::<UiOverlayState>()
+        .init_resource::<super::ui::NameIndicatorState>()
         .init_resource::<habitability_overlay::HabitabilityOverlayState>()
         .init_resource::<MinorBodyShapeMeshCache>()
         .init_resource::<StellarShadowIndex>()
@@ -332,6 +337,13 @@ impl Plugin for SystemScenePlugin {
             )
                 .chain()
                 .after(TransformSystems::Propagate),
+        );
+
+        app.add_systems(
+            PostUpdate,
+            super::ui::update_name_indicators
+                .after(TransformSystems::Propagate)
+                .before(bevy::ui::UiSystems::Layout),
         );
 
         if self.starfield_view.is_some() {

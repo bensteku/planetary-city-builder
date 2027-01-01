@@ -124,6 +124,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<(u64, u32
 fn retained_vector_bytes(record: &GlobalSystemRecord) -> usize {
     let system = record.system();
     let mut bytes = size_of::<GlobalSystemRecord>()
+        + system.name.capacity()
         + system.frames.capacity() * size_of::<OrbitalFrameRecord>()
         + system.bodies.capacity() * size_of::<BodyRecord>()
         + system.habitability_screen.families.capacity() * size_of::<OrbitalFamilyScreen>()
@@ -133,6 +134,7 @@ fn retained_vector_bytes(record: &GlobalSystemRecord) -> usize {
         bytes += family.cells.capacity() * size_of::<HabitabilityCell>();
     }
     for body in &system.bodies {
+        bytes += body.name.capacity();
         if let Some(RingGenerationOutcome::Generated { profile, .. }) = &body.ring_generation {
             bytes += profile.gaps.capacity() * size_of::<RingGap>();
         }

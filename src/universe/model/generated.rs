@@ -9,6 +9,8 @@ use super::{
 #[serde(deny_unknown_fields)]
 pub struct GeneratedSystem {
     pub id: SystemId,
+    /// Stored display name; the generation pipeline currently initializes it from `id`.
+    pub name: String,
     pub seed: u64,
     pub generator_version: u32,
     /// Canonicalized input settings, including normalized profile weights.

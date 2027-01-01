@@ -17,6 +17,9 @@ pub const MAX_GLOBAL_RETAINED_RECORD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub const MAX_GLOBAL_GENERATION_WORK_UNITS: u64 = 17_000_000_000;
 
 const ESTIMATED_CATALOG_MAP_NODE_OVERHEAD_BYTES: u64 = 64;
+// Current SystemId and BodyId display strings fit within these reserved capacities.
+const PROVISIONAL_SYSTEM_NAME_CAPACITY_BYTES: u128 = 32;
+const PROVISIONAL_BODY_NAME_CAPACITY_BYTES: u128 = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GlobalCatalogResourceEstimate {
@@ -46,6 +49,8 @@ pub(super) fn estimate(
     let per_system_bytes = type_bytes::<GlobalSystemRecord>()
         .saturating_add(maximum_frames.saturating_mul(type_bytes::<OrbitalFrameRecord>()))
         .saturating_add(maximum_bodies.saturating_mul(type_bytes::<BodyRecord>()))
+        .saturating_add(PROVISIONAL_SYSTEM_NAME_CAPACITY_BYTES)
+        .saturating_add(maximum_bodies.saturating_mul(PROVISIONAL_BODY_NAME_CAPACITY_BYTES))
         .saturating_add(
             maximum_family_grids
                 .saturating_mul(type_bytes::<OrbitalFamilyScreen>())

@@ -241,6 +241,7 @@ mod tests {
         let bodies = vec![
             BodyRecord {
                 id: star_id,
+                name: star_id.to_string(),
                 parent: None,
                 parent_frame: None,
                 kind: BodyKind::Star,
@@ -262,6 +263,7 @@ mod tests {
             },
             BodyRecord {
                 id: planet_id,
+                name: planet_id.to_string(),
                 parent: Some(star_id),
                 parent_frame: None,
                 kind: BodyKind::RockyPlanet,
@@ -291,6 +293,7 @@ mod tests {
             },
             BodyRecord {
                 id: moon_id,
+                name: moon_id.to_string(),
                 parent: Some(planet_id),
                 parent_frame: None,
                 kind: BodyKind::RockyMoon,

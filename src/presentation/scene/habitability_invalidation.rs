@@ -94,6 +94,7 @@ mod tests {
         let system = generate_system(SystemId(74), 42, &config).expect("test system");
         let metadata = GeneratedSystemMetadata {
             id: system.id,
+            name: system.name.clone(),
             seed: system.seed,
             generator_version: system.generator_version,
             config: system.config,

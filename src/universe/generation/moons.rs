@@ -335,8 +335,10 @@ pub(super) fn append_planets_and_moons(
                     phase_at_epoch_rad: phase_rng.random_range(0.0..std::f64::consts::TAU),
                 }
             };
+            let body_id = BodyId::moon(id, planet_index as u8, moon_index as u8);
             bodies.push(BodyRecord {
-                id: BodyId::moon(id, planet_index as u8, moon_index as u8),
+                id: body_id,
+                name: body_id.to_string(),
                 parent: Some(planet_id),
                 parent_frame: None,
                 kind: planned.kind,

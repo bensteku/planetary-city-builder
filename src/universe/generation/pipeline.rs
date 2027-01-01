@@ -128,6 +128,7 @@ pub fn generate_system_with_progress(
 
             Ok::<_, GenerationError>(GeneratedSystem {
                 id,
+                name: id.to_string(),
                 seed,
                 generator_version: GENERATION_VERSION,
                 config: GenerationConfig {

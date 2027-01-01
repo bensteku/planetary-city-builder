@@ -12,6 +12,7 @@ use super::model::{
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct GeneratedSystemMetadata {
     pub id: SystemId,
+    pub name: String,
     pub seed: u64,
     pub generator_version: u32,
     pub config: GenerationConfig,
@@ -21,6 +22,7 @@ pub struct GeneratedSystemMetadata {
 
 struct SystemInstallData {
     id: SystemId,
+    name: String,
     seed: u64,
     generator_version: u32,
     config: GenerationConfig,
@@ -34,6 +36,7 @@ impl From<GeneratedSystem> for SystemInstallData {
     fn from(system: GeneratedSystem) -> Self {
         Self {
             id: system.id,
+            name: system.name,
             seed: system.seed,
             generator_version: system.generator_version,
             config: system.config,
@@ -103,6 +106,7 @@ pub fn install_global_system(
             .system();
         SystemInstallData {
             id: system.id,
+            name: system.name.clone(),
             seed: system.seed,
             generator_version: system.generator_version,
             config: system.config.clone(),
@@ -129,6 +133,7 @@ fn ensure_scene_is_empty(world: &World, requested: SystemId) -> Result<(), Insta
 fn install_system_data(world: &mut World, data: SystemInstallData) -> Vec<(BodyId, Entity)> {
     let metadata = GeneratedSystemMetadata {
         id: data.id,
+        name: data.name,
         seed: data.seed,
         generator_version: data.generator_version,
         config: data.config,

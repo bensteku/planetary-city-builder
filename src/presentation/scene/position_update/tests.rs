@@ -151,6 +151,7 @@ fn test_body(
 ) -> BodyRecord {
     BodyRecord {
         id,
+        name: id.to_string(),
         parent,
         parent_frame: None,
         kind,

@@ -201,6 +201,7 @@ pub(super) fn apply_pending_regeneration(
 
     *metadata = GeneratedSystemMetadata {
         id: system.id,
+        name: system.name,
         seed: system.seed,
         generator_version: system.generator_version,
         config: system.config,

@@ -229,6 +229,8 @@ pub struct OrbitalFrameRecord {
 #[serde(deny_unknown_fields)]
 pub struct BodyRecord {
     pub id: BodyId,
+    /// Stored display name; the generation pipeline currently initializes it from `id`.
+    pub name: String,
     pub parent: Option<BodyId>,
     /// Structural barycenter parent; mutually exclusive with `parent`.
     pub parent_frame: Option<OrbitalFrameId>,

@@ -131,8 +131,10 @@ fn generate_body(
         ));
     }
 
+    let id = BodyId::star(system_id);
     Ok(BodyRecord {
-        id: BodyId::star(system_id),
+        id,
+        name: id.to_string(),
         parent: None,
         parent_frame: None,
         kind,

@@ -72,6 +72,7 @@ pub(super) fn inspect_global_universe(
             let localization = record.localization();
             json!({
                 "system_id": record.id().0,
+                "name": system.name,
                 "seed": system.seed,
                 "generator_version": system.generator_version,
                 "localization": {
@@ -91,6 +92,7 @@ pub(super) fn inspect_global_universe(
                     "body_count": system.bodies.len(),
                     "orbital_frame_count": system.frames.len(),
                     "body_ids": system.bodies.iter().map(|body| body.id.to_string()).collect::<Vec<_>>(),
+                    "body_names": system.bodies.iter().map(|body| body.name.as_str()).collect::<Vec<_>>(),
                     "orbital_frame_ids": system.frames.iter().map(|frame| json!({
                         "system_id": frame.id.system.0,
                         "index": frame.id.index
@@ -99,9 +101,9 @@ pub(super) fn inspect_global_universe(
             })
         })
         .collect::<Vec<_>>();
-    let active_system_id = world
-        .get_resource::<GeneratedSystemMetadata>()
-        .map(|metadata| metadata.id.0);
+    let active_system = world.get_resource::<GeneratedSystemMetadata>();
+    let active_system_id = active_system.map(|metadata| metadata.id.0);
+    let active_system_name = active_system.map(|metadata| metadata.name.as_str());
     let starfield = universe.starfield();
     let sol_to_origin = starfield.origin_placement.sol_to_origin_m;
     let playable_region = universe.playable_region_placement().earth_to_center_m();
@@ -159,6 +161,7 @@ pub(super) fn inspect_global_universe(
             }
         },
         "active_system_id": active_system_id,
+        "active_system_name": active_system_name,
         "catalog": {
             "start": request.catalog_start,
             "total_system_count": universe.system_count(),

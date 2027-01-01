@@ -6,6 +6,8 @@ var<uniform> surface_color: vec4<f32>;
 var<uniform> accent_color: vec4<f32>;
 @group(1) @binding(2)
 var<uniform> active_color: vec4<f32>;
+@group(1) @binding(3)
+var<uniform> opacity: f32;
 
 fn chamfered_panel_distance(
     point: vec2<f32>,
@@ -87,6 +89,6 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let rail_opacity = max(max(left_rail, left_echo), max(right_rail, right_echo)) * 0.98;
     let detail_opacity = max(rail_opacity, lower_notch * 0.96);
     let base_alpha = max(surface_color.a * inner_coverage, frame_region * 0.95);
-    let final_alpha = max(max(base_alpha, frame_opacity), detail_opacity) * outer_coverage;
+    let final_alpha = max(max(base_alpha, frame_opacity), detail_opacity) * outer_coverage * opacity;
     return vec4<f32>(color, final_alpha);
 }

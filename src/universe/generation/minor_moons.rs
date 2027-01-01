@@ -186,8 +186,10 @@ fn generate_minor_moon(
         class,
         settings,
     )?;
+    let id = BodyId::minor_moon(system_id, planet_index, u16::from(minor_index));
     Ok(BodyRecord {
-        id: BodyId::minor_moon(system_id, planet_index, u16::from(minor_index)),
+        id,
+        name: id.to_string(),
         parent: Some(host.id),
         parent_frame: None,
         kind: BodyKind::MinorMoon,

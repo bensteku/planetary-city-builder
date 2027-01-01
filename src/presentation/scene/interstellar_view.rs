@@ -171,7 +171,7 @@ impl InterstellarViewState {
         }
     }
 
-    pub(super) const fn is_interstellar(&self) -> bool {
+    pub(in crate::presentation) const fn is_interstellar(&self) -> bool {
         matches!(self.mode, PresentationViewMode::Interstellar)
     }
 
@@ -195,7 +195,7 @@ impl InterstellarViewState {
         self.system_lock
     }
 
-    pub(super) fn source_blend_progress(&self) -> Option<f32> {
+    pub(in crate::presentation) fn source_blend_progress(&self) -> Option<f32> {
         if self.mode != PresentationViewMode::System || !self.system_camera_bridge_active {
             return None;
         }

@@ -40,6 +40,7 @@ fn query_returns_stable_catalog_ids_and_explicit_global_and_local_data() {
     let active_id = active.id().0;
     let metadata = GeneratedSystemMetadata {
         id: active.id(),
+        name: active.system().name.clone(),
         seed: active.system().seed,
         generator_version: active.system().generator_version,
         config: active.system().config.clone(),

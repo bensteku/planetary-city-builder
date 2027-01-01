@@ -2,6 +2,7 @@ use super::{
     GalaxyAppearance,
     gas::{GasRegion, gas_emission, gas_region},
 };
+use crate::presentation::scene::STARFIELD_FIXTURE_EDGE_FADE_START;
 use bevy::prelude::{Vec2, Vec3};
 
 const M81_GAS: [GasRegion; 4] = [
@@ -103,7 +104,10 @@ fn m51_companion_emission(point: Vec2) -> Vec3 {
     let radius = point.length();
     let texture = mottling(point, 4.0, 6.0);
     let core = 0.66 * (-(radius / 0.27).powi(2)).exp();
-    let halo = 0.15 * (-1.55 * radius).exp() * (1.0 - smoothstep(0.65, 1.0, radius)) * texture;
+    let halo = 0.15
+        * (-1.55 * radius).exp()
+        * (1.0 - smoothstep(STARFIELD_FIXTURE_EDGE_FADE_START, 1.0, radius))
+        * texture;
     let tidal_warmth = gaussian_glow(point, Vec2::new(-0.25, 0.12), 0.55, 0.24, 0.07, 0.18);
 
     Vec3::new(1.0, 0.82, 0.64) * core
