@@ -3,7 +3,7 @@ use super::heatmap::{
     green_color, red_color, yellow_color,
 };
 use super::presentation_mapping::{MAX_LAYOUT_KNOTS, mapped_family_radius};
-use crate::presentation::{DisplayScale, ScaleMode};
+use crate::presentation::DisplayScale;
 use crate::universe::{BodyKind, HabitabilityScreenSettings, OrbitalFamilyScreen, OrbitalPosition};
 use bevy::image::Image;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
@@ -116,21 +116,13 @@ impl HabitabilityOverlayUniform {
     }
 
     fn mapping_parameters(display_scale: &DisplayScale) -> (Vec4, Vec4) {
-        let (reference_distance_m, reference_display_distance, exponent, adaptive_map) =
-            match display_scale.mode() {
-                ScaleMode::Adaptive => (
-                    crate::presentation::display_scale::ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M,
-                    crate::presentation::display_scale::ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE,
-                    crate::presentation::display_scale::ADAPTIVE_PLANET_ORBIT_EXPONENT,
-                    1.0,
-                ),
-                ScaleMode::Presentation | ScaleMode::Physical => (
-                    crate::presentation::display_scale::PLANET_ORBIT_REFERENCE_DISTANCE_M,
-                    crate::presentation::display_scale::PLANET_ORBIT_LOG_SCALE,
-                    0.0,
-                    0.0,
-                ),
-            };
+        let weights = display_scale.profile_weights();
+        let non_physical_weight = weights[0] + weights[1];
+        let adaptive_map = if non_physical_weight > 1.0e-6 {
+            weights[0] / non_physical_weight
+        } else {
+            0.0
+        };
         (
             Vec4::new(
                 display_scale.blend(),
@@ -139,9 +131,11 @@ impl HabitabilityOverlayUniform {
                 0.0,
             ),
             Vec4::new(
-                reference_distance_m as f32,
-                reference_display_distance as f32,
-                exponent as f32,
+                crate::presentation::display_scale::ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M
+                    as f32,
+                crate::presentation::display_scale::ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE
+                    as f32,
+                crate::presentation::display_scale::ADAPTIVE_PLANET_ORBIT_EXPONENT as f32,
                 0.0,
             ),
         )

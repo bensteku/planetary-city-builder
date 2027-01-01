@@ -1,6 +1,8 @@
 use bevy::prelude::{Resource, Vec3};
 
+mod mode_transition;
 mod orbital_mapping;
+use mode_transition::ScaleModeTransition;
 use serde::{Deserialize, Serialize};
 
 use crate::universe::{
@@ -19,10 +21,7 @@ const MOON_ORBIT_REFERENCE_DISTANCE_M: f64 = 100_000_000.0;
 const MOON_ORBIT_LOG_SCALE: f64 = 0.35;
 /// Minimum center-to-center moon-orbit clearance, in system-scene display units.
 const MOON_ORBIT_CLEARANCE: f64 = 0.2;
-const FULL_PHYSICAL_BLEND_DISTANCE: f32 = 1.0e-4;
-const MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE: f32 = 32.0;
-const STANDARD_SCALE_BLEND_RATE: f32 = 8.0;
-const MINOR_FOCUS_SCALE_BLEND_RATE: f32 = 32.0;
+const ADAPTIVE_CONTEXT_SPACING_BLEND_RATE: f32 = 8.0;
 
 /// Chooses which display-space scale profile the system scene uses.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -38,7 +37,11 @@ pub enum ScaleMode {
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct DisplayScale {
     mode: ScaleMode,
-    blend: f32,
+    preferred_mode: ScaleMode,
+    adaptive_forced: bool,
+    mode_weights: [f32; 3],
+    adaptive_blend: f32,
+    mode_transition: Option<ScaleModeTransition>,
     adaptive_context_spacing_scale: f32,
 }
 
@@ -46,7 +49,11 @@ impl Default for DisplayScale {
     fn default() -> Self {
         Self {
             mode: ScaleMode::Adaptive,
-            blend: 0.0,
+            preferred_mode: ScaleMode::Adaptive,
+            adaptive_forced: false,
+            mode_weights: [1.0, 0.0, 0.0],
+            adaptive_blend: 0.0,
+            mode_transition: None,
             adaptive_context_spacing_scale: 1.0,
         }
     }
@@ -107,8 +114,37 @@ impl DisplayScale {
         self.mode
     }
 
+    pub fn preferred_mode(self) -> ScaleMode {
+        self.preferred_mode
+    }
+
+    pub fn adaptive_forced(self) -> bool {
+        self.adaptive_forced
+    }
+
     pub fn blend(self) -> f32 {
-        self.blend
+        self.profile_weights()[2]
+    }
+
+    pub fn mode_transition_progress(self) -> Option<f32> {
+        self.mode_transition.map(ScaleModeTransition::progress)
+    }
+
+    pub(crate) fn mode_weight(self, mode: ScaleMode) -> f32 {
+        self.mode_weights[match mode {
+            ScaleMode::Adaptive => 0,
+            ScaleMode::Presentation => 1,
+            ScaleMode::Physical => 2,
+        }]
+    }
+
+    pub(crate) fn profile_weights(self) -> [f32; 3] {
+        let adaptive_mode_weight = self.mode_weights[0];
+        [
+            adaptive_mode_weight * (1.0 - self.adaptive_blend),
+            self.mode_weights[1],
+            self.mode_weights[2] + adaptive_mode_weight * self.adaptive_blend,
+        ]
     }
 
     pub fn adaptive_context_spacing_scale(self) -> f32 {
@@ -121,7 +157,7 @@ impl DisplayScale {
         target_scale: f32,
     ) {
         let target = target_scale.clamp(1.0, 16.0);
-        let amount = 1.0 - (-STANDARD_SCALE_BLEND_RATE * delta_seconds.max(0.0)).exp();
+        let amount = 1.0 - (-ADAPTIVE_CONTEXT_SPACING_BLEND_RATE * delta_seconds.max(0.0)).exp();
         self.adaptive_context_spacing_scale +=
             (target - self.adaptive_context_spacing_scale) * amount;
         if (target - self.adaptive_context_spacing_scale).abs() < 1.0e-4 {
@@ -137,132 +173,27 @@ impl DisplayScale {
         view_direction: Vec3,
         tan_half_fov: f32,
     ) -> f32 {
-        if self.mode != ScaleMode::Adaptive || self.blend <= 0.0 {
-            return self.blend;
+        let explicit_physical_weight = self.mode_weight(ScaleMode::Physical);
+        let adaptive_physical_weight = self.mode_weight(ScaleMode::Adaptive) * self.adaptive_blend;
+        if adaptive_physical_weight <= 0.0 {
+            return explicit_physical_weight;
         }
         let view_direction = view_direction.try_normalize().unwrap_or(Vec3::NEG_Y);
         let to_body = body_position - camera_position;
         let depth = to_body.dot(view_direction);
         if depth <= 0.0 || !depth.is_finite() {
-            return self.blend;
+            return explicit_physical_weight + adaptive_physical_weight;
         }
 
         let perpendicular_distance = (to_body - view_direction * depth).length();
         let normalized_screen_offset = perpendicular_distance / (depth * tan_half_fov);
         let locality = 1.0 - smoothstep((normalized_screen_offset - 0.08) / (0.35 - 0.08));
-        self.blend * (1.0 - locality)
+        explicit_physical_weight + adaptive_physical_weight * (1.0 - locality)
     }
 
     /// Scale used to frame a body as it becomes the focus of navigation.
     pub fn focus_radius_blend(self) -> f32 {
-        if self.mode == ScaleMode::Physical {
-            1.0
-        } else {
-            0.0
-        }
-    }
-
-    pub fn cycle_mode(&mut self) -> ScaleMode {
-        self.mode = match self.mode {
-            ScaleMode::Adaptive => ScaleMode::Presentation,
-            ScaleMode::Presentation => ScaleMode::Physical,
-            ScaleMode::Physical => ScaleMode::Adaptive,
-        };
-        self.mode
-    }
-
-    pub(crate) fn set_mode(&mut self, mode: ScaleMode) {
-        self.mode = mode;
-    }
-
-    /// Smooth the render-only scale toward the profile selected by camera zoom or mode.
-    pub fn advance(&mut self, delta_seconds: f32, camera_distance: f32, minor_zoom_active: bool) {
-        let minor_focus_zoom_range = minor_zoom_active.then_some((
-            MINOR_FOCUS_FULL_ADAPTIVE_DISTANCE,
-            FULL_PHYSICAL_BLEND_DISTANCE,
-        ));
-        self.advance_with_minor_focus_zoom_range(
-            delta_seconds,
-            camera_distance,
-            minor_focus_zoom_range,
-        );
-    }
-
-    pub(crate) fn advance_with_minor_focus_zoom_range(
-        &mut self,
-        delta_seconds: f32,
-        camera_distance: f32,
-        minor_focus_zoom_range: Option<(f32, f32)>,
-    ) {
-        let minor_zoom_active = minor_focus_zoom_range.is_some();
-        let target = match self.mode {
-            ScaleMode::Adaptive
-                if let Some((start_distance, minimum_distance)) = minor_focus_zoom_range =>
-            {
-                Self::minor_focus_adaptive_blend(camera_distance, start_distance, minimum_distance)
-            }
-            ScaleMode::Adaptive => Self::adaptive_blend(camera_distance),
-            ScaleMode::Presentation => 0.0,
-            ScaleMode::Physical => 1.0,
-        };
-        let blend_rate = if minor_zoom_active {
-            MINOR_FOCUS_SCALE_BLEND_RATE
-        } else {
-            STANDARD_SCALE_BLEND_RATE
-        };
-        let amount = 1.0 - (-blend_rate * delta_seconds.max(0.0)).exp();
-        self.blend += (target - self.blend) * amount;
-        if (target - self.blend).abs() < 1.0e-5 {
-            self.blend = target;
-        }
-    }
-
-    /// Map current presentation-space camera distance to physical-scale blend.
-    pub fn adaptive_blend(camera_distance: f32) -> f32 {
-        if camera_distance >= Self::ADAPTIVE_ZOOM_WAYPOINTS[0].0 {
-            return 0.0;
-        }
-        let (physical_blend_start_distance, physical_blend_start) =
-            Self::ADAPTIVE_ZOOM_WAYPOINTS[9];
-        if camera_distance <= FULL_PHYSICAL_BLEND_DISTANCE {
-            return 1.0;
-        }
-        if camera_distance <= physical_blend_start_distance {
-            let amount = (physical_blend_start_distance / camera_distance.max(1.0e-30)).ln()
-                / (physical_blend_start_distance / FULL_PHYSICAL_BLEND_DISTANCE).ln();
-            return physical_blend_start + (1.0 - physical_blend_start) * smoothstep(amount);
-        }
-
-        for pair in Self::ADAPTIVE_ZOOM_WAYPOINTS.windows(2) {
-            let (far_distance, far_blend) = pair[0];
-            let (near_distance, near_blend) = pair[1];
-            if camera_distance <= far_distance && camera_distance >= near_distance {
-                let amount =
-                    (far_distance / camera_distance).ln() / (far_distance / near_distance).ln();
-                return far_blend + (near_blend - far_blend) * smoothstep(amount);
-            }
-        }
-        0.0
-    }
-
-    fn minor_focus_adaptive_blend(
-        camera_distance: f32,
-        start_distance: f32,
-        minimum_distance: f32,
-    ) -> f32 {
-        if !camera_distance.is_finite()
-            || !start_distance.is_finite()
-            || !minimum_distance.is_finite()
-            || start_distance <= minimum_distance
-            || minimum_distance <= 0.0
-            || camera_distance >= start_distance
-        {
-            return 0.0;
-        }
-        if camera_distance <= minimum_distance {
-            return 1.0;
-        }
-        (start_distance / camera_distance).ln() / (start_distance / minimum_distance).ln()
+        self.mode_weight(ScaleMode::Physical)
     }
 
     /// Exaggerates body size by class, keeping moons visually distinct from planets.
@@ -271,6 +202,26 @@ impl DisplayScale {
             return f32::NAN;
         }
 
+        let adaptive = self.map_body_radius_for_mode(physical_radius_m, kind, ScaleMode::Adaptive);
+        let presentation =
+            self.map_body_radius_for_mode(physical_radius_m, kind, ScaleMode::Presentation);
+        let adaptive_weight = self.mode_weights[0];
+        let presentation_weight = self.mode_weights[1];
+        let mode_weight = adaptive_weight + presentation_weight;
+        if mode_weight <= 1.0e-6 {
+            return presentation;
+        }
+        let adaptive_weight = adaptive_weight / mode_weight;
+        let presentation_weight = presentation_weight / mode_weight;
+        (adaptive.ln() * adaptive_weight + presentation.ln() * presentation_weight).exp()
+    }
+
+    fn map_body_radius_for_mode(
+        self,
+        physical_radius_m: f64,
+        kind: BodyKind,
+        mode: ScaleMode,
+    ) -> f32 {
         let scaled_radius = match kind {
             BodyKind::Star | BodyKind::BlackHole => {
                 Self::STAR_RADIUS_DISPLAY_BASE
@@ -294,7 +245,7 @@ impl DisplayScale {
             }
             BodyKind::RockyPlanet => 0.36 + 0.14 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
             BodyKind::GasGiant => 0.55 + 0.15 * (physical_radius_m / EARTH_RADIUS_M).ln_1p(),
-            BodyKind::MinorMoon if self.mode == ScaleMode::Presentation => {
+            BodyKind::MinorMoon if mode == ScaleMode::Presentation => {
                 physical_radius_m / Self::METERS_PER_DISPLAY_UNIT
                     * Self::MINOR_MOON_PRESENTATION_RADIUS_MULTIPLIER
             }
@@ -312,22 +263,32 @@ impl DisplayScale {
         kind: BodyKind,
         blend: f32,
     ) -> f32 {
-        let mut presentation = self.map_body_radius(physical_radius_m, kind);
-        if self.mode == ScaleMode::Adaptive
-            && matches!(
-                kind,
-                BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
-            )
-        {
-            presentation *= Self::ADAPTIVE_MOON_RADIUS_FACTOR;
+        if !physical_radius_m.is_finite() || physical_radius_m < 0.0 {
+            return f32::NAN;
         }
-        if blend <= 0.0 {
-            return presentation;
+        let mut weights = self.profile_weights();
+        if self.mode_transition.is_none() {
+            weights = match self.mode {
+                ScaleMode::Adaptive => [1.0 - blend.clamp(0.0, 1.0), 0.0, blend.clamp(0.0, 1.0)],
+                ScaleMode::Presentation => {
+                    [0.0, 1.0 - blend.clamp(0.0, 1.0), blend.clamp(0.0, 1.0)]
+                }
+                ScaleMode::Physical => [0.0, 0.0, 1.0],
+            };
         }
+        let mut adaptive =
+            self.map_body_radius_for_mode(physical_radius_m, kind, ScaleMode::Adaptive);
+        if matches!(
+            kind,
+            BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
+        ) {
+            adaptive *= Self::ADAPTIVE_MOON_RADIUS_FACTOR;
+        }
+        let presentation =
+            self.map_body_radius_for_mode(physical_radius_m, kind, ScaleMode::Presentation);
         let physical = (physical_radius_m / Self::METERS_PER_DISPLAY_UNIT
             * Self::PHYSICAL_RADIUS_MULTIPLIER) as f32;
-        let amount = blend.clamp(0.0, 1.0);
-        (presentation.ln() + (physical.ln() - presentation.ln()) * amount).exp()
+        weighted_geometric_radius([adaptive, presentation, physical], weights)
     }
 
     /// Maximum viewport-height fraction allowed for a zoom target of this physical size.
@@ -355,122 +316,24 @@ impl DisplayScale {
     }
 }
 
+fn weighted_geometric_radius(radii: [f32; 3], weights: [f32; 3]) -> f32 {
+    let mut log_radius = 0.0;
+    for (radius, weight) in radii.into_iter().zip(weights) {
+        if weight <= 0.0 {
+            continue;
+        }
+        if !radius.is_finite() || radius <= 0.0 {
+            return 0.0;
+        }
+        log_radius += radius.ln() * weight;
+    }
+    log_radius.exp()
+}
+
 fn smoothstep(amount: f32) -> f32 {
     let amount = amount.clamp(0.0, 1.0);
     amount * amount * (3.0 - 2.0 * amount)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::universe::OrbitElements;
-
-    #[test]
-    fn planetary_distance_mapping_is_monotonic_and_preserves_direction() {
-        let scale = DisplayScale::default();
-        let near = scale.map_orbital_offset(
-            OrbitalPosition {
-                x_m: ASTRONOMICAL_UNIT_M,
-                y_m: 0.0,
-                z_m: 0.0,
-            },
-            BodyKind::RockyPlanet,
-            0.0,
-            0.4,
-        );
-        let far = scale.map_orbital_offset(
-            OrbitalPosition {
-                x_m: 10.0 * ASTRONOMICAL_UNIT_M,
-                y_m: 0.0,
-                z_m: 0.0,
-            },
-            BodyKind::GasGiant,
-            0.0,
-            0.8,
-        );
-        let diagonal = scale.map_orbital_offset(
-            OrbitalPosition {
-                x_m: 3.0e8,
-                y_m: 4.0e8,
-                z_m: 0.0,
-            },
-            BodyKind::RockyPlanet,
-            0.0,
-            0.4,
-        );
-
-        assert!(near.x < far.x);
-        assert!(diagonal.x > 0.0 && diagonal.y > 0.0);
-        assert!((diagonal.y / diagonal.x - 4.0 / 3.0).abs() < 1.0e-6);
-    }
-
-    #[test]
-    fn moon_mapping_clears_parent_and_remains_parent_relative() {
-        let scale = DisplayScale::default();
-        let parent_radius = 0.5;
-        let moon_radius = 0.12;
-        let mapped = scale.map_orbital_offset(
-            OrbitalPosition {
-                x_m: 200_000_000.0,
-                y_m: 0.0,
-                z_m: 0.0,
-            },
-            BodyKind::RockyMoon,
-            parent_radius,
-            moon_radius,
-        );
-
-        assert!(mapped.x > parent_radius + moon_radius + MOON_ORBIT_CLEARANCE as f32);
-        assert!(mapped.x < 2.0);
-    }
-
-    #[test]
-    fn body_sizes_are_class_appropriate_and_do_not_mutate_physical_values() {
-        let scale = DisplayScale::default();
-        let earth_radius_m = EARTH_RADIUS_M;
-        let rocky = scale.map_body_radius(earth_radius_m, BodyKind::RockyPlanet);
-        let gas = scale.map_body_radius(8.0 * earth_radius_m, BodyKind::GasGiant);
-        let moon = scale.map_body_radius(0.3 * earth_radius_m, BodyKind::IcyMoon);
-        let star = scale.map_body_radius(SOLAR_RADIUS_M, BodyKind::Star);
-
-        assert!(gas > rocky && rocky > moon);
-        assert!(star > gas);
-        assert_eq!(earth_radius_m, EARTH_RADIUS_M);
-    }
-
-    #[test]
-    fn minor_moon_display_radius_is_monotonic_and_fits_host_local_scale() {
-        let mut scale = DisplayScale::default();
-        scale.set_mode(ScaleMode::Presentation);
-        let small = scale.map_body_radius(3_000.0, BodyKind::MinorMoon);
-        let large = scale.map_body_radius(30_000.0, BodyKind::MinorMoon);
-
-        assert!(large > small);
-        assert!(large < 0.001);
-    }
-
-    #[test]
-    fn path_and_animated_position_share_the_same_display_mapping() {
-        let orbit = OrbitElements {
-            semi_major_axis_m: ASTRONOMICAL_UNIT_M,
-            eccentricity: 0.05,
-            inclination_rad: 0.0,
-            longitude_ascending_node_rad: 0.0,
-            argument_of_periapsis_rad: 0.4,
-            mean_anomaly_at_epoch_rad: 0.0,
-            mean_motion_override_rad_s: None,
-        };
-        let period_s = orbit.period_s(1.0e20, 1.0e15);
-        let animated = orbit
-            .position_at_seconds(1.0e20, 1.0e15, period_s * 0.25)
-            .unwrap();
-        let path = orbit
-            .position_at_mean_anomaly(std::f64::consts::FRAC_PI_2)
-            .unwrap();
-        let scale = DisplayScale::default();
-        let animated_display = scale.map_orbital_offset(animated, BodyKind::RockyPlanet, 0.0, 0.4);
-        let path_display = scale.map_orbital_offset(path, BodyKind::RockyPlanet, 0.0, 0.4);
-
-        assert!((animated_display - path_display).length() < 1.0e-5);
-    }
-}
+mod tests;

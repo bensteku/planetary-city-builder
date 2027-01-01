@@ -26,7 +26,7 @@ pub(in crate::presentation::scene) use locked_indicator::spawn_locked_system_ind
 pub(in crate::presentation::scene) use locked_indicator::update_locked_system_indicator;
 pub(super) use marker_catalog::{InterstellarMarkerMaterialCache, synchronize_marker_catalog};
 pub(in crate::presentation) use marker_catalog::{SystemMarker, SystemMarkerDerivation};
-pub(super) use marker_render::update_marker_pulsar_beams;
+pub(super) use marker_render::{update_marker_accretion_disks, update_marker_pulsar_beams};
 pub(in crate::presentation) use picking::pick_system_marker;
 #[cfg(feature = "dev-control")]
 pub(in crate::presentation) use system_lock::{
@@ -85,6 +85,7 @@ pub(in crate::presentation) struct InterstellarViewState {
     selected_system_id: Option<SystemId>,
     selected_system_source: Option<SystemSelectionSource>,
     system_lock: Option<InterstellarSystemLock>,
+    adaptive_return_pending: bool,
     soft_acquisition: Option<InterstellarSoftAcquisition>,
     prepared_system_handoff: Option<PreparedSystemHandoff>,
     prepared_selection_for: Option<SystemId>,
@@ -109,6 +110,14 @@ pub(in crate::presentation) struct InterstellarMarkerPerformance {
 }
 
 impl InterstellarViewState {
+    pub(super) const fn adaptive_return_pending(&self) -> bool {
+        self.adaptive_return_pending
+    }
+
+    pub(super) fn set_adaptive_return_pending(&mut self, pending: bool) {
+        self.adaptive_return_pending = pending;
+    }
+
     #[cfg(feature = "dev-control")]
     pub(in crate::presentation) const fn marker_performance(
         &self,
@@ -143,6 +152,9 @@ impl InterstellarViewState {
     }
 
     pub(super) fn set_mode(&mut self, mode: PresentationViewMode) {
+        if mode == PresentationViewMode::Interstellar {
+            self.adaptive_return_pending = false;
+        }
         if mode == PresentationViewMode::Interstellar {
             self.restore_saved_interstellar_camera();
             self.system_camera_bridge = None;
@@ -412,74 +424,6 @@ impl InterstellarViewState {
     #[cfg(feature = "dev-control")]
     pub(in crate::presentation) fn camera_snapshot(&self) -> Option<InterstellarCameraSnapshot> {
         self.camera.snapshot()
-    }
-
-    pub(super) fn capture_system_camera_bridge(
-        &mut self,
-        camera: &Camera,
-        interstellar_transform: Transform,
-        logical_viewport_size: Vec2,
-        system_id: SystemId,
-    ) -> bool {
-        let Some(snapshot) = self.camera.snapshot() else {
-            return false;
-        };
-        let Some(marker) = self
-            .marker_records
-            .iter()
-            .find(|marker| marker.system_id == system_id)
-        else {
-            return false;
-        };
-        let marker_position = (marker.position_du - self.catalog_center_du).as_vec3();
-        let Some(bridge) = SystemCameraBridge::capture(
-            camera,
-            interstellar_transform,
-            logical_viewport_size,
-            snapshot,
-            marker_position,
-            marker.rotation,
-        ) else {
-            return false;
-        };
-        self.system_camera_bridge = Some(bridge);
-        true
-    }
-
-    fn refresh_locked_camera_bridge(
-        &mut self,
-        camera: &Camera,
-        logical_viewport_size: Vec2,
-        vertical_fov_rad: f32,
-    ) {
-        let Some(lock) = self
-            .system_lock
-            .filter(|lock| lock.approach_progress == 0.0)
-        else {
-            return;
-        };
-        let aspect_ratio = logical_viewport_size.x / logical_viewport_size.y.max(1.0);
-        let (transform, _) = self
-            .camera
-            .transform(self.extent_du, vertical_fov_rad, aspect_ratio);
-        self.capture_system_camera_bridge(camera, transform, logical_viewport_size, lock.system_id);
-    }
-
-    pub(super) fn system_camera_bridge_transform(
-        &mut self,
-        progress: f32,
-        overview_transform: Transform,
-        presentation: &PresentationState,
-        vertical_fov_rad: f32,
-        logical_viewport_size: Vec2,
-    ) -> Option<Transform> {
-        self.system_camera_bridge.as_mut()?.transform_at(
-            progress,
-            overview_transform,
-            presentation,
-            vertical_fov_rad,
-            logical_viewport_size,
-        )
     }
 
     pub(super) const fn system_camera_bridge_active(&self) -> bool {

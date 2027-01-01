@@ -39,7 +39,8 @@ pub(super) fn update_orbit_clearance_scales(
     for frame in &mut presentation.frames {
         frame.orbit_clearance_scale = 1.0;
     }
-    if display_scale.mode() != ScaleMode::Presentation {
+    let presentation_weight = display_scale.mode_weight(ScaleMode::Presentation);
+    if presentation_weight <= 0.0 {
         presentation.layout_children = layout_children;
         presentation.orbit_clearance_layout_key = Some(cache_key);
         return;
@@ -188,6 +189,13 @@ pub(super) fn update_orbit_clearance_scales(
         };
         presentation.frame_layout_extents[parent_index] = subtree_extent;
     }
+    for body in &mut presentation.bodies {
+        body.orbit_clearance_scale = 1.0 + (body.orbit_clearance_scale - 1.0) * presentation_weight;
+    }
+    for frame in &mut presentation.frames {
+        frame.orbit_clearance_scale =
+            1.0 + (frame.orbit_clearance_scale - 1.0) * presentation_weight;
+    }
     presentation.layout_children = layout_children;
     presentation.orbit_clearance_layout_key = Some(cache_key);
 }
@@ -200,12 +208,10 @@ fn take_layout_children_scratch(presentation: &mut PresentationState) -> Vec<Lay
 }
 
 fn orbit_clearance_layout_key(display_scale: &DisplayScale) -> (ScaleMode, u32) {
-    let blend_bits = if display_scale.mode() == ScaleMode::Presentation {
-        display_scale.blend().to_bits()
-    } else {
-        0
-    };
-    (display_scale.mode(), blend_bits)
+    (
+        display_scale.mode(),
+        display_scale.mode_weight(ScaleMode::Presentation).to_bits(),
+    )
 }
 
 fn assign_lane_clearances(

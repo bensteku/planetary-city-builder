@@ -26,16 +26,14 @@ pub(super) fn update_scene_positions(
     frame_records: Query<&OrbitalFrameRecord>,
 ) {
     let elapsed_seconds = clock.elapsed_seconds();
-    let target_spacing_scale = if display_scale.mode() == ScaleMode::Adaptive {
-        adaptive_focus_context_spacing_target(
-            &display_scale,
-            &navigation,
-            &presentation,
-            &body_records,
-        )
-    } else {
-        1.0
-    };
+    let adaptive_spacing_target = adaptive_focus_context_spacing_target(
+        &display_scale,
+        &navigation,
+        &presentation,
+        &body_records,
+    );
+    let target_spacing_scale =
+        1.0 + (adaptive_spacing_target - 1.0) * display_scale.mode_weight(ScaleMode::Adaptive);
     display_scale.advance_adaptive_context_spacing_scale(time.delta_secs(), target_spacing_scale);
     let context_spacing_scale = display_scale.adaptive_context_spacing_scale();
     update_orbit_clearance_scales(

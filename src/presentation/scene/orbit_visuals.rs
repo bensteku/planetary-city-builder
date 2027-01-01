@@ -105,13 +105,12 @@ pub(super) fn update_orbit_visuals(
             body.kind,
             BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
         );
-        let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
-            && is_moon
+        let preserves_focused_moon_context = is_moon
             && (focused_body_id == Some(body_link.body_id)
                 || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))
                 || (body.kind == BodyKind::MinorMoon && body.parent == focused_major_moon_host_id));
         let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
-            0.0
+            display_scale.mode_weight(ScaleMode::Physical)
         } else {
             display_scale.blend()
         };
@@ -194,12 +193,35 @@ pub(super) fn update_orbit_visuals(
                     DisplayScale::PHYSICAL_RADIUS_MULTIPLIER,
                 );
             }
-            if display_scale.mode() != ScaleMode::Presentation
+            let focused_major_moon_weight =
+                1.0 - display_scale.mode_weight(ScaleMode::Presentation);
+            if focused_major_moon_weight > 0.0
                 && body.kind == BodyKind::MinorMoon
                 && body.parent == focused_major_moon_host_id
                 && let Some(scale) = focused_major_moon_orbit_scale
             {
-                return scale_orbital_offset(physical_offset, scale);
+                let special_offset = scale_orbital_offset(physical_offset, scale);
+                let standard_offset = if let Some(parent_body) = orbit_parent_body {
+                    map_moon_orbit_offset(
+                        &display_scale,
+                        physical_offset,
+                        body,
+                        parent_body,
+                        presentation_radius,
+                        body_orbit_blend,
+                        orbit_mapping,
+                    ) * body_link.orbit_clearance_scale
+                } else {
+                    display_scale.map_orbital_offset_blended(
+                        physical_offset,
+                        mapping_kind,
+                        orbit_mapping.parent_display_radius,
+                        presentation_radius,
+                        body_orbit_blend,
+                    ) * orbit_mapping.orbit_display_scale
+                        * body_link.orbit_clearance_scale
+                };
+                return standard_offset.lerp(special_offset, focused_major_moon_weight);
             }
             if let Some(parent_body) = orbit_parent_body {
                 map_moon_orbit_offset(

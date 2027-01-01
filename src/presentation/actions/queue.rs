@@ -115,6 +115,11 @@ impl ActionQueue {
         true
     }
 
+    pub(crate) fn push_existing_front(&mut self, command: QueuedAction) {
+        // The command was just popped, so reinserting it cannot exceed the queue's prior length.
+        self.pending.push_front(command);
+    }
+
     pub(crate) fn pop_next_for_frame(&mut self) -> Option<QueuedAction> {
         let front = self.pending.front_mut()?;
         if front.wait_frames_before > 0 {

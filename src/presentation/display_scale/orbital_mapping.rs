@@ -15,6 +15,23 @@ impl DisplayScale {
         parent_display_radius: f32,
         body_display_radius: f32,
     ) -> Vec3 {
+        self.map_orbital_offset_blended(
+            physical_offset_m,
+            body_kind,
+            parent_display_radius,
+            body_display_radius,
+            self.blend(),
+        )
+    }
+
+    fn map_orbital_offset_for_mode(
+        self,
+        physical_offset_m: OrbitalPosition,
+        body_kind: BodyKind,
+        parent_display_radius: f32,
+        body_display_radius: f32,
+        mode: ScaleMode,
+    ) -> Vec3 {
         let distance_m = physical_offset_m
             .x_m
             .hypot(physical_offset_m.y_m)
@@ -33,7 +50,7 @@ impl DisplayScale {
             | BodyKind::NeutronStar
             | BodyKind::BlackHole => 0.0,
             BodyKind::RockyPlanet | BodyKind::GasGiant => {
-                if self.mode == ScaleMode::Adaptive {
+                if mode == ScaleMode::Adaptive {
                     ADAPTIVE_PLANET_ORBIT_REFERENCE_DISPLAY_DISTANCE
                         * (distance_m / ADAPTIVE_PLANET_ORBIT_REFERENCE_DISTANCE_M)
                             .powf(ADAPTIVE_PLANET_ORBIT_EXPONENT)
@@ -67,27 +84,37 @@ impl DisplayScale {
         body_presentation_radius: f32,
         blend: f32,
     ) -> Vec3 {
-        if blend <= 0.0 {
-            return self.map_orbital_offset(
-                physical_offset_m,
-                body_kind,
-                parent_presentation_radius,
-                body_presentation_radius,
-            );
-        }
-
-        let presentation = self.map_orbital_offset(
+        let weights = if self.mode_transition.is_some() {
+            self.profile_weights()
+        } else {
+            match self.mode {
+                ScaleMode::Adaptive => [1.0 - blend.clamp(0.0, 1.0), 0.0, blend.clamp(0.0, 1.0)],
+                ScaleMode::Presentation => {
+                    [0.0, 1.0 - blend.clamp(0.0, 1.0), blend.clamp(0.0, 1.0)]
+                }
+                ScaleMode::Physical => [0.0, 0.0, 1.0],
+            }
+        };
+        let adaptive = self.map_orbital_offset_for_mode(
             physical_offset_m,
             body_kind,
             parent_presentation_radius,
             body_presentation_radius,
+            ScaleMode::Adaptive,
         );
         let physical = Vec3::new(
             (physical_offset_m.x_m / Self::METERS_PER_DISPLAY_UNIT) as f32,
             (physical_offset_m.y_m / Self::METERS_PER_DISPLAY_UNIT) as f32,
             (physical_offset_m.z_m / Self::METERS_PER_DISPLAY_UNIT) as f32,
         );
-        presentation.lerp(physical, blend.clamp(0.0, 1.0))
+        let presentation = self.map_orbital_offset_for_mode(
+            physical_offset_m,
+            body_kind,
+            parent_presentation_radius,
+            body_presentation_radius,
+            ScaleMode::Presentation,
+        );
+        adaptive * weights[0] + presentation * weights[1] + physical * weights[2]
     }
 
     /// Uniformly expands a stylized moon orbit when its host's displayed ring would overlap it.

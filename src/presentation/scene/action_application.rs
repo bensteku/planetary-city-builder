@@ -235,13 +235,15 @@ pub(in crate::presentation::scene) fn apply_game_action(
                         body_depth_from_camera - navigation.pose.distance;
                     let framing_distance =
                         radius / (max_view_fraction * (vertical_fov(projection) * 0.5).tan());
-                    let minimum_distance_floor = if display_scale.mode() == ScaleMode::Physical
-                        && matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar)
-                    {
-                        DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS
-                    } else {
-                        1.0e-5
-                    };
+                    let compact_object_physical_weight =
+                        if matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar) {
+                            display_scale.mode_weight(ScaleMode::Physical)
+                        } else {
+                            0.0
+                        };
+                    let minimum_distance_floor = 1.0e-5
+                        + (DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS - 1.0e-5)
+                            * compact_object_physical_weight;
                     Some(
                         (framing_distance - body_depth_from_pose_target)
                             .max(minimum_distance_floor),
@@ -305,18 +307,21 @@ pub(in crate::presentation::scene) fn apply_game_action(
             );
         }
         GameAction::CycleScaleMode => {
+            let effective_mode = display_scale.mode();
             info!("scale mode: {:?}", display_scale.cycle_mode());
-            retarget_focused_body_for_scale_mode(
-                navigation,
-                *display_scale,
-                presentation,
-                body_records,
-                FocusFrame {
-                    elapsed_seconds: clock.elapsed_seconds(),
-                    viewport_size: physical_viewport,
-                    vertical_fov_rad: vertical_fov(projection),
-                },
-            );
+            if display_scale.mode() != effective_mode {
+                retarget_focused_body_for_scale_mode(
+                    navigation,
+                    *display_scale,
+                    presentation,
+                    body_records,
+                    FocusFrame {
+                        elapsed_seconds: clock.elapsed_seconds(),
+                        viewport_size: physical_viewport,
+                        vertical_fov_rad: vertical_fov(projection),
+                    },
+                );
+            }
         }
         GameAction::CycleSimulationSpeed => {
             let (time_scale, label) = next_simulation_time_preset(clock.time_scale());
@@ -330,20 +335,33 @@ pub(in crate::presentation::scene) fn apply_game_action(
             info!("gas giant cloud wind speed multiplier: {multiplier}x");
         }
         GameAction::SetScaleMode { mode } => {
-            display_scale.set_mode(mode);
-            retarget_focused_body_for_scale_mode(
-                navigation,
-                *display_scale,
-                presentation,
-                body_records,
-                FocusFrame {
-                    elapsed_seconds: clock.elapsed_seconds(),
-                    viewport_size: physical_viewport,
-                    vertical_fov_rad: vertical_fov(projection),
-                },
-            );
+            let effective_mode = display_scale.mode();
+            display_scale.request_mode(mode);
+            if display_scale.mode() != effective_mode {
+                retarget_focused_body_for_scale_mode(
+                    navigation,
+                    *display_scale,
+                    presentation,
+                    body_records,
+                    FocusFrame {
+                        elapsed_seconds: clock.elapsed_seconds(),
+                        viewport_size: physical_viewport,
+                        vertical_fov_rad: vertical_fov(projection),
+                    },
+                );
+            }
         }
-        GameAction::SetViewMode { mode, .. } => view_state.set_mode(mode),
+        GameAction::SetViewMode { mode, .. } => {
+            match mode {
+                crate::presentation::actions::PresentationViewMode::Interstellar => {
+                    display_scale.force_adaptive();
+                }
+                crate::presentation::actions::PresentationViewMode::System => {
+                    // Entering-system scale restoration runs after the view transition completes.
+                }
+            }
+            view_state.set_mode(mode);
+        }
         GameAction::SelectSystem { system_id } => {
             if view_state.system_lock().is_some() {
                 return Err("system selection cannot change while a system is locked".to_owned());

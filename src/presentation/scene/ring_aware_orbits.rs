@@ -82,9 +82,13 @@ pub(super) fn map_moon_orbit_offset(
         host.ring_generation.as_ref(),
         Some(RingGenerationOutcome::Generated { .. })
     );
-    let host_local_mapping = display_scale.mode() == ScaleMode::Presentation
-        || (display_scale.mode() == ScaleMode::Adaptive && has_generated_ring);
-    if host_local_mapping
+    let host_local_mapping_weight = display_scale.mode_weight(ScaleMode::Presentation)
+        + if has_generated_ring {
+            display_scale.mode_weight(ScaleMode::Adaptive)
+        } else {
+            0.0
+        };
+    if host_local_mapping_weight > 0.0
         && moon.kind == BodyKind::MinorMoon
         && host.radius_m.is_finite()
         && host.radius_m > 0.0
@@ -93,11 +97,19 @@ pub(super) fn map_moon_orbit_offset(
     {
         // Host-local mapping from physical meters to system-scene display units (display units/meter).
         let host_display_per_meter = f64::from(mapping.parent_display_radius) / host.radius_m;
-        return Vec3::new(
+        let host_local_offset = Vec3::new(
             (physical_offset.x_m * host_display_per_meter) as f32,
             (physical_offset.y_m * host_display_per_meter) as f32,
             (physical_offset.z_m * host_display_per_meter) as f32,
         );
+        let standard_offset = display_scale.map_orbital_offset_blended(
+            physical_offset,
+            moon.kind,
+            mapping.parent_display_radius,
+            moon_display_radius,
+            blend,
+        ) * mapping.orbit_display_scale;
+        return standard_offset.lerp(host_local_offset, host_local_mapping_weight.clamp(0.0, 1.0));
     }
 
     display_scale.map_orbital_offset_blended(

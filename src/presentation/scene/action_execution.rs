@@ -99,6 +99,16 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut body_records,
         mut frame_records,
     } = context;
+    if view_state.is_interstellar() {
+        display_scale.force_adaptive();
+    } else if display_scale.adaptive_forced()
+        && !view_state.adaptive_return_pending()
+        && view_state
+            .system_lock()
+            .is_none_or(|lock| lock.approach_progress >= 1.0 && lock.driver.is_none())
+    {
+        display_scale.restore_preferred_mode();
+    }
     let (camera, _, projection) = *camera;
     let logical_viewport = camera
         .logical_viewport_size()
@@ -127,6 +137,35 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             );
         let should_prepare_locked_target =
             matches!(command.action, GameAction::ZoomCamera { .. }) && view_state.is_interstellar();
+        if let GameAction::SetViewMode {
+            mode,
+            transition_policy: crate::presentation::actions::ViewTransitionPolicy::Animated,
+        } = command.action
+        {
+            let crosses_view_boundary = match mode {
+                crate::presentation::actions::PresentationViewMode::System => {
+                    view_state.is_interstellar()
+                }
+                crate::presentation::actions::PresentationViewMode::Interstellar => {
+                    !view_state.is_interstellar()
+                }
+            };
+            if crosses_view_boundary && navigation.return_to_system_overview() {
+                actions.push_existing_front(command);
+                break;
+            }
+            if crosses_view_boundary
+                && mode == crate::presentation::actions::PresentationViewMode::Interstellar
+            {
+                display_scale.force_adaptive();
+                if display_scale.mode_transition_progress().is_some() {
+                    view_state.set_adaptive_return_pending(true);
+                    actions.push_existing_front(command);
+                    break;
+                }
+                view_state.set_adaptive_return_pending(false);
+            }
+        }
         let mut result = if let GameAction::RebuildGlobalUniverse {
             world_seed,
             settings,
@@ -214,16 +253,30 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                     (
                         crate::presentation::actions::ViewTransitionPolicy::Immediate,
                         crate::presentation::actions::PresentationViewMode::System,
-                    ) if view_state.is_interstellar() => prepare_system_view_mode(
-                        command.action,
-                        false,
-                        request_id,
-                        &mut view_state,
-                        &system_metadata,
-                        global_universe.as_deref(),
-                        starfield_view_config.as_deref_mut(),
-                    ),
+                    ) if view_state.is_interstellar() => {
+                        let result = prepare_system_view_mode(
+                            command.action,
+                            false,
+                            request_id,
+                            &mut view_state,
+                            &system_metadata,
+                            global_universe.as_deref(),
+                            starfield_view_config.as_deref_mut(),
+                        );
+                        if result.as_ref().is_ok_and(Option::is_none) {
+                            display_scale.restore_preferred_mode();
+                        }
+                        result
+                    }
                     (crate::presentation::actions::ViewTransitionPolicy::Immediate, target) => {
+                        match target {
+                            crate::presentation::actions::PresentationViewMode::Interstellar => {
+                                display_scale.force_adaptive();
+                            }
+                            crate::presentation::actions::PresentationViewMode::System => {
+                                display_scale.restore_preferred_mode();
+                            }
+                        }
                         view_state.set_immediate_transition_endpoint(target);
                         Ok(None)
                     }
@@ -231,6 +284,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                         crate::presentation::actions::ViewTransitionPolicy::Animated,
                         crate::presentation::actions::PresentationViewMode::System,
                     ) if view_state.is_interstellar() => {
+                        display_scale.force_adaptive();
                         let start = view_state.begin_animated_entry(
                             camera,
                             logical_viewport,
@@ -267,21 +321,25 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
                         crate::presentation::actions::ViewTransitionPolicy::Animated,
                         crate::presentation::actions::PresentationViewMode::Interstellar,
                     ) if view_state.is_interstellar() => {
+                        display_scale.force_adaptive();
                         view_state.set_animated_target(0.0);
                         Ok(None)
                     }
                     (
                         crate::presentation::actions::ViewTransitionPolicy::Animated,
                         crate::presentation::actions::PresentationViewMode::Interstellar,
-                    ) => view_state
-                        .begin_animated_return(
-                            camera,
-                            logical_viewport,
-                            vertical_fov(projection),
-                            physical_viewport.x as f32 / physical_viewport.y.max(1) as f32,
-                            system_metadata.id,
-                        )
-                        .map(|()| None),
+                    ) => {
+                        display_scale.force_adaptive();
+                        view_state
+                            .begin_animated_return(
+                                camera,
+                                logical_viewport,
+                                vertical_fov(projection),
+                                physical_viewport.x as f32 / physical_viewport.y.max(1) as f32,
+                                system_metadata.id,
+                            )
+                            .map(|()| None)
+                    }
                 };
                 diagnostics.generation_ms =
                     Some(preparation_start.elapsed().as_secs_f64() * 1_000.0);

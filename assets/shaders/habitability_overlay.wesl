@@ -18,24 +18,27 @@ struct HabitabilityOverlayUniform {
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
 var<uniform> habitability: HabitabilityOverlayUniform;
 
+// Presentation mapping reference distance in physical metres (0.3 astronomical units).
+const PRESENTATION_PLANET_ORBIT_REFERENCE_DISTANCE_M: f32 = 0.3 * 149597870700.0;
+// System-scene display units per natural-log increment of the dimensionless orbit ratio.
+const PRESENTATION_PLANET_ORBIT_LOG_SCALE: f32 = 14.0;
+
 @group(constants::MATERIAL_BIND_GROUP) @binding(101)
 var flux_grid: texture_2d<f32>;
 
 fn base_mapped_radius(physical_radius_m: f32) -> f32 {
-    let reference_distance_m = habitability.mapping_curve.x;
-    let reference_display_distance = habitability.mapping_curve.y;
-    let exponent = habitability.mapping_curve.z;
-    var presentation_distance: f32;
-    if habitability.mapping.y > 0.5 {
-        presentation_distance = reference_display_distance
-            * pow(physical_radius_m / reference_distance_m, exponent);
-    } else {
-        presentation_distance = reference_display_distance
-            * log(1.0 + physical_radius_m / reference_distance_m);
-    }
+    let adaptive_distance = habitability.mapping_curve.y
+        * pow(physical_radius_m / habitability.mapping_curve.x, habitability.mapping_curve.z);
+    let presentation_distance = PRESENTATION_PLANET_ORBIT_LOG_SCALE
+        * log(1.0 + physical_radius_m / PRESENTATION_PLANET_ORBIT_REFERENCE_DISTANCE_M);
+    let mapped_profile = mix(
+        presentation_distance,
+        adaptive_distance,
+        clamp(habitability.mapping.y, 0.0, 1.0),
+    );
     let physical_distance = physical_radius_m / habitability.mapping.z;
     return mix(
-        presentation_distance,
+        mapped_profile,
         physical_distance,
         clamp(habitability.mapping.x, 0.0, 1.0),
     );
@@ -72,15 +75,17 @@ fn physical_radius_from_base_display(display_radius: f32) -> f32 {
         return 0.0;
     }
     if habitability.mapping.x <= 0.0 {
-        if habitability.mapping.y > 0.5 {
+        if habitability.mapping.y >= 1.0 {
             return habitability.mapping_curve.x
                 * pow(
                     display_radius / habitability.mapping_curve.y,
                     1.0 / habitability.mapping_curve.z,
                 );
         }
-        return habitability.mapping_curve.x
-            * (exp(display_radius / habitability.mapping_curve.y) - 1.0);
+        if habitability.mapping.y <= 0.0 {
+            return PRESENTATION_PLANET_ORBIT_REFERENCE_DISTANCE_M
+                * (exp(display_radius / PRESENTATION_PLANET_ORBIT_LOG_SCALE) - 1.0);
+        }
     }
     if habitability.mapping.x >= 1.0 {
         return display_radius * habitability.mapping.z;

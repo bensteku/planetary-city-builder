@@ -193,14 +193,16 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
     );
     let max_view_fraction = display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
     let tangent_half_fov = (vertical_fov_rad * 0.5).tan();
-    let minimum_focal_radius =
-        if display_scale.mode() == ScaleMode::Adaptive && body.kind == BodyKind::MinorMoon {
-            // Adaptive minor moons shrink toward physical scale during close focus; use that endpoint
-            // for the zoom floor so the camera does not stop at the old presentation-sized distance.
-            display_scale.map_body_radius_blended(body.radius_m, body.kind, 1.0)
-        } else {
-            focal_body_radius
-        };
+    // Adaptive minor moons shrink toward physical scale during close focus; interpolate that
+    // endpoint into the camera floor along with the active scale profile.
+    let adaptive_minor_radius =
+        display_scale.map_body_radius_blended(body.radius_m, body.kind, 1.0);
+    let adaptive_weight = if body.kind == BodyKind::MinorMoon {
+        display_scale.mode_weight(ScaleMode::Adaptive)
+    } else {
+        0.0
+    };
+    let minimum_focal_radius = focal_body_radius.lerp(adaptive_minor_radius, adaptive_weight);
     let minimum_distance = minimum_focal_radius / (max_view_fraction * tangent_half_fov);
 
     let (anchor_body_id, distance, yaw_rad, pitch_rad) = match body.kind {
@@ -224,11 +226,7 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
             let parent_link = presentation.bodies.get(parent_index)?;
             let parent = body_records.get(parent_link.domain_entity).ok()?;
             let orbit = body.orbit?;
-            let orbit_blend = if display_scale.mode() == ScaleMode::Physical {
-                1.0
-            } else {
-                0.0
-            };
+            let orbit_blend = display_scale.mode_weight(ScaleMode::Physical);
             let parent_relative_orbit = orbit
                 .position_at_seconds(parent.mass_kg, body.mass_kg, elapsed_seconds)
                 .ok()?;
@@ -305,13 +303,15 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
         | BodyKind::BlackHole
         | BodyKind::RockyPlanet
         | BodyKind::GasGiant => {
-            let camera_distance_floor = if display_scale.mode() == ScaleMode::Physical
-                && matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar)
-            {
-                DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS
-            } else {
-                1.0e-5
-            };
+            let compact_object_physical_weight =
+                if matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar) {
+                    display_scale.mode_weight(ScaleMode::Physical)
+                } else {
+                    0.0
+                };
+            let camera_distance_floor = 1.0e-5
+                + (DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS - 1.0e-5)
+                    * compact_object_physical_weight;
             let distance = (focal_body_radius / (max_view_fraction * tangent_half_fov))
                 .max(minimum_distance)
                 .clamp(camera_distance_floor, 2_000.0);

@@ -31,9 +31,9 @@ pub(in crate::presentation) const MINOR_MOON_REVEAL_DURATION: f32 = 0.24;
 pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DELAY: f32 = -0.18;
 /// Dimensionless transition progress required to reveal an orbit indicator.
 pub(in crate::presentation) const ORBIT_INDICATOR_REVEAL_DURATION: f32 = 0.48;
-/// Dimensionless transition progress where the full system accretion disk begins to appear.
+/// Dimensionless progress where disks without an interstellar representation begin fading in.
 pub(in crate::presentation) const ACCRETION_DISK_REVEAL_START: f32 = 0.82;
-/// Dimensionless transition progress span for the system accretion-disk fade.
+/// Dimensionless progress span for disks without an interstellar representation to fade in.
 pub(in crate::presentation) const ACCRETION_DISK_REVEAL_DURATION: f32 = 0.18;
 
 impl InterstellarViewState {
@@ -109,7 +109,7 @@ impl InterstellarViewState {
         )
     }
 
-    pub(in crate::presentation::scene) fn accretion_disk_reveal_weight(&self) -> f32 {
+    pub(in crate::presentation::scene) fn accretion_disk_full_size_weight(&self) -> f32 {
         let Some(progress) = self.transition_reveal_progress() else {
             return 1.0;
         };
@@ -118,6 +118,84 @@ impl InterstellarViewState {
             ACCRETION_DISK_REVEAL_START,
             ACCRETION_DISK_REVEAL_DURATION,
         )
+    }
+
+    pub(in crate::presentation::scene) fn system_size_transition_weight(&self) -> f32 {
+        self.transition_reveal_progress().map_or(1.0, |progress| {
+            let camera_progress =
+                super::super::transition_blend::camera_pullback_progress(progress);
+            camera_progress * camera_progress * (3.0 - 2.0 * camera_progress)
+        })
+    }
+
+    /// Handoff weight for a system disk whose central body has an interstellar disk proxy.
+    pub(in crate::presentation::scene) fn accretion_disk_handoff_weight(
+        &self,
+        body_id: crate::universe::BodyId,
+    ) -> f32 {
+        if self.locked_marker_component_radius(body_id).is_none() {
+            return self.accretion_disk_full_size_weight();
+        }
+        let Some(progress) = self.transition_reveal_progress() else {
+            return 1.0;
+        };
+        reveal_weight(
+            progress,
+            0.0,
+            super::super::transition_blend::SELECTED_SYSTEM_MARKER_FADE_END_PROGRESS,
+        )
+    }
+
+    pub(in crate::presentation::scene) fn marker_matched_center_scale(
+        &self,
+        body_id: crate::universe::BodyId,
+        body_radius_display_units: f32,
+        presentation: &PresentationState,
+    ) -> f32 {
+        if !body_radius_display_units.is_finite() || body_radius_display_units <= 0.0 {
+            return 1.0;
+        }
+        let Some(matched_radius) = self
+            .locked_marker_component_radius(body_id)
+            .zip(super::system_display_units_per_interstellar_du(
+                presentation,
+            ))
+            .map(|(marker_radius_du, system_units_per_marker_du)| {
+                marker_radius_du * system_units_per_marker_du
+            })
+        else {
+            return 1.0;
+        };
+        let size_progress = self.system_size_transition_weight();
+        let radius = matched_radius + (body_radius_display_units - matched_radius) * size_progress;
+        (radius / body_radius_display_units).max(f32::EPSILON)
+    }
+
+    pub(in crate::presentation::scene) fn accretion_disk_transition_outer_radius(
+        &self,
+        body_id: crate::universe::BodyId,
+        full_outer_radius_display_units: f32,
+        presentation: &PresentationState,
+    ) -> f32 {
+        if !full_outer_radius_display_units.is_finite() || full_outer_radius_display_units <= 0.0 {
+            return full_outer_radius_display_units;
+        }
+        let Some(marker_outer_radius) = self
+            .locked_marker_component_radius(body_id)
+            .zip(super::system_display_units_per_interstellar_du(
+                presentation,
+            ))
+            .map(|(marker_radius_du, system_units_per_marker_du)| {
+                marker_radius_du
+                    * system_units_per_marker_du
+                    * super::super::accretion_disk_setup::INTERSTELLAR_DISK_EXTENT_IN_BODY_RADII
+            })
+        else {
+            return full_outer_radius_display_units;
+        };
+        marker_outer_radius
+            + (full_outer_radius_display_units - marker_outer_radius)
+                * self.system_size_transition_weight()
     }
 
     fn marker_represents_center(&self, body_id: crate::universe::BodyId) -> bool {
@@ -193,7 +271,6 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
     }
 
     let total_extent = presentation.system_pan_radius;
-    let accretion_disk_reveal = view_state.accretion_disk_reveal_weight();
     for (index, body) in presentation.bodies.iter().enumerate() {
         let radial_extent = presentation
             .orbit_bounds
@@ -211,20 +288,29 @@ pub(in crate::presentation::scene) fn apply_system_content_reveal(
             view_state.body_reveal_weight(body.body_id, body.kind, radial_extent, total_extent);
         // A central body can remain continuously visible while its full-size disk waits for handoff.
         if let Some(disk) = &body.accretion_disk {
+            let disk_reveal = view_state.accretion_disk_handoff_weight(body.body_id);
             if let Some(mut material) = accretion_disk_materials.get_mut(&disk.material) {
-                material.extension.params.timing.z = accretion_disk_reveal;
+                material.extension.params.timing.z = disk_reveal;
             }
             if let Ok(mut visibility) = disk_proxies.get_mut(disk.proxy_entity) {
-                set_reveal_visibility(&mut visibility, accretion_disk_reveal);
+                set_reveal_visibility(&mut visibility, disk_reveal);
+            }
+        }
+        if let Ok((mut transform, mut visibility)) = body_proxies.get_mut(body.proxy_entity) {
+            let display_radius = presentation
+                .display_radii
+                .get(index)
+                .copied()
+                .unwrap_or(0.0);
+            transform.scale *=
+                view_state.marker_matched_center_scale(body.body_id, display_radius, &presentation);
+            if reveal < 1.0 {
+                transform.scale *= reveal;
+                set_reveal_visibility(&mut visibility, reveal);
             }
         }
         if reveal >= 1.0 {
             continue;
-        }
-
-        if let Ok((mut transform, mut visibility)) = body_proxies.get_mut(body.proxy_entity) {
-            transform.scale *= reveal;
-            set_reveal_visibility(&mut visibility, reveal);
         }
         if let Some(beam) = &body.pulsar_beam
             && let Ok((mut transform, mut visibility)) = beam_proxies.get_mut(beam.proxy_entity)

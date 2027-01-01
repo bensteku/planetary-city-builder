@@ -305,7 +305,7 @@ impl Plugin for SystemScenePlugin {
         .add_systems(
             Update,
             accretion_disk_update::update_accretion_disks
-                .after(pulsar_beam_update::update_pulsar_beams),
+                .after(navigation::update_navigation_camera),
         )
         .add_systems(
             Update,
@@ -316,6 +316,7 @@ impl Plugin for SystemScenePlugin {
         .add_systems(
             PostUpdate,
             (
+                interstellar_view::update_marker_accretion_disks,
                 starfield_view::update_distant_starfield_candidates,
                 starfield_exposure::update_starfield_exposure_system,
                 screen_space_cues::update_screen_space_cues,

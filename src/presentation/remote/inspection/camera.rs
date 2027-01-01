@@ -25,8 +25,18 @@ pub(super) fn camera_state_json(
 }
 
 pub(super) fn scale_state_json(display_scale: DisplayScale) -> Value {
+    let [adaptive_weight, presentation_weight, physical_weight] = display_scale.profile_weights();
     json!({
         "mode": display_scale.mode(),
+        "preferred_mode": display_scale.preferred_mode(),
+        "adaptive_forced": display_scale.adaptive_forced(),
+        "mode_transition_progress": display_scale.mode_transition_progress(),
+        "mode_transition_duration_seconds": DisplayScale::MODE_TRANSITION_DURATION_SECONDS,
+        "profile_weights": {
+            "adaptive": adaptive_weight,
+            "presentation": presentation_weight,
+            "physical": physical_weight
+        },
         "physical_blend": display_scale.blend(),
         "adaptive_context_spacing_scale": display_scale.adaptive_context_spacing_scale()
     })

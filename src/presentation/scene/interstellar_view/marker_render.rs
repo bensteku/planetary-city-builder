@@ -1,21 +1,22 @@
 use super::marker_catalog::{InterstellarMarkerMaterialCache, SystemMarker};
 use super::{
     INTERSTELLAR_PULSAR_BEAM_IRREGULARITY_SCALE, INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
-    INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, INTERSTELLAR_RENDER_LAYER,
+    INTERSTELLAR_PULSAR_BEAM_PHASE_DELAY_SCALE, INTERSTELLAR_RENDER_LAYER, InterstellarViewState,
     marker_catalog::SystemMarkerDerivation,
 };
 use crate::presentation::scene::{
-    accretion_disk_setup::spawn_accretion_disk_proxy,
+    accretion_disk_setup::{INTERSTELLAR_DISK_EXTENT_IN_BODY_RADII, spawn_accretion_disk_proxy},
     appearance::{
         AccretionDiskMaterial, AccretionDiskVisualProfile, NeutronStarPulsarProfile,
         PulsarBeamMaterial, SolarMappedMaterial, StarAtmosphereMaterial, StarSurfaceMaterial,
         maximum_planetary_inclination_rad, pulsar_beam_material, surface_appearance,
-        update_pulsar_beam_material,
+        update_accretion_disk_material, update_pulsar_beam_material,
     },
     central_object_render::{
         central_object_surface_materials, central_system_luminosity_w, spawn_star_atmosphere,
     },
-    state::SharedSphereMeshes,
+    gizmo_overlay::SystemGizmoOverlayCamera,
+    state::{SharedSphereMeshes, SystemCamera},
 };
 use crate::universe::{BodyKind, GlobalSystemRecord, SandboxClock};
 use bevy::{
@@ -24,13 +25,17 @@ use bevy::{
     prelude::*,
 };
 
-const MINIATURE_ACCRETION_DISK_EXTENT_IN_BODY_RADII: f32 = 2.5;
-
 #[derive(Component)]
 pub(in crate::presentation::scene) struct InterstellarPulsarBeam {
     profile: NeutronStarPulsarProfile,
     profile_seed: u64,
     material: Handle<PulsarBeamMaterial>,
+}
+
+#[derive(Component)]
+pub(in crate::presentation::scene) struct InterstellarAccretionDisk {
+    profile: AccretionDiskVisualProfile,
+    material: Handle<AccretionDiskMaterial>,
 }
 
 pub(in crate::presentation::scene) fn update_marker_pulsar_beams(
@@ -57,6 +62,42 @@ pub(in crate::presentation::scene) fn update_marker_pulsar_beams(
             elapsed_seconds,
             INTERSTELLAR_PULSAR_BEAM_LENGTH_BODY_RADII,
             1.0,
+        );
+    }
+}
+
+pub(in crate::presentation::scene) fn update_marker_accretion_disks(
+    clock: Res<SandboxClock>,
+    mut materials: ResMut<Assets<AccretionDiskMaterial>>,
+    view_state: Res<InterstellarViewState>,
+    system_camera: Single<&GlobalTransform, With<SystemCamera>>,
+    interstellar_camera: Single<&GlobalTransform, With<SystemGizmoOverlayCamera>>,
+    disks: Query<(&InterstellarAccretionDisk, &GlobalTransform)>,
+) {
+    let elapsed_seconds = clock.elapsed_seconds();
+    let rendering_camera = if view_state.source_blend_progress().is_some() {
+        *interstellar_camera
+    } else {
+        *system_camera
+    };
+    let camera_position = rendering_camera.translation();
+    for (disk, disk_transform) in &disks {
+        if disk_transform.scale().min_element() <= f32::EPSILON {
+            continue;
+        }
+        // The shader expects camera coordinates in the unit-volume proxy after parent and child
+        // scale/rotation, including the marker's current transition transform.
+        let camera_local =
+            Mat4::from(disk_transform.affine().inverse()).transform_point3(camera_position);
+        if !camera_local.is_finite() {
+            continue;
+        }
+        update_accretion_disk_material(
+            &mut materials,
+            &disk.material,
+            disk.profile,
+            elapsed_seconds,
+            camera_local,
         );
     }
 }
@@ -218,10 +259,14 @@ pub(super) fn spawn_central_object_marker(
             );
             material_cache.accretion_disks.push(disk.material.clone());
             commands.entity(disk.proxy_entity).insert((
+                InterstellarAccretionDisk {
+                    profile: disk.profile,
+                    material: disk.material.clone(),
+                },
                 RenderLayers::layer(INTERSTELLAR_RENDER_LAYER),
                 Transform {
                     rotation: disk_rotation,
-                    scale: Vec3::splat(MINIATURE_ACCRETION_DISK_EXTENT_IN_BODY_RADII),
+                    scale: Vec3::splat(INTERSTELLAR_DISK_EXTENT_IN_BODY_RADII),
                     ..default()
                 },
                 ChildOf(entity),

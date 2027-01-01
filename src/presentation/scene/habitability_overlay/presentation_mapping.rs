@@ -18,7 +18,7 @@ pub(super) fn family_layout_knots(
     body_records: &Query<&BodyRecord>,
 ) -> [Vec4; MAX_LAYOUT_KNOTS] {
     let mut knots = [Vec4::ZERO; MAX_LAYOUT_KNOTS];
-    if display_scale.mode() != ScaleMode::Presentation {
+    if display_scale.mode_weight(ScaleMode::Presentation) <= 0.0 {
         return knots;
     }
 

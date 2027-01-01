@@ -1,5 +1,6 @@
 use super::{
     appearance::presentation_illumination_luminosity_w,
+    interstellar_view::InterstellarViewState,
     navigation::vertical_fov,
     screen_space_cues::stellar_point_cue_intensity,
     starfield_view::{StarfieldPresentationSettings, StarfieldViewConfig},
@@ -17,6 +18,8 @@ pub(in crate::presentation) struct StarfieldExposureState {
     pub(in crate::presentation) enabled: bool,
     pub(in crate::presentation) gain: f32,
     pub(in crate::presentation) target_gain: f32,
+    // Keep the source endpoint available throughout a system visit and its return transition.
+    interstellar_target_gain: f32,
     pub(in crate::presentation) pressure: f32,
     pub(in crate::presentation) visible_sources: usize,
     pub(in crate::presentation) background_cues_rendered: usize,
@@ -32,6 +35,7 @@ impl Default for StarfieldExposureState {
             enabled: false,
             gain: 1.0,
             target_gain: 1.0,
+            interstellar_target_gain: 1.0,
             pressure: 0.0,
             visible_sources: 0,
             background_cues_rendered: 0,
@@ -78,6 +82,7 @@ pub(super) fn update_starfield_exposure_system(
     window: PrimaryWindowSingle,
     time: Res<Time<Real>>,
     presentation: Res<PresentationState>,
+    view_state: Res<InterstellarViewState>,
     body_records: Query<&BodyRecord>,
     starfield_view: Option<Res<StarfieldViewConfig>>,
     mut state: ResMut<StarfieldExposureState>,
@@ -108,6 +113,7 @@ pub(super) fn update_starfield_exposure_system(
         time.delta_secs(),
         settings,
         &presentation,
+        &view_state,
         &body_records,
         camera_position,
         camera_forward,
@@ -124,6 +130,7 @@ fn update_starfield_exposure(
     delta_seconds: f32,
     settings: Option<StarfieldPresentationSettings>,
     presentation: &PresentationState,
+    view_state: &InterstellarViewState,
     body_records: &Query<&BodyRecord>,
     camera_position: Vec3,
     camera_forward: Vec3,
@@ -252,10 +259,20 @@ fn update_starfield_exposure(
 
     state.pressure = pressure.clamp(0.0, 1.0e12) as f32;
     state.visible_sources = visible_sources;
-    let mut target_gain = 1.0 / (1.0 + state.pressure / state.reference_pressure);
-    if target_gain < state.minimum_gain {
-        target_gain = 0.0;
+    let mut measured_target_gain = 1.0 / (1.0 + state.pressure / state.reference_pressure);
+    if measured_target_gain < state.minimum_gain {
+        measured_target_gain = 0.0;
     }
+    let target_gain = if view_state.is_interstellar() {
+        state.interstellar_target_gain = measured_target_gain;
+        measured_target_gain
+    } else if view_state.transition_reveal_progress().is_some() {
+        let system_weight = view_state.system_size_transition_weight();
+        state.interstellar_target_gain
+            + (measured_target_gain - state.interstellar_target_gain) * system_weight
+    } else {
+        measured_target_gain
+    };
     state.target_gain = target_gain;
     let delta_seconds = delta_seconds.max(0.0);
     let blend = if delta_seconds > 0.0 {

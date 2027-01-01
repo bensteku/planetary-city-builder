@@ -5,7 +5,7 @@ use super::{
     stellar_visual_scale::StellarVisualScaleGroups,
 };
 use crate::presentation::{
-    DisplayScale, ScaleMode,
+    DisplayScale,
     navigation::{NavigationMode, NavigationState},
 };
 use crate::universe::{BodyKind, BodyRecord, OrbitalFrameRecord, OrbitalPosition};
@@ -138,13 +138,12 @@ pub(super) fn update_body_positions(
             body.kind,
             BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
         );
-        let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
-            && is_moon
+        let preserves_focused_moon_context = is_moon
             && (focused_body_id == Some(body_id)
                 || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))
                 || (body.kind == BodyKind::MinorMoon && body.parent == focused_major_moon_host_id));
         let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
-            0.0
+            display_scale.mode_weight(crate::presentation::ScaleMode::Physical)
         } else {
             display_scale.blend()
         };
@@ -298,13 +297,12 @@ pub(super) fn update_body_positions(
             (system_display_position - presentation.render_frame.origin_display).as_vec3();
         presentation.bodies[index].presentation_orbit_scale_factor =
             presentation_orbit_scale_factor;
-        let holds_adaptive_context = display_scale.mode() == ScaleMode::Adaptive
-            && (focused_body_id == Some(body_id)
-                || focused_parent_id == Some(body_id)
-                || (is_moon
-                    && focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))));
+        let holds_adaptive_context = focused_body_id == Some(body_id)
+            || focused_parent_id == Some(body_id)
+            || (is_moon
+                && focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id)));
         let body_radius_blend = if holds_adaptive_context && !minor_zoom_active {
-            0.0
+            display_scale.mode_weight(crate::presentation::ScaleMode::Physical)
         } else if minor_zoom_active {
             display_scale.blend()
         } else {
@@ -319,11 +317,8 @@ pub(super) fn update_body_positions(
             stellar_visual_scale_groups
                 .group_for(body_id)
                 .map(|(anchor_index, group_is_focused)| {
-                    if display_scale.mode() == ScaleMode::Adaptive
-                        && group_is_focused
-                        && !minor_zoom_active
-                    {
-                        0.0
+                    if group_is_focused && !minor_zoom_active {
+                        display_scale.mode_weight(crate::presentation::ScaleMode::Physical)
                     } else if minor_zoom_active {
                         display_scale.blend()
                     } else {
@@ -343,11 +338,14 @@ pub(super) fn update_body_positions(
         };
         let mut display_radius =
             display_scale.map_body_radius_blended(body.radius_m, body_kind, radius_blend);
-        if display_scale.mode() == ScaleMode::Adaptive
-            && body_kind == BodyKind::MinorMoon
+        if body_kind == BodyKind::MinorMoon
             && (body.parent == focused_body_id || body.parent == focused_major_moon_host_id)
         {
-            display_radius *= ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR;
+            let adaptive_weight =
+                display_scale.mode_weight(crate::presentation::ScaleMode::Adaptive);
+            let focus_factor =
+                1.0 + (ADAPTIVE_FOCUSED_MINOR_MOON_RADIUS_FACTOR - 1.0) * adaptive_weight;
+            display_radius *= focus_factor;
         }
         presentation
             .system_display_positions
@@ -412,7 +410,7 @@ pub(super) fn update_body_positions(
 
     super::focused_major_moon_positions::apply_focused_major_moon_positions(
         focused_body_id,
-        display_scale.mode(),
+        display_scale.mode_weight(crate::presentation::ScaleMode::Presentation),
         presentation,
     );
 
@@ -434,13 +432,12 @@ pub(super) fn update_body_positions(
             body.kind,
             BodyKind::RockyMoon | BodyKind::IcyMoon | BodyKind::MinorMoon
         );
-        let preserves_focused_moon_context = display_scale.mode() == ScaleMode::Adaptive
-            && is_moon
+        let preserves_focused_moon_context = is_moon
             && (focused_body_id == Some(body.id)
                 || focused_body_id.is_some_and(|focused_id| body.parent == Some(focused_id))
                 || (body.kind == BodyKind::MinorMoon && body.parent == focused_major_moon_host_id));
         let body_orbit_blend = if preserves_focused_moon_context && !minor_zoom_active {
-            0.0
+            display_scale.mode_weight(crate::presentation::ScaleMode::Physical)
         } else {
             display_scale.blend()
         };

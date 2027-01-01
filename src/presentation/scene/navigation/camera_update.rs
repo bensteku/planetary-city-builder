@@ -136,7 +136,7 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     **transform = active_camera_transform;
     if let Projection::Perspective(perspective) = &mut **projection {
         let is_minor_body_closeup = presentation.minor_body_closeup.is_some();
-        let is_focused_compact_object = display_scale.mode() == ScaleMode::Physical
+        let is_focused_compact_object = display_scale.mode_weight(ScaleMode::Physical) > 0.0
             && matches!(
                 navigation.mode,
                 NavigationMode::Focusing | NavigationMode::Focused
@@ -152,7 +152,7 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
                 .is_some_and(|body| {
                     matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar)
                 });
-        let is_manual_compact_object_closeup = display_scale.mode() == ScaleMode::Physical
+        let is_manual_compact_object_closeup = display_scale.mode_weight(ScaleMode::Physical) > 0.0
             && presentation.bodies.iter().enumerate().any(|(index, body)| {
                 if !matches!(body.kind, BodyKind::WhiteDwarf | BodyKind::NeutronStar) {
                     return false;
@@ -166,11 +166,12 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
                             <= radius * MANUAL_COMPACT_OBJECT_NEAR_PLANE_RADIUS_FACTOR
                     })
             });
-        let near_floor = if is_minor_body_closeup
-            || is_focused_compact_object
-            || is_manual_compact_object_closeup
-        {
+        let near_floor = if is_minor_body_closeup {
             DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS
+        } else if is_focused_compact_object || is_manual_compact_object_closeup {
+            1.0e-5
+                + (DisplayScale::MIN_COMPACT_OBJECT_FOCUS_DISTANCE_DISPLAY_UNITS - 1.0e-5)
+                    * display_scale.mode_weight(ScaleMode::Physical)
         } else {
             1.0e-5
         };

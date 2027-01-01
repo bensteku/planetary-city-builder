@@ -2,8 +2,10 @@ use bevy::prelude::*;
 
 use super::super::state::PresentationState;
 use super::super::transition_blend::camera_pullback_progress;
-use super::camera::InterstellarCameraSnapshot;
+use super::marker_catalog::SystemMarkerDerivation;
+use super::{InterstellarViewState, camera::InterstellarCameraSnapshot};
 use crate::starfield::StarfieldRotation;
+use crate::universe::{BodyId, SystemId};
 
 /// Interstellar markers use this envelope radius in interstellar display units (`DU`).
 const INTERSTELLAR_MARKER_ENVELOPE_RADIUS_DU: f32 = 0.57;
@@ -16,6 +18,96 @@ pub(super) struct SystemCameraBridge {
     marker_screen_position: Vec2,
     marker_forward_depth_interstellar_du: f32,
     system_local_start_rotation: Quat,
+    represented_center_body_ids: Vec<BodyId>,
+}
+
+impl InterstellarViewState {
+    pub(in crate::presentation::scene) fn capture_system_camera_bridge(
+        &mut self,
+        camera: &Camera,
+        interstellar_transform: Transform,
+        logical_viewport_size: Vec2,
+        system_id: SystemId,
+    ) -> bool {
+        let Some(snapshot) = self.camera.snapshot() else {
+            return false;
+        };
+        let Some(marker) = self
+            .marker_records
+            .iter()
+            .find(|marker| marker.system_id == system_id)
+        else {
+            return false;
+        };
+        let Some(bridge) = capture_marker_bridge(
+            camera,
+            interstellar_transform,
+            logical_viewport_size,
+            snapshot,
+            marker,
+            self.catalog_center_du,
+        ) else {
+            return false;
+        };
+        self.system_camera_bridge = Some(bridge);
+        true
+    }
+
+    pub(super) fn refresh_locked_camera_bridge(
+        &mut self,
+        camera: &Camera,
+        logical_viewport_size: Vec2,
+        vertical_fov_rad: f32,
+    ) {
+        let Some(lock) = self
+            .system_lock
+            .filter(|lock| lock.approach_progress == 0.0)
+        else {
+            return;
+        };
+        let aspect_ratio = logical_viewport_size.x / logical_viewport_size.y.max(1.0);
+        let (transform, _) = self
+            .camera
+            .transform(self.extent_du, vertical_fov_rad, aspect_ratio);
+        self.capture_system_camera_bridge(camera, transform, logical_viewport_size, lock.system_id);
+    }
+
+    pub(in crate::presentation::scene) fn system_camera_bridge_transform(
+        &mut self,
+        progress: f32,
+        overview_transform: Transform,
+        presentation: &PresentationState,
+        vertical_fov_rad: f32,
+        logical_viewport_size: Vec2,
+    ) -> Option<Transform> {
+        self.system_camera_bridge.as_mut()?.transform_at(
+            progress,
+            overview_transform,
+            presentation,
+            vertical_fov_rad,
+            logical_viewport_size,
+        )
+    }
+}
+
+fn capture_marker_bridge(
+    camera: &Camera,
+    interstellar_transform: Transform,
+    logical_viewport_size: Vec2,
+    saved_interstellar_pose: InterstellarCameraSnapshot,
+    marker: &SystemMarkerDerivation,
+    catalog_center_du: bevy::math::DVec3,
+) -> Option<SystemCameraBridge> {
+    let marker_position = (marker.position_du - catalog_center_du).as_vec3();
+    SystemCameraBridge::capture(
+        camera,
+        interstellar_transform,
+        logical_viewport_size,
+        saved_interstellar_pose,
+        marker_position,
+        marker.rotation,
+        marker.center_body_ids().collect(),
+    )
 }
 
 impl SystemCameraBridge {
@@ -26,6 +118,7 @@ impl SystemCameraBridge {
         saved_interstellar_pose: InterstellarCameraSnapshot,
         marker_position: Vec3,
         marker_rotation: StarfieldRotation,
+        represented_center_body_ids: Vec<BodyId>,
     ) -> Option<Self> {
         if !logical_viewport_size.is_finite()
             || logical_viewport_size.x <= 0.0
@@ -56,6 +149,7 @@ impl SystemCameraBridge {
             marker_screen_position,
             marker_forward_depth_interstellar_du,
             system_local_start_rotation: system_local_start_rotation.normalize(),
+            represented_center_body_ids,
         })
     }
 
@@ -92,6 +186,9 @@ impl SystemCameraBridge {
         let display_unit_scale = system_display_units_per_interstellar_du(presentation)?;
         let start_depth_system_du = self.marker_forward_depth_interstellar_du * display_unit_scale;
         let system_origin = (-presentation.render_frame.origin_display).as_vec3();
+        let represented_center = self
+            .represented_center_display_position(presentation)
+            .unwrap_or(system_origin);
         let endpoint_depth_system_du =
             (system_origin - overview_transform.translation).dot(*overview_transform.forward());
         if !start_depth_system_du.is_finite()
@@ -114,6 +211,10 @@ impl SystemCameraBridge {
         let screen_position = self
             .marker_screen_position
             .lerp(Vec2::splat(0.5), eased_progress);
+        // The interstellar marker represents the central component(s), which can orbit away
+        // from the system origin. Anchor those rendered bodies at the captured marker position
+        // first, then hand the camera's aim over to the system origin during the pullback.
+        let anchor_position = represented_center.lerp(system_origin, eased_progress);
         let vertical_tangent = (vertical_fov_rad * 0.5).tan();
         let aspect_ratio = logical_viewport_size.x / logical_viewport_size.y;
         let camera_local_anchor = Vec3::new(
@@ -121,9 +222,35 @@ impl SystemCameraBridge {
             (1.0 - screen_position.y * 2.0) * depth * vertical_tangent,
             -depth,
         );
-        let camera_position = system_origin - rotation * camera_local_anchor;
+        let camera_position = anchor_position - rotation * camera_local_anchor;
         (camera_position.is_finite() && rotation.is_finite())
             .then_some(Transform::from_translation(camera_position).with_rotation(rotation))
+    }
+
+    fn represented_center_display_position(
+        &self,
+        presentation: &PresentationState,
+    ) -> Option<Vec3> {
+        let mut center = Vec3::ZERO;
+        let mut count = 0;
+        for body_id in &self.represented_center_body_ids {
+            let Some(index) = presentation
+                .bodies
+                .iter()
+                .position(|body| body.body_id == *body_id)
+            else {
+                continue;
+            };
+            let Some(position) = presentation.display_positions.get(index).copied() else {
+                continue;
+            };
+            if !position.is_finite() {
+                continue;
+            }
+            center += position;
+            count += 1;
+        }
+        (count > 0).then_some(center / count as f32)
     }
 }
 

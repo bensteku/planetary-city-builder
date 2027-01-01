@@ -5,6 +5,9 @@ use super::state::{AccretionDiskPresentation, AccretionDiskProxy};
 use crate::universe::BodyId;
 use bevy::prelude::*;
 
+/// Dimensionless ratio from central-body display radii to interstellar disk-proxy radius.
+pub(super) const INTERSTELLAR_DISK_EXTENT_IN_BODY_RADII: f32 = 2.5;
+
 pub(super) fn spawn_accretion_disk_proxy(
     commands: &mut Commands,
     mesh: Handle<Mesh>,

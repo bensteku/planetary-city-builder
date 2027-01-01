@@ -1,6 +1,7 @@
 use super::{
     appearance::{AccretionDiskMaterial, update_accretion_disk_material},
-    state::{AccretionDiskProxy, PresentationState},
+    interstellar_view::InterstellarViewState,
+    state::{AccretionDiskProxy, PresentationState, SystemCamera},
 };
 use crate::universe::{BodyRecord, SandboxClock};
 use bevy::math::{DQuat, DVec3};
@@ -9,11 +10,14 @@ use bevy::prelude::*;
 pub(super) fn update_accretion_disks(
     clock: Res<SandboxClock>,
     presentation: Res<PresentationState>,
+    view_state: Res<InterstellarViewState>,
+    system_camera: Single<&Transform, (With<SystemCamera>, Without<AccretionDiskProxy>)>,
     mut materials: ResMut<Assets<AccretionDiskMaterial>>,
     body_records: Query<&BodyRecord>,
     mut disk_proxies: Query<(&AccretionDiskProxy, &mut Transform, &mut Visibility)>,
 ) {
     let elapsed_seconds = clock.elapsed_seconds();
+    let camera_position = system_camera.translation;
     for (index, body_link) in presentation.bodies.iter().enumerate() {
         let Some(disk) = body_link.accretion_disk.as_ref() else {
             continue;
@@ -27,7 +31,12 @@ pub(super) fn update_accretion_disks(
         let Some(disk_state) = body.accretion_disk else {
             continue;
         };
-        let outer_radius = disk.outer_radius_display_units;
+        let full_outer_radius = disk.outer_radius_display_units;
+        let outer_radius = view_state.accretion_disk_transition_outer_radius(
+            body_link.body_id,
+            full_outer_radius,
+            &presentation,
+        );
         if !outer_radius.is_finite() || outer_radius <= 0.0 {
             continue;
         }
@@ -49,9 +58,7 @@ pub(super) fn update_accretion_disks(
             outer_radius,
             outer_radius * disk.profile.lensing_proxy_half_height_fraction,
         );
-        let camera_local = rotation.inverse()
-            * (presentation.render_frame.camera_local_transform.translation - display_position)
-            / volume_scale;
+        let camera_local = rotation.inverse() * (camera_position - display_position) / volume_scale;
 
         if let Ok((proxy, mut transform, mut visibility)) = disk_proxies.get_mut(disk.proxy_entity)
         {

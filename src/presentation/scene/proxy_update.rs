@@ -194,7 +194,11 @@ pub(super) fn update_body_proxies(
         };
         let is_stellar_point_source = matches!(
             body_link.kind,
-            BodyKind::Star | BodyKind::BrownDwarf | BodyKind::WhiteDwarf | BodyKind::NeutronStar
+            BodyKind::Star
+                | BodyKind::BrownDwarf
+                | BodyKind::WhiteDwarf
+                | BodyKind::NeutronStar
+                | BodyKind::BlackHole
         );
         let (star_mesh_emission_weight, star_point_cue_weight) = if is_stellar_point_source {
             stellar_emission_weights(projected_diameter_px)

@@ -13,8 +13,9 @@ use super::stellar_eclipse::{
 };
 use super::{
     appearance::{
-        SolarMappedMaterial, StarSurfaceMaterial, brown_dwarf_spectrum_color_srgb,
-        central_object_presentation_input, star_presentation_input,
+        AccretionDiskVisualProfile, SolarMappedMaterial, StarSurfaceMaterial,
+        brown_dwarf_spectrum_color_srgb, central_object_presentation_input,
+        star_presentation_input,
     },
     interstellar_view::InterstellarViewState,
     navigation::vertical_fov,
@@ -156,6 +157,7 @@ pub(super) fn update_screen_space_cues(
                     | BodyKind::BrownDwarf
                     | BodyKind::WhiteDwarf
                     | BodyKind::NeutronStar
+                    | BodyKind::BlackHole
             );
             let (cue_weight, cue_intensity, cue_color, cue_diameter_px) = if is_luminous_center {
                 let Ok(star_record) = body_records.get(domain_entity) else {
@@ -273,6 +275,12 @@ fn point_source_cue_inputs(
             let central_object = central_object_presentation_input(system_seed, body)?;
             let luminosity_w = central_object.presentation_illumination_luminosity_w?;
             Some((luminosity_w, central_object.display_color_srgb()))
+        }
+        BodyKind::BlackHole => {
+            let central_object = central_object_presentation_input(system_seed, body)?;
+            let luminosity_w = central_object.presentation_illumination_luminosity_w?;
+            let disk_profile = AccretionDiskVisualProfile::from_central_object(central_object)?;
+            Some((luminosity_w, disk_profile.inner_color_srgb))
         }
         _ => None,
     }

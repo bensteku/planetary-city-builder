@@ -224,6 +224,41 @@ impl NavigationState {
         self.mode = NavigationMode::Returning;
     }
 
+    /// Smoothly pull back to the full-system overview before crossing presentation views.
+    /// Returns true while the camera is still moving to that endpoint.
+    pub(crate) fn return_to_system_overview(&mut self) -> bool {
+        self.clear_camera_aim();
+        let target_distance = self.overview_max_distance.max(OVERVIEW_MIN_DISTANCE);
+        if self.mode == NavigationMode::Overview
+            && self.transition.is_none()
+            && self.pose.distance >= target_distance * (1.0 - 1.0e-5)
+        {
+            self.pose.distance = target_distance;
+            self.overview_zoom_out_locked = true;
+            return false;
+        }
+
+        let mut target_pose = self.overview_pose.unwrap_or(self.pose);
+        target_pose.distance = target_distance;
+        if self.mode == NavigationMode::Returning
+            && let Some(mut transition) = self.transition
+            && matches!(transition.destination, TransitionDestination::Overview(_))
+        {
+            transition.destination = TransitionDestination::Overview(target_pose);
+            self.transition = Some(transition);
+        } else {
+            self.transition = Some(CameraTransition {
+                from: self.pose,
+                destination: TransitionDestination::Overview(target_pose),
+                elapsed_seconds: 0.0,
+            });
+        }
+        self.mode = NavigationMode::Returning;
+        self.overview_zoom_out_locked = true;
+        self.overview_pose = Some(target_pose);
+        true
+    }
+
     pub(crate) fn clear_selection(&mut self) {
         if self.mode == NavigationMode::Overview {
             self.selected_body = None;

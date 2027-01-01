@@ -13,7 +13,7 @@ use material::{HabitabilityOverlayUniform, material_for_family};
 use mesh::{create_carrier_mesh, flux_grid_image};
 use presentation_mapping::{MAX_LAYOUT_KNOTS, family_layout_knots};
 
-use crate::presentation::{DisplayScale, ScaleMode};
+use crate::presentation::DisplayScale;
 use crate::universe::{
     HabitabilityScreenFreshness, HabitabilityScreenRuntime, OrbitalFamilyId, OrbitalFamilyScreen,
 };
@@ -50,15 +50,13 @@ pub(super) struct HabitabilityFamilyMesh {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct MappingKey {
-    mode: ScaleMode,
-    blend: u32,
+    profile_weights: [u32; 3],
 }
 
 impl MappingKey {
     fn new(display_scale: &DisplayScale) -> Self {
         Self {
-            mode: display_scale.mode(),
-            blend: display_scale.blend().to_bits(),
+            profile_weights: display_scale.profile_weights().map(f32::to_bits),
         }
     }
 }

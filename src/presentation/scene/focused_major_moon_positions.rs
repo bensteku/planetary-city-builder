@@ -1,14 +1,14 @@
 use super::ring_aware_orbits::scale_orbital_offset;
 use super::state::PresentationState;
-use crate::presentation::ScaleMode;
 use crate::universe::{BodyId, BodyKind, OrbitalPosition};
 
 pub(super) fn apply_focused_major_moon_positions(
     focused_body_id: Option<BodyId>,
-    scale_mode: ScaleMode,
+    presentation_mode_weight: f32,
     presentation: &mut PresentationState,
 ) {
-    if scale_mode == ScaleMode::Presentation {
+    let special_mapping_weight = (1.0 - presentation_mode_weight).clamp(0.0, 1.0);
+    if special_mapping_weight <= 0.0 {
         return;
     }
     let Some(focused_body_id) = focused_body_id else {
@@ -53,8 +53,9 @@ pub(super) fn apply_focused_major_moon_positions(
             y_m: physical_offset.y,
             z_m: physical_offset.z,
         };
-        let system_display_position =
+        let special_position =
             host_system_display_position + scale_orbital_offset(physical_offset, scale).as_dvec3();
-        presentation.system_display_positions[index] = system_display_position;
+        presentation.system_display_positions[index] = presentation.system_display_positions[index]
+            .lerp(special_position, f64::from(special_mapping_weight));
     }
 }

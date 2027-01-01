@@ -134,18 +134,17 @@ fn rendered_outer_radius_display_units(
             display_scale.blend(),
         )
         .length();
-    if display_scale.mode() == ScaleMode::Physical {
-        return physical_outer_radius_display_units;
-    }
-
     let desired_display_radius = profile
         .outer_radius_display_units(system_pan_radius_display_units, source_radius_display_units);
     let visible_limit = nearest_planet_surface_periapsis_display_units
         .map(|clearance| clearance * PLANET_SURFACE_CLEARANCE_FRACTION)
         .unwrap_or(desired_display_radius);
-    desired_display_radius
+    let presentation_outer_radius = desired_display_radius
         .min(visible_limit.max(physical_outer_radius_display_units))
-        .max(physical_outer_radius_display_units)
+        .max(physical_outer_radius_display_units);
+    let physical_weight = display_scale.mode_weight(ScaleMode::Physical);
+    presentation_outer_radius
+        + (physical_outer_radius_display_units - presentation_outer_radius) * physical_weight
 }
 
 #[cfg(test)]
