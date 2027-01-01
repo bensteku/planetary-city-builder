@@ -1,7 +1,9 @@
 use super::super::camera_aim::camera_transform;
+use super::super::gizmo_overlay::OverlayPipelineWarmupSignal;
 use super::super::interstellar_placement::SYSTEM_MARKER_ENVELOPE_RADIUS_DISPLAY_UNITS;
 use super::super::interstellar_view::{
-    INTERSTELLAR_RENDER_LAYER, InterstellarViewState, SYSTEM_WORLD_RENDER_LAYER,
+    INTERSTELLAR_OVERLAY_RENDER_LAYER, INTERSTELLAR_RENDER_LAYER, InterstellarViewState,
+    SYSTEM_WORLD_RENDER_LAYER,
 };
 use super::super::state::{
     MutableSceneCamera, MutableSelectionIndicator, PresentationState, SelectionIndicator,
@@ -31,12 +33,17 @@ pub(in crate::presentation::scene) fn update_navigation_camera(
     mut selection_indicator: MutableSelectionIndicator,
     ui_overlays: Res<UiOverlayState>,
     mut view_state: ResMut<InterstellarViewState>,
+    overlay_warmup: Res<OverlayPipelineWarmupSignal>,
     mut camera_render_layers: Single<&mut RenderLayers, With<super::super::state::SystemCamera>>,
 ) {
     let (camera, transform, projection) = &mut *camera;
     let camera = *camera;
     if view_state.mode == PresentationViewMode::Interstellar {
-        **camera_render_layers = RenderLayers::layer(INTERSTELLAR_RENDER_LAYER);
+        **camera_render_layers = if overlay_warmup.is_ready() {
+            RenderLayers::layer(INTERSTELLAR_RENDER_LAYER)
+        } else {
+            RenderLayers::layer(INTERSTELLAR_RENDER_LAYER).with(INTERSTELLAR_OVERLAY_RENDER_LAYER)
+        };
         let viewport = camera
             .physical_viewport_size()
             .unwrap_or_else(|| UVec2::new(1280, 720));

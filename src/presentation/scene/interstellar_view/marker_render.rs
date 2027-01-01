@@ -240,7 +240,9 @@ pub(super) fn spawn_central_object_marker(
                 ChildOf(entity),
             ));
         }
-        if let Some(profile) = AccretionDiskVisualProfile::from_central_object(central_input) {
+        if body.kind != BodyKind::NeutronStar
+            && let Some(profile) = AccretionDiskVisualProfile::from_central_object(central_input)
+        {
             let disk_rotation = central_input.accretion_disk.map_or(Quat::IDENTITY, |disk| {
                 let pole = Vec3::new(
                     disk.pole_system[0] as f32,

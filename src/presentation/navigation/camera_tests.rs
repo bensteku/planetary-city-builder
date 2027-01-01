@@ -261,6 +261,7 @@ fn overview_at_maximum_tracks_scale_bounds_until_zoomed_back_in() {
         OVERVIEW_MIN_DISTANCE,
         BASE_MAX_CAMERA_DISTANCE,
         std::iter::empty(),
+        false,
     );
     assert!(navigation.is_at_overview_max_distance());
 
@@ -275,6 +276,7 @@ fn overview_at_maximum_tracks_scale_bounds_until_zoomed_back_in() {
         OVERVIEW_MIN_DISTANCE,
         4_000.0,
         std::iter::empty(),
+        false,
     );
     assert!(!navigation.is_at_overview_max_distance());
     let zoomed_in_distance = navigation.pose.distance;

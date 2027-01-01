@@ -1,3 +1,4 @@
+mod pipeline_warmup;
 use super::interstellar_view::{
     INTERSTELLAR_OVERLAY_RENDER_LAYER, InterstellarViewState,
     SYSTEM_OCCLUDED_ANNOTATION_RENDER_LAYER, SYSTEM_OCCLUSION_PROXY_RENDER_LAYER,
@@ -6,8 +7,11 @@ use super::{
     interstellar_view::INTERSTELLAR_RENDER_LAYER, navigation::vertical_fov, state::SystemCamera,
 };
 use crate::presentation::actions::PresentationViewMode;
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::{camera::CameraOutputMode, render::render_resource::BlendState};
 use bevy::{camera::visibility::RenderLayers, gizmos::config::GizmoConfigStore, prelude::*};
+pub(in crate::presentation::scene) use pipeline_warmup::OverlayPipelineWarmupSignal;
+use pipeline_warmup::update_interstellar_overlay_pipeline_warmup;
 
 pub(super) const SYSTEM_OVERLAY_LAYER: usize = 1;
 /// Kept separate so transition orbit guides use the source-view camera during handoff.
@@ -33,6 +37,8 @@ pub(super) struct SystemGizmoOverlayPlugin;
 
 impl Plugin for SystemGizmoOverlayPlugin {
     fn build(&self, app: &mut App) {
+        let overlay_warmup = OverlayPipelineWarmupSignal::new(app.get_sub_app(RenderApp).is_none());
+        app.insert_resource(overlay_warmup.clone());
         app.init_gizmo_group::<SystemOccludedGizmoConfig>();
         if let Some(mut gizmo_configs) = app.world_mut().get_resource_mut::<GizmoConfigStore>()
             && let Some((config, _)) = gizmo_configs.get_config_mut::<SystemOccludedGizmoConfig>()
@@ -52,6 +58,14 @@ impl Plugin for SystemGizmoOverlayPlugin {
                 .after(super::navigation::update_navigation_camera)
                 .before(super::interstellar_view::update_locked_system_indicator),
         );
+
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app.insert_resource(overlay_warmup);
+            render_app.add_systems(
+                Render,
+                update_interstellar_overlay_pipeline_warmup.in_set(RenderSystems::Cleanup),
+            );
+        }
     }
 }
 
@@ -175,6 +189,7 @@ pub(super) fn synchronize_overlay_camera(
         ),
     >,
     mut view_state: ResMut<InterstellarViewState>,
+    overlay_warmup: Res<OverlayPipelineWarmupSignal>,
 ) {
     let (system_camera, system_transform, system_projection) = system_camera.into_inner();
     let (mut camera, mut transform, mut projection, mut render_layers) =
@@ -193,6 +208,16 @@ pub(super) fn synchronize_overlay_camera(
     let fov = vertical_fov(system_projection);
     let aspect_ratio = viewport.x.max(1) as f32 / viewport.y.max(1) as f32;
     let source_view = view_state.source_camera_view(fov, aspect_ratio);
+    let prewarming =
+        source_view.is_none() && view_state.is_interstellar() && !overlay_warmup.is_ready();
+    camera.output_mode = if prewarming {
+        CameraOutputMode::Skip
+    } else {
+        CameraOutputMode::Write {
+            blend_state: Some(BlendState::ALPHA_BLENDING),
+            clear_color: ClearColorConfig::None,
+        }
+    };
 
     *occluded_transform = *system_transform;
     *occluded_projection = system_projection.clone();
@@ -213,6 +238,10 @@ pub(super) fn synchronize_overlay_camera(
             perspective.far = source_far_plane.max(100.0);
         }
         *projection = source_projection;
+        RenderLayers::layer(INTERSTELLAR_RENDER_LAYER).with(INTERSTELLAR_OVERLAY_RENDER_LAYER)
+    } else if prewarming {
+        *transform = *system_transform;
+        *projection = system_projection.clone();
         RenderLayers::layer(INTERSTELLAR_RENDER_LAYER).with(INTERSTELLAR_OVERLAY_RENDER_LAYER)
     } else {
         *transform = *system_transform;

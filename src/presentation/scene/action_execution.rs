@@ -1,7 +1,10 @@
+mod transition_gate;
+
 use super::{
     action_application::{apply_game_action, apply_physical_edit, is_physical_edit_action},
     appearance::{CloudWindSpeedMultiplier, SolarMappedMaterial},
     geometry::MinorBodyShapeMeshCache,
+    gizmo_overlay::OverlayPipelineWarmupSignal,
     habitability_overlay::HabitabilityOverlayState,
     interstellar_view::InterstellarViewState,
     minor_body_regeneration::regenerate_focused_minor_body_appearance,
@@ -44,6 +47,7 @@ pub(super) struct GameActionExecution<'w, 's> {
     ui_overlays: ResMut<'w, UiOverlayState>,
     habitability_overlay: ResMut<'w, HabitabilityOverlayState>,
     view_state: ResMut<'w, InterstellarViewState>,
+    overlay_pipeline_warmup: Res<'w, OverlayPipelineWarmupSignal>,
     system_metadata: Res<'w, GeneratedSystemMetadata>,
     global_universe: Option<Res<'w, GlobalUniverse>>,
     starfield_view_config: Option<ResMut<'w, StarfieldViewConfig>>,
@@ -87,6 +91,7 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
         mut ui_overlays,
         mut habitability_overlay,
         mut view_state,
+        overlay_pipeline_warmup,
         system_metadata,
         global_universe,
         mut starfield_view_config,
@@ -137,34 +142,15 @@ pub(super) fn process_game_actions(context: GameActionExecution) {
             );
         let should_prepare_locked_target =
             matches!(command.action, GameAction::ZoomCamera { .. }) && view_state.is_interstellar();
-        if let GameAction::SetViewMode {
-            mode,
-            transition_policy: crate::presentation::actions::ViewTransitionPolicy::Animated,
-        } = command.action
-        {
-            let crosses_view_boundary = match mode {
-                crate::presentation::actions::PresentationViewMode::System => {
-                    view_state.is_interstellar()
-                }
-                crate::presentation::actions::PresentationViewMode::Interstellar => {
-                    !view_state.is_interstellar()
-                }
-            };
-            if crosses_view_boundary && navigation.return_to_system_overview() {
-                actions.push_existing_front(command);
-                break;
-            }
-            if crosses_view_boundary
-                && mode == crate::presentation::actions::PresentationViewMode::Interstellar
-            {
-                display_scale.force_adaptive();
-                if display_scale.mode_transition_progress().is_some() {
-                    view_state.set_adaptive_return_pending(true);
-                    actions.push_existing_front(command);
-                    break;
-                }
-                view_state.set_adaptive_return_pending(false);
-            }
+        if transition_gate::should_defer_transition(
+            command.action,
+            &mut navigation,
+            &mut display_scale,
+            &mut view_state,
+            &overlay_pipeline_warmup,
+        ) {
+            actions.push_existing_front(command);
+            break;
         }
         let mut result = if let GameAction::RebuildGlobalUniverse {
             world_seed,

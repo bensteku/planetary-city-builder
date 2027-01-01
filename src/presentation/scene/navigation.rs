@@ -51,6 +51,39 @@ pub(super) fn focused_minor_body_id(
         .map(|body| body.body_id)
 }
 
+pub(super) fn refresh_focused_zoom_minimum_distance(
+    navigation: &mut NavigationState,
+    display_scale: DisplayScale,
+    presentation: &PresentationState,
+    body_records: &Query<&BodyRecord>,
+    vertical_fov_rad: f32,
+) {
+    if !matches!(
+        navigation.mode,
+        NavigationMode::Focusing | NavigationMode::Focused
+    ) {
+        return;
+    }
+    let Some(body_id) = navigation.selected_body else {
+        return;
+    };
+    let Some(body_link) = presentation
+        .bodies
+        .iter()
+        .find(|body| body.body_id == body_id)
+    else {
+        return;
+    };
+    let Ok(body) = body_records.get(body_link.domain_entity) else {
+        return;
+    };
+    navigation.update_focused_zoom_minimum_distance(focus_minimum_distance(
+        body,
+        display_scale,
+        vertical_fov_rad,
+    ));
+}
+
 pub(in crate::presentation::scene) fn advance_navigation_state(
     time: Res<Time<Real>>,
     camera: SceneCameraSingle,
@@ -193,17 +226,7 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
     );
     let max_view_fraction = display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
     let tangent_half_fov = (vertical_fov_rad * 0.5).tan();
-    // Adaptive minor moons shrink toward physical scale during close focus; interpolate that
-    // endpoint into the camera floor along with the active scale profile.
-    let adaptive_minor_radius =
-        display_scale.map_body_radius_blended(body.radius_m, body.kind, 1.0);
-    let adaptive_weight = if body.kind == BodyKind::MinorMoon {
-        display_scale.mode_weight(ScaleMode::Adaptive)
-    } else {
-        0.0
-    };
-    let minimum_focal_radius = focal_body_radius.lerp(adaptive_minor_radius, adaptive_weight);
-    let minimum_distance = minimum_focal_radius / (max_view_fraction * tangent_half_fov);
+    let minimum_distance = focus_minimum_distance(body, display_scale, vertical_fov_rad);
 
     let (anchor_body_id, distance, yaw_rad, pitch_rad) = match body.kind {
         BodyKind::MinorMoon => {
@@ -333,6 +356,31 @@ pub(in crate::presentation::scene) fn focus_target_for_body(
         distance,
         minimum_distance,
     })
+}
+
+fn focus_minimum_distance(
+    body: &BodyRecord,
+    display_scale: DisplayScale,
+    vertical_fov_rad: f32,
+) -> f32 {
+    let focal_body_radius = display_scale.map_body_radius_blended(
+        body.radius_m,
+        body.kind,
+        display_scale.focus_radius_blend(),
+    );
+    let max_view_fraction = display_scale.max_zoom_view_fraction(body.kind, body.radius_m);
+    let tangent_half_fov = (vertical_fov_rad * 0.5).tan();
+    // Adaptive minor moons shrink toward physical scale during close focus; interpolate that
+    // endpoint into the camera floor along with the active scale profile.
+    let adaptive_minor_radius =
+        display_scale.map_body_radius_blended(body.radius_m, body.kind, 1.0);
+    let adaptive_weight = if body.kind == BodyKind::MinorMoon {
+        display_scale.mode_weight(ScaleMode::Adaptive)
+    } else {
+        0.0
+    };
+    let minimum_focal_radius = focal_body_radius.lerp(adaptive_minor_radius, adaptive_weight);
+    minimum_focal_radius / (max_view_fraction * tangent_half_fov)
 }
 
 pub(in crate::presentation::scene) fn vertical_fov(projection: &Projection) -> f32 {

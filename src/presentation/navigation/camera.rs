@@ -426,6 +426,7 @@ impl NavigationState {
         overview_minimum_distance: f32,
         overview_maximum_distance: f32,
         obstacles: impl Iterator<Item = PickCandidate> + Clone,
+        bypass_collision_for_minor_moon_focus: bool,
     ) {
         self.clear_camera_aim();
         self.cancel_transition_for_input(anchor_position);
@@ -448,7 +449,13 @@ impl NavigationState {
             .zoom(scroll_steps, minimum_distance, maximum_distance);
         let requested_delta =
             self.pose.transform(render_origin_display).translation - old_camera_position;
-        let allowed_delta = clip_camera_motion(old_camera_position, requested_delta, obstacles);
+        // A focused minor-moon dolly must reach the same target-relative range as click focus;
+        // nearby body proxies can otherwise stop it before the target's own zoom floor.
+        let allowed_delta = if bypass_collision_for_minor_moon_focus {
+            requested_delta
+        } else {
+            clip_camera_motion(old_camera_position, requested_delta, obstacles)
+        };
         let requested_length = requested_delta.length();
         if requested_length > 0.0 {
             let allowed_fraction =

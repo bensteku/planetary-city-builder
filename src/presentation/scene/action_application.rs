@@ -5,7 +5,8 @@ use super::{
     habitability_overlay::HabitabilityOverlayState,
     interstellar_view::InterstellarViewState,
     navigation::{
-        FocusFrame, body_candidates, focus_target_for_body, navigation_anchor_position,
+        FocusFrame, body_candidates, focus_target_for_body, focused_minor_body_id,
+        navigation_anchor_position, refresh_focused_zoom_minimum_distance,
         retarget_focused_body_for_scale_mode, vertical_fov,
     },
     ring_motion::RingMotionClock,
@@ -191,6 +192,13 @@ pub(in crate::presentation::scene) fn apply_game_action(
                     }
                 }
             }
+            refresh_focused_zoom_minimum_distance(
+                navigation,
+                *display_scale,
+                presentation,
+                body_records,
+                vertical_fov(projection),
+            );
             let current_camera_transform = camera_transform(navigation, presentation);
             let centered_body = camera
                 .viewport_to_world(
@@ -251,6 +259,8 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 })
                 .unwrap_or(10.0);
             let overview_maximum_distance = navigation.overview_max_distance();
+            let bypass_collision_for_minor_moon_focus =
+                wheel_steps > 0.0 && focused_minor_body_id(navigation, presentation).is_some();
             navigation.zoom(
                 system_wheel_steps,
                 anchor_position,
@@ -258,6 +268,7 @@ pub(in crate::presentation::scene) fn apply_game_action(
                 overview_minimum_distance,
                 overview_maximum_distance,
                 body_candidates(presentation),
+                bypass_collision_for_minor_moon_focus,
             );
         }
         GameAction::FocusBody { body_id } => {
