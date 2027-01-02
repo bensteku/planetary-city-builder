@@ -142,11 +142,22 @@ impl NameListCatalog {
         &self,
         target: &NameTarget,
     ) -> Result<Vec<EligibleNameList<'_>>, NameConditionError> {
-        let activation = target.activation().map_err(|message| NameConditionError {
-            location: "naming target".to_owned(),
-            expression: String::new(),
-            message,
-        })?;
+        self.eligible_lists_with_used_entry_ids(target, &BTreeSet::new())
+    }
+
+    pub(super) fn eligible_lists_with_used_entry_ids(
+        &self,
+        target: &NameTarget,
+        used_entry_ids: &BTreeSet<String>,
+    ) -> Result<Vec<EligibleNameList<'_>>, NameConditionError> {
+        let activation =
+            target
+                .activation(used_entry_ids)
+                .map_err(|message| NameConditionError {
+                    location: "naming target".to_owned(),
+                    expression: String::new(),
+                    message,
+                })?;
         self.lists
             .iter()
             .map(|list| evaluate_list(list, target, &activation))

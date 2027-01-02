@@ -1,4 +1,6 @@
-use cel_core::MapActivation;
+use std::collections::BTreeSet;
+
+use cel_core::{MapActivation, Value};
 
 use super::schema::NameObjectKind;
 use crate::universe::model::{BodyKind, BodyRecord};
@@ -55,7 +57,10 @@ impl NameTarget {
         }
     }
 
-    pub(super) fn activation(&self) -> Result<MapActivation, String> {
+    pub(super) fn activation(
+        &self,
+        used_entry_ids: &BTreeSet<String>,
+    ) -> Result<MapActivation, String> {
         self.validate()?;
         let mut activation = MapActivation::new();
         activation.insert("target_object_kind", self.object_kind.as_str());
@@ -93,6 +98,11 @@ impl NameTarget {
             "target_orbit_eccentricity",
             self.orbit_eccentricity,
         );
+        let used_entry_ids = used_entry_ids
+            .iter()
+            .map(|entry_id| Value::from(entry_id.as_str()))
+            .collect::<Vec<_>>();
+        activation.insert("used_entry_ids", used_entry_ids);
         Ok(activation)
     }
 

@@ -6,6 +6,7 @@ pub(super) const VALID_LIST: &str = r#"
   "condition_language": "cel",
   "id": "outer-world-myths",
   "title": "Outer World Myths",
+  "tags": ["Mythological", "Ancient World"],
   "applies_to": {
     "object_kinds": ["body"],
     "body_kinds": ["gas-giant"]
@@ -17,7 +18,6 @@ pub(super) const VALID_LIST: &str = r#"
   ],
   "sections": [
     {
-      "id": "distant",
       "when": "target_has_orbit && target_orbit_semi_major_axis_m > 1.0e12",
       "weight_modifiers": [
         { "when": "target_orbit_eccentricity > 0.2", "factor": 2.0 }

@@ -5,11 +5,17 @@ fn parser_accepts_versioned_cel_name_list() {
     let list = parse_valid_list();
     assert_eq!(list.id(), "outer-world-myths");
     assert_eq!(list.title(), "Outer World Myths");
+    assert_eq!(
+        list.tags().iter().map(String::as_str).collect::<Vec<_>>(),
+        ["mythological", "ancientworld"]
+    );
     assert_eq!(list.list_weight(), 2.0);
     assert_eq!(list.sections().len(), 1);
     assert_eq!(list.sections()[0].entries().len(), 2);
     assert_eq!(list.sections()[0].entries()[0].name(), "Example Name");
     assert_eq!(list.sections()[0].entries()[1].name(), "Second Name");
+    assert_eq!(list.sections()[0].entries()[0].runtime_id(), 1);
+    assert_eq!(list.sections()[0].entries()[0].id(), Some("example-name"));
     assert_eq!(NAME_LIST_SCHEMA_VERSION, 1);
 }
 
@@ -33,10 +39,17 @@ fn parser_rejects_unknown_fields_at_each_schema_level() {
         ),
         (
             VALID_LIST.replace(
-                "\"id\": \"distant\",",
-                "\"id\": \"distant\",\n      \"typo\": true,",
+                "      \"when\": \"target_has_orbit && target_orbit_semi_major_axis_m > 1.0e12\",",
+                "      \"typo\": true,\n      \"when\": \"target_has_orbit && target_orbit_semi_major_axis_m > 1.0e12\",",
             ),
             "unknown field `typo`",
+        ),
+        (
+            VALID_LIST.replace(
+                "      \"when\": \"target_has_orbit && target_orbit_semi_major_axis_m > 1.0e12\",",
+                "      \"id\": \"distant\",\n      \"when\": \"target_has_orbit && target_orbit_semi_major_axis_m > 1.0e12\",",
+            ),
+            "unknown field `id`",
         ),
         (
             VALID_LIST.replace(
@@ -80,6 +93,60 @@ fn parser_rejects_invalid_identifiers_and_duplicate_entry_ids() {
     let error =
         parse_name_list_json("fixture.json", &duplicate_entry).expect_err("duplicate entry");
     assert!(error.message.contains("duplicate entry id `example-name`"));
+}
+
+#[test]
+fn parser_assigns_runtime_ids_when_authored_ids_are_omitted() {
+    let source = VALID_LIST
+        .replace("          \"id\": \"example-name\",\n", "")
+        .replace("          \"id\": \"second-name\",\n", "")
+        .replace("  \"tags\": [\"Mythological\", \"Ancient World\"],\n", "")
+        .replace(
+            "    }\n  ]\n}",
+            "    },\n    {\"entries\":[{\"name\":\"Third Name\",\"weight\":1.0}]}\n  ]\n}",
+        );
+    let list = parse_name_list_json("fixture.json", &source).expect("omitted IDs parse");
+    let entries = list.sections()[0].entries();
+
+    assert!(list.tags().is_empty());
+    assert_eq!(entries[0].id(), None);
+    assert_eq!(entries[0].runtime_id(), 1);
+    assert_eq!(entries[1].id(), None);
+    assert_eq!(entries[1].runtime_id(), 2);
+    assert_eq!(list.sections()[1].entries()[0].runtime_id(), 3);
+}
+
+#[test]
+fn parser_requires_authored_entry_ids_to_be_unique_across_the_list() {
+    let duplicate_id_in_second_section = VALID_LIST.replace(
+        "  \"sections\": [",
+        "  \"sections\": [\n    {\"entries\":[{\"id\":\"example-name\",\"name\":\"Third Name\",\"weight\":1.0}]},",
+    );
+    let error = parse_name_list_json("fixture.json", &duplicate_id_in_second_section)
+        .expect_err("authored IDs are list-unique");
+    assert!(
+        error
+            .message
+            .contains("duplicate entry id `example-name` in list")
+    );
+}
+
+#[test]
+fn parser_normalizes_tags_and_rejects_normalized_duplicates() {
+    let duplicate_tags = VALID_LIST.replace(
+        "\"tags\": [\"Mythological\", \"Ancient World\"],",
+        "\"tags\": [\"Western\", \" west ern \"],",
+    );
+    let error = parse_name_list_json("fixture.json", &duplicate_tags)
+        .expect_err("whitespace and case normalization creates a duplicate");
+    assert!(error.message.contains("duplicate tag `western`"));
+
+    let empty_tag = VALID_LIST.replace(
+        "\"tags\": [\"Mythological\", \"Ancient World\"],",
+        "\"tags\": [\"   \"],",
+    );
+    let error = parse_name_list_json("fixture.json", &empty_tag).expect_err("empty normalized tag");
+    assert!(error.message.contains("tags[0] must be trimmed, nonempty"));
 }
 
 #[test]

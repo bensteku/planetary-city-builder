@@ -14,11 +14,19 @@ fn evaluator_applies_scope_conditions_and_inherited_weight_modifiers() {
 
     assert_eq!(eligible.len(), 1);
     assert_eq!(eligible[0].id, "outer-world-myths");
+    assert_eq!(
+        eligible[0]
+            .tags
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["mythological", "ancientworld"]
+    );
     assert_eq!(eligible[0].weight, 3.0);
     assert_eq!(eligible[0].entries.len(), 2);
-    assert_eq!(eligible[0].entries[0].id, "example-name");
+    assert_eq!(eligible[0].entries[0].id, Some("example-name"));
     assert_eq!(eligible[0].entries[0].weight, 3.0);
-    assert_eq!(eligible[0].entries[1].id, "second-name");
+    assert_eq!(eligible[0].entries[1].id, Some("second-name"));
     assert_eq!(eligible[0].entries[1].weight, 2.0);
 }
 
@@ -82,7 +90,7 @@ fn evaluator_uses_zero_modifiers_to_exclude_lists_and_entries() {
         .expect("conditions evaluate");
     assert_eq!(eligible.len(), 1);
     assert_eq!(eligible[0].entries.len(), 1);
-    assert_eq!(eligible[0].entries[0].id, "second-name");
+    assert_eq!(eligible[0].entries[0].id, Some("second-name"));
 }
 
 #[test]

@@ -11,21 +11,53 @@ fn roman_mythology_asset_loads_and_matches_its_target_kinds() {
         .list("roman-mythology")
         .expect("Roman mythology list is present");
     assert_eq!(list.sections().len(), 9);
+    assert_eq!(
+        list.tags().iter().map(String::as_str).collect::<Vec<_>>(),
+        ["mythological", "roman", "western", "ancient"]
+    );
+    let anglo_list = catalog
+        .list("anglo-western-frontier")
+        .expect("Anglo-American sample list is present");
+    assert_eq!(
+        anglo_list
+            .tags()
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        [
+            "modern",
+            "realistic",
+            "sci-fi",
+            "western",
+            "english",
+            "scottish",
+            "american",
+            "canadian",
+            "australian",
+            "newzealand"
+        ]
+    );
+    assert!(
+        list.sections()
+            .iter()
+            .flat_map(|section| section.entries())
+            .all(|entry| entry.id().is_none())
+    );
 
     let cases = [
-        (NameTarget::system(), "latium"),
-        (NameTarget::body_kind(BodyKind::GasGiant), "ianus"),
-        (NameTarget::body_kind(BodyKind::RockyMoon), "egeria"),
-        (NameTarget::body_kind(BodyKind::IcyMoon), "juturna"),
-        (NameTarget::body_kind(BodyKind::MinorMoon), "lares"),
-        (NameTarget::body_kind(BodyKind::Star), "sol-indiges"),
-        (NameTarget::body_kind(BodyKind::BrownDwarf), "faunus"),
-        (NameTarget::body_kind(BodyKind::WhiteDwarf), "vesta"),
-        (NameTarget::body_kind(BodyKind::NeutronStar), "summanus"),
-        (NameTarget::body_kind(BodyKind::BlackHole), "orcus"),
+        (NameTarget::system(), "Latium"),
+        (NameTarget::body_kind(BodyKind::GasGiant), "Ianus"),
+        (NameTarget::body_kind(BodyKind::RockyMoon), "Egeria"),
+        (NameTarget::body_kind(BodyKind::IcyMoon), "Juturna"),
+        (NameTarget::body_kind(BodyKind::MinorMoon), "Lares"),
+        (NameTarget::body_kind(BodyKind::Star), "Sol Indiges"),
+        (NameTarget::body_kind(BodyKind::BrownDwarf), "Faunus"),
+        (NameTarget::body_kind(BodyKind::WhiteDwarf), "Vesta"),
+        (NameTarget::body_kind(BodyKind::NeutronStar), "Summanus"),
+        (NameTarget::body_kind(BodyKind::BlackHole), "Orcus"),
     ];
 
-    for (target, expected_entry_id) in cases {
+    for (target, expected_name) in cases {
         let eligible = catalog
             .eligible_lists(&target)
             .expect("target conditions evaluate");
@@ -34,8 +66,8 @@ fn roman_mythology_asset_loads_and_matches_its_target_kinds() {
             eligible[0]
                 .entries
                 .iter()
-                .any(|entry| entry.id == expected_entry_id),
-            "target should include entry `{expected_entry_id}`"
+                .any(|entry| entry.name == expected_name),
+            "target should include name `{expected_name}`"
         );
     }
 }

@@ -6,7 +6,7 @@ This document defines version 1 of the editable name-list format and its conditi
 
 The file schema is versioned independently from the naming algorithm and the CEL implementation. A file's `schema_version` describes its JSON structure and weight semantics. `condition_language` identifies the expression syntax.
 
-The starter data set is [Roman Mythology](../../assets/namelists/roman-mythology.json). It uses Roman foundation traditions and Italic/Roman cult names, with separate sections for systems, gas giants, rocky and icy moons, minor moons, and each current stellar `BodyKind`. Stellar sections cover ordinary stars, brown dwarfs, white dwarfs, neutron stars and black holes; MK spectral and luminosity classes are not currently exposed to name-list conditions.
+Bundled examples are [Roman Mythology](../../assets/namelists/roman-mythology.json), with sections for systems, gas giants, moons and stellar kinds, and [Anglo-American Frontier](../../assets/namelists/anglo-western-frontier.json), with historical, maritime and cultural sections.
 
 ## Discovery and validation
 
@@ -24,7 +24,7 @@ Limits in schema version 1:
 - 128 Unicode scalar values per title or name.
 - 2,048 UTF-8 bytes per CEL condition.
 
-Identifiers start with a lowercase ASCII letter and contain only lowercase letters, digits, `.`, `_` or `-`. Titles and names must be trimmed, nonempty, free of control characters and within the length limit. Duplicate displayed names are allowed.
+Identifiers start with a lowercase ASCII letter and contain only lowercase letters, digits, `.`, `_` or `-`. Titles and names must be trimmed, nonempty, free of control characters and within the length limit. Duplicate displayed names are allowed. Tags are normalized by removing all Unicode whitespace and lowercasing; normalized tags must be nonempty and unique within a list.
 
 ## JSON structure
 
@@ -36,6 +36,7 @@ Every field is strict: unknown fields are errors. A minimal list has this shape:
   "condition_language": "cel",
   "id": "outer-world-myths",
   "title": "Outer World Myths",
+  "tags": ["Mythological", "Outer Worlds"],
   "applies_to": {
     "object_kinds": ["body"],
     "body_kinds": ["gas-giant", "icy-moon"]
@@ -45,7 +46,6 @@ Every field is strict: unknown fields are errors. A minimal list has this shape:
   "weight_modifiers": [],
   "sections": [
     {
-      "id": "distant",
       "when": "target_has_orbit && target_orbit_semi_major_axis_m > 1.0e12",
       "weight_modifiers": [
         {
@@ -73,17 +73,17 @@ Every field is strict: unknown fields are errors. A minimal list has this shape:
 | `condition_language` | Required string. Version 1 accepts `cel`. |
 | `id` | Stable, unique catalog ID. |
 | `title` | Human-readable list title. |
+| `tags` | Optional string keywords. Loaded tags have all whitespace removed and are lowercased; duplicates after normalization are errors. |
 | `applies_to.object_kinds` | Required nonempty subset of `system` and `body`. |
 | `applies_to.body_kinds` | Optional subset of current `BodyKind` values. If present, `body` must be included in `object_kinds`; it filters body targets while an explicitly included system target still matches. An empty or omitted array allows every body kind in the chosen object scope. |
 | `list_weight` | Positive finite base weight for choosing this list. Defaults to `1.0`. |
 | `when` | Optional CEL Boolean condition for the whole list. Omitted means true. |
 | `weight_modifiers` | Optional list-level conditional factors applied to `list_weight`. |
-| `sections` | Required nonempty list of named, non-nested regions. |
-| `sections[].id` | Stable ID unique within this list. |
+| `sections` | Required nonempty list of non-nested regions. Sections are identified by their position in the file. |
 | `sections[].when` | Optional CEL Boolean condition for every entry in the section. |
 | `sections[].weight_modifiers` | Optional factors applied to each eligible entry in the section. |
 | `sections[].entries` | Required nonempty entry array. |
-| `entries[].id` | Stable ID unique within its section. |
+| `entries[].id` | Optional author-assigned ID, unique across the list. Use it when conditions need to refer to this entry. |
 | `entries[].name` | Displayed name text. |
 | `entries[].weight` | Required positive finite base entry weight. |
 | `entries[].when` | Optional CEL Boolean condition for this entry. |
@@ -91,7 +91,7 @@ Every field is strict: unknown fields are errors. A minimal list has this shape:
 | `weight_modifiers[].when` | Required CEL Boolean condition. |
 | `weight_modifiers[].factor` | Required finite, nonnegative multiplier. Zero excludes the list or entry when its condition matches. |
 
-At least one section and one entry per section are required. Base list and entry weights must be greater than zero. All condition fields use the same expression environment described below.
+At least one section and one entry per section are required. Base list and entry weights must be greater than zero. The parser assigns each entry a list-local runtime ordinal in document order; these ordinals are temporary and change when entries are inserted or reordered. Conditions must use authored IDs, qualified as `<list-id>/<entry-id>`, rather than runtime ordinals. All condition fields use the same expression environment described below.
 
 ## CEL condition language
 
@@ -112,6 +112,7 @@ The available variables are:
 | `target_has_orbit` | bool | Whether the target has an orbit. |
 | `target_orbit_semi_major_axis_m` | double | Orbital semi-major axis in meters; zero when absent. |
 | `target_orbit_eccentricity` | double | Dimensionless orbital eccentricity; zero when absent. |
+| `used_entry_ids` | list of strings | Qualified authored IDs of entries already selected earlier in this system's naming pass. Entries without authored IDs are not included. |
 
 For optional numeric attributes, guard comparisons with the matching presence variable. For example:
 
@@ -122,7 +123,11 @@ target_has_orbit &&
 target_orbit_semi_major_axis_m > 1.0e12
 ```
 
-Conditions are compiled once during list loading and evaluated against an immutable target snapshot. Runtime expression errors are returned as naming errors; they are not treated as false or true. The evaluator validates that all provided numeric target values are finite.
+Conditions are compiled once during list loading and evaluated against an immutable target snapshot plus the current naming-history snapshot. Runtime expression errors are returned as naming errors; they are not treated as false or true. The evaluator validates that all provided numeric target values are finite.
+
+For example, `!('outer-world-myths/example-name' in used_entry_ids)` is true until that authored entry has been selected. IDs are qualified by the top-level list ID, and explicit entry IDs must be unique across all sections in their list. A literal that does not match an authored ID never appears in `used_entry_ids`.
+
+Standalone catalog eligibility queries evaluate with an empty `used_entry_ids` list. Generation supplies the accumulated history for the current system.
 
 ## Eligibility and weight semantics
 
@@ -130,14 +135,14 @@ For a target, a list is eligible when its typed `applies_to` scope matches, its 
 
 Each matching weight modifier multiplies the weight at its level. Multiple matching modifiers multiply together. List-level modifiers change the list's weight. Section and entry modifiers multiply the entry's weight. A zero result excludes the affected list or entry. Effective weights that overflow to a non-finite value are reported as errors.
 
-Generation chooses an eligible list using the list weights, then an eligible entry within that list using its effective entry weight. This two-stage rule keeps a large list from gaining extra influence merely because it contains more entries. In `unique` mode, entries whose displayed text has already been used within the current system are removed before list weighting; lists with no remaining entries are excluded. `allow_redraws` leaves all eligible entries available on every draw. Uniqueness compares the displayed name text exactly.
+Generation chooses an eligible list using the list weights, then an eligible entry within that list using its effective entry weight. This two-stage rule keeps a large list from gaining extra influence merely because it contains more entries. In `unique` mode, entries whose displayed text has already been used within the current system are removed before list weighting; lists with no remaining entries are excluded. `allow_redraws` leaves all eligible entries available on every draw. Uniqueness compares the displayed name text exactly. Separately, `used_entry_ids` records prior selections with authored IDs under either draw policy; conditions can use it to shape later entries based on source-entry history.
 
-The system is named first, followed by its bodies in canonical generation order. Each target uses an independent RNG stream derived from the system seed, stable system ID, stable target ID and a naming-specific seed domain. This makes name generation deterministic for the same generated target data, catalog data, generation policy and seed, without changing physical generation draws. The application loads the catalog once at startup; edit files and restart to apply changes. The default draw policy is `unique`; after eligible names are exhausted, the target keeps its existing stable-ID placeholder. The `allow_redraws` policy may reuse any eligible name.
+The system is named first, followed by its bodies in canonical generation order. Each target uses an independent RNG stream derived from the system seed, stable system ID, stable target ID and a naming-specific seed domain. Conditions that inspect `used_entry_ids` also depend on this deterministic assignment order. Name generation remains deterministic for the same generated target data, catalog data, generation policy and seed, without changing physical generation draws. The application loads the catalog once at startup; edit files and restart to apply changes. The default draw policy is `unique`; after eligible names are exhausted, the target keeps its existing stable-ID placeholder. The `allow_redraws` policy may reuse any eligible name.
 
 If no list or entry is eligible for a target, the evaluator returns an empty result and generation keeps the stable-ID placeholder.
 
 ## Format evolution and test-bank rule
 
-**Rule:** Every addition or semantic change to this format—including a new field, condition variable, supported CEL operation, scope value, weight rule or fallback behavior—must extend the naming test bank under `src/universe/naming/tests/`. Add positive and negative parser/evaluator cases for the new behavior, including invalid input where applicable. Update this document when the format changes. A schema-version bump requires the project owner's explicit sanction and order; while the game is far from release or a stable beta candidate, incompatible format changes may be developed under the existing version.
+**Rule:** Every addition or semantic change to this format, including a new field, condition variable, supported CEL operation, scope value, weight rule or fallback behavior, must extend the naming test bank under `src/universe/naming/tests/`. Add positive and negative parser/evaluator cases for the new behavior, including invalid input where applicable. Update this document when the format changes. Keep in-development format edits under the current version; a version bump requires the project owner's explicit request.
 
 Keep the CEL runtime behind the naming module. The serialized contract is this document's schema and declared target variables, not a crate-specific Rust type or AST representation.

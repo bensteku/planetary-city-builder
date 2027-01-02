@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use super::document::{ConditionLanguage, NameListDocument};
 use super::validation::{
-    compile_modifiers, compile_optional_condition, condition_location, validate_identifier,
-    validate_positive_weight, validate_text,
+    compile_modifiers, compile_optional_condition, condition_location, normalize_tag,
+    validate_identifier, validate_positive_weight, validate_text,
 };
 use super::*;
 pub fn compile_document(
@@ -22,6 +22,18 @@ pub fn compile_document(
     }
     validate_identifier("id", &document.id)?;
     validate_text("title", &document.title)?;
+    let mut tags = Vec::with_capacity(document.tags.len());
+    let mut normalized_tags = BTreeSet::new();
+    for (index, source_tag) in document.tags.into_iter().enumerate() {
+        let tag = normalize_tag(&source_tag);
+        validate_text(&format!("tags[{index}]"), &tag)?;
+        if !normalized_tags.insert(tag.clone()) {
+            return Err(format!(
+                "duplicate tag `{tag}` after whitespace removal and lowercasing"
+            ));
+        }
+        tags.push(tag);
+    }
     document.applies_to.validate()?;
     validate_positive_weight("list_weight", document.list_weight)?;
     if document.sections.is_empty() {
@@ -48,17 +60,15 @@ pub fn compile_document(
         None,
     )?;
 
-    let mut section_ids = BTreeSet::new();
+    let mut entry_ids = BTreeSet::new();
     let mut entry_count = 0;
     let mut sections = Vec::with_capacity(document.sections.len());
-    for section in document.sections {
-        validate_identifier("section id", &section.id)?;
-        if !section_ids.insert(section.id.clone()) {
-            return Err(format!("duplicate section id `{}`", section.id));
-        }
+    for (section_index, section) in document.sections.into_iter().enumerate() {
+        let section_label = format!("#{}", section_index + 1);
         if section.entries.is_empty() {
-            return Err(format!("section `{}` must contain an entry", section.id));
+            return Err(format!("section {section_label} must contain an entry"));
         }
+        let first_runtime_id = entry_count + 1;
         entry_count += section.entries.len();
         if entry_count > MAX_NAME_LIST_ENTRIES {
             return Err(format!(
@@ -66,42 +76,43 @@ pub fn compile_document(
             ));
         }
 
-        let section_id = section.id;
         let section_when = compile_optional_condition(
             compiler,
             section.when,
-            condition_location(source_name, &list_id, Some(&section_id), None, "when"),
+            condition_location(source_name, &list_id, Some(&section_label), None, "when"),
         )?;
         let section_modifiers = compile_modifiers(
             compiler,
             section.weight_modifiers,
             source_name,
             &list_id,
-            Some(&section_id),
+            Some(&section_label),
             None,
         )?;
 
-        let mut entry_ids = BTreeSet::new();
         let mut entries = Vec::with_capacity(section.entries.len());
-        for entry in section.entries {
-            validate_identifier("entry id", &entry.id)?;
-            if !entry_ids.insert(entry.id.clone()) {
-                return Err(format!(
-                    "duplicate entry id `{}` in section `{section_id}`",
-                    entry.id
-                ));
+        for (entry_index, entry) in section.entries.into_iter().enumerate() {
+            if let Some(id) = entry.id.as_deref() {
+                validate_identifier("entry id", id)?;
+                if !entry_ids.insert(id.to_owned()) {
+                    return Err(format!("duplicate entry id `{id}` in list `{list_id}`"));
+                }
             }
             validate_text("entry name", &entry.name)?;
             validate_positive_weight("entry weight", entry.weight)?;
-            let entry_id = entry.id;
+            let runtime_id = (first_runtime_id + entry_index) as u32;
+            let entry_label = entry.id.as_ref().map_or_else(
+                || format!("#{}", entry_index + 1),
+                |id| format!("#{} (id `{id}`)", entry_index + 1),
+            );
             let entry_when = compile_optional_condition(
                 compiler,
                 entry.when,
                 condition_location(
                     source_name,
                     &list_id,
-                    Some(&section_id),
-                    Some(&entry_id),
+                    Some(&section_label),
+                    Some(&entry_label),
                     "when",
                 ),
             )?;
@@ -110,11 +121,12 @@ pub fn compile_document(
                 entry.weight_modifiers,
                 source_name,
                 &list_id,
-                Some(&section_id),
-                Some(&entry_id),
+                Some(&section_label),
+                Some(&entry_label),
             )?;
             entries.push(NameEntry {
-                id: entry_id,
+                id: entry.id,
+                runtime_id,
                 name: entry.name,
                 weight: entry.weight,
                 when: entry_when,
@@ -122,7 +134,6 @@ pub fn compile_document(
             });
         }
         sections.push(NameListSection {
-            id: section_id,
             when: section_when,
             weight_modifiers: section_modifiers,
             entries,
@@ -132,6 +143,7 @@ pub fn compile_document(
     Ok(NameList {
         id: list_id,
         title: document.title,
+        tags,
         scope: document.applies_to,
         list_weight: document.list_weight,
         when,

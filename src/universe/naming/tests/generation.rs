@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -27,7 +27,7 @@ fn catalog(scope: &str, list_weight: f64, entry_weights: &[f64]) -> NameListCata
           "title":"Test Names",
           "applies_to":{{"object_kinds":["{scope}"]}},
           "list_weight":{list_weight},
-          "sections":[{{"id":"all","entries":[{entries}]}}]
+          "sections":[{{"entries":[{entries}]}}]
         }}"#
     );
     NameListCatalog::from_json_documents([("generation-test.json".to_owned(), document)])
@@ -87,10 +87,11 @@ fn unique_draws_stop_when_all_display_names_are_used() {
         &NameTarget::system(),
         NameDrawPolicy::Unique,
         &used,
+        &BTreeSet::new(),
         &mut rng,
     )
     .expect("valid conditions evaluate");
-    assert_eq!(result, None);
+    assert_eq!(result.map(|selection| selection.name), None);
 }
 
 #[test]
@@ -104,10 +105,11 @@ fn redraw_policy_keeps_candidates_available_after_they_were_drawn() {
         &NameTarget::system(),
         NameDrawPolicy::AllowRedraws,
         &used,
+        &BTreeSet::new(),
         &mut rng,
     )
     .expect("valid conditions evaluate");
-    assert_eq!(result, Some("Name 0"));
+    assert_eq!(result.map(|selection| selection.name), Some("Name 0"));
 }
 
 #[test]
@@ -118,7 +120,7 @@ fn unique_generation_keeps_id_names_after_the_catalog_is_exhausted() {
       "id":"one-name",
       "title":"One Name",
       "applies_to":{"object_kinds":["system","body"]},
-      "sections":[{"id":"all","entries":[{"id":"only","name":"Only Name","weight":1.0}]}]
+      "sections":[{"entries":[{"id":"only","name":"Only Name","weight":1.0}]}]
     }"#;
     let catalog =
         NameListCatalog::from_json_documents([("one-name.json".to_owned(), document.to_owned())])
@@ -148,6 +150,37 @@ fn unique_generation_keeps_id_names_after_the_catalog_is_exhausted() {
             .map(String::as_str)
             .collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn authored_entry_ids_are_available_to_later_draw_conditions() {
+    let document = r#"{
+      "schema_version":1,
+      "condition_language":"cel",
+      "id":"history-test",
+      "title":"History Test",
+      "applies_to":{"object_kinds":["system","body"]},
+      "sections":[{"entries":[
+        {"id":"reserved","name":"Reserved","weight":1.0,"when":"target_object_kind == 'system' || !('history-test/reserved' in used_entry_ids)"},
+        {"id":"fallback","name":"Fallback","weight":1.0,"when":"target_object_kind == 'body'"}
+      ]}]
+    }"#;
+    let catalog = NameListCatalog::from_json_documents([(
+        "history-test.json".to_owned(),
+        document.to_owned(),
+    )])
+    .expect("history-aware catalog is valid");
+    let mut config = GenerationConfig::default();
+    config.overrides.star_count = Some(CountRange::new(1, 1));
+    config.overrides.planet_count = Some(CountRange::new(1, 1));
+    config.minor_moons.count_per_planet = CountRange::new(0, 0);
+
+    let system = generate_system_with_name_catalog(SystemId(41), 991, &config, &catalog)
+        .expect("history-aware names generate");
+
+    assert_eq!(system.name, "Reserved");
+    assert!(system.bodies.iter().any(|body| body.name == "Fallback"));
+    assert!(system.bodies.iter().all(|body| body.name != "Reserved"));
 }
 
 #[test]

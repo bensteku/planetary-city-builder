@@ -63,6 +63,7 @@ fn condition_env() -> Env {
         .with_variable("target_has_orbit", CelType::Bool)
         .with_variable("target_orbit_semi_major_axis_m", CelType::Double)
         .with_variable("target_orbit_eccentricity", CelType::Double)
+        .with_variable("used_entry_ids", CelType::list(CelType::String))
 }
 
 pub(super) struct CompiledCondition {

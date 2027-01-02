@@ -9,6 +9,8 @@ pub struct NameListDocument {
     pub condition_language: ConditionLanguage,
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub applies_to: NameScope,
     #[serde(default = "default_weight")]
     pub list_weight: f64,
@@ -28,7 +30,6 @@ pub enum ConditionLanguage {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NameListSectionDocument {
-    pub id: String,
     #[serde(default)]
     pub when: Option<String>,
     #[serde(default)]
@@ -39,7 +40,8 @@ pub struct NameListSectionDocument {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NameEntryDocument {
-    pub id: String,
+    #[serde(default)]
+    pub id: Option<String>,
     pub name: String,
     pub weight: f64,
     #[serde(default)]

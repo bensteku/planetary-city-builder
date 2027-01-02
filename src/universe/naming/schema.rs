@@ -73,6 +73,7 @@ impl NameScope {
 pub struct NameList {
     pub(super) id: String,
     pub(super) title: String,
+    pub(super) tags: Vec<String>,
     pub(super) scope: NameScope,
     pub(super) list_weight: f64,
     pub(super) when: Option<CompiledCondition>,
@@ -87,6 +88,10 @@ impl NameList {
 
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    pub fn tags(&self) -> &[String] {
+        &self.tags
     }
 
     pub fn scope(&self) -> &NameScope {
@@ -104,17 +109,12 @@ impl NameList {
 
 #[derive(Debug)]
 pub struct NameListSection {
-    pub(super) id: String,
     pub(super) when: Option<CompiledCondition>,
     pub(super) weight_modifiers: Vec<NameWeightModifier>,
     pub(super) entries: Vec<NameEntry>,
 }
 
 impl NameListSection {
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
     pub fn entries(&self) -> &[NameEntry] {
         &self.entries
     }
@@ -122,7 +122,8 @@ impl NameListSection {
 
 #[derive(Debug)]
 pub struct NameEntry {
-    pub(super) id: String,
+    pub(super) id: Option<String>,
+    pub(super) runtime_id: u32,
     pub(super) name: String,
     pub(super) weight: f64,
     pub(super) when: Option<CompiledCondition>,
@@ -130,8 +131,12 @@ pub struct NameEntry {
 }
 
 impl NameEntry {
-    pub fn id(&self) -> &str {
-        &self.id
+    pub fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    pub fn runtime_id(&self) -> u32 {
+        self.runtime_id
     }
 
     pub fn name(&self) -> &str {

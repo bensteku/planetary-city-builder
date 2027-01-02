@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -24,6 +24,7 @@ pub(crate) fn assign_generated_names(
     policy: NameDrawPolicy,
 ) -> Result<(), NameConditionError> {
     let mut used_names = HashSet::new();
+    let mut used_entry_ids = BTreeSet::new();
     if policy == NameDrawPolicy::Unique {
         used_names.insert(system_name.clone());
         used_names.extend(bodies.iter().map(|body| body.name.clone()));
@@ -34,16 +35,20 @@ pub(crate) fn assign_generated_names(
     if policy == NameDrawPolicy::Unique {
         used_names.remove(&system_placeholder);
     }
-    if let Some(name) = choose_name(
+    if let Some(selection) = choose_name(
         catalog,
         &NameTarget::system(),
         policy,
         &used_names,
+        &used_entry_ids,
         &mut system_rng,
     )? {
-        *system_name = name.to_owned();
+        *system_name = selection.name.to_owned();
         if policy == NameDrawPolicy::Unique {
-            used_names.insert(name.to_owned());
+            used_names.insert(selection.name.to_owned());
+        }
+        if let Some(entry_id) = selection.qualified_entry_id {
+            used_entry_ids.insert(entry_id);
         }
     } else if policy == NameDrawPolicy::Unique {
         used_names.insert(system_placeholder);
@@ -55,16 +60,20 @@ pub(crate) fn assign_generated_names(
         if policy == NameDrawPolicy::Unique {
             used_names.remove(&body_placeholder);
         }
-        if let Some(name) = choose_name(
+        if let Some(selection) = choose_name(
             catalog,
             &NameTarget::from_body(body),
             policy,
             &used_names,
+            &used_entry_ids,
             &mut rng,
         )? {
-            body.name = name.to_owned();
+            body.name = selection.name.to_owned();
             if policy == NameDrawPolicy::Unique {
-                used_names.insert(name.to_owned());
+                used_names.insert(selection.name.to_owned());
+            }
+            if let Some(entry_id) = selection.qualified_entry_id {
+                used_entry_ids.insert(entry_id);
             }
         } else if policy == NameDrawPolicy::Unique {
             used_names.insert(body_placeholder);
@@ -78,9 +87,10 @@ pub(super) fn choose_name<'a>(
     target: &NameTarget,
     policy: NameDrawPolicy,
     used_names: &HashSet<String>,
+    used_entry_ids: &BTreeSet<String>,
     rng: &mut ChaCha8Rng,
-) -> Result<Option<&'a str>, NameConditionError> {
-    let eligible = catalog.eligible_lists(target)?;
+) -> Result<Option<NameSelection<'a>>, NameConditionError> {
+    let eligible = catalog.eligible_lists_with_used_entry_ids(target, used_entry_ids)?;
     let candidate_lists: Vec<_> = eligible
         .iter()
         .filter(|list| {
@@ -103,7 +113,17 @@ pub(super) fn choose_name<'a>(
         .filter(|entry| policy == NameDrawPolicy::AllowRedraws || !used_names.contains(entry.name))
         .collect();
     let entry_index = weighted_index(&candidate_entries, |entry| entry.weight, rng);
-    Ok(Some(candidate_entries[entry_index].name))
+    let entry = candidate_entries[entry_index];
+    let qualified_entry_id = entry.id.map(|entry_id| format!("{}/{}", list.id, entry_id));
+    Ok(Some(NameSelection {
+        name: entry.name,
+        qualified_entry_id,
+    }))
+}
+
+pub(super) struct NameSelection<'a> {
+    pub name: &'a str,
+    pub qualified_entry_id: Option<String>,
 }
 
 pub(super) fn weighted_index<T>(

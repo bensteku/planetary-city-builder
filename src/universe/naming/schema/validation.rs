@@ -16,8 +16,8 @@ pub(super) fn compile_modifiers(
     modifiers: Vec<WeightModifierDocument>,
     source_name: &str,
     list_id: &str,
-    section_id: Option<&str>,
-    entry_id: Option<&str>,
+    section_label: Option<&str>,
+    entry_label: Option<&str>,
 ) -> Result<Vec<NameWeightModifier>, String> {
     modifiers
         .into_iter()
@@ -31,8 +31,8 @@ pub(super) fn compile_modifiers(
             let location = condition_location(
                 source_name,
                 list_id,
-                section_id,
-                entry_id,
+                section_label,
+                entry_label,
                 &format!("weight_modifiers[{index}].when"),
             );
             let when = compiler.compile(&modifier.when, location)?;
@@ -47,16 +47,16 @@ pub(super) fn compile_modifiers(
 pub(super) fn condition_location(
     source_name: &str,
     list_id: &str,
-    section_id: Option<&str>,
-    entry_id: Option<&str>,
+    section_label: Option<&str>,
+    entry_label: Option<&str>,
     field: &str,
 ) -> String {
     let mut location = format!("{source_name} list `{list_id}`");
-    if let Some(section_id) = section_id {
-        location.push_str(&format!(" section `{section_id}`"));
+    if let Some(section_label) = section_label {
+        location.push_str(&format!(" section {section_label}"));
     }
-    if let Some(entry_id) = entry_id {
-        location.push_str(&format!(" entry `{entry_id}`"));
+    if let Some(entry_label) = entry_label {
+        location.push_str(&format!(" entry {entry_label}"));
     }
     location.push_str(&format!(" field `{field}`"));
     location
@@ -91,6 +91,14 @@ pub(super) fn validate_text(field: &str, value: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+pub(super) fn normalize_tag(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 pub(super) fn validate_positive_weight(field: &str, weight: f64) -> Result<(), String> {

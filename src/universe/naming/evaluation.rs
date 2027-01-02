@@ -8,13 +8,17 @@ use super::target::NameTarget;
 pub struct EligibleNameList<'a> {
     pub id: &'a str,
     pub title: &'a str,
+    pub tags: &'a [String],
     pub weight: f64,
     pub entries: Vec<EligibleNameEntry<'a>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EligibleNameEntry<'a> {
-    pub id: &'a str,
+    /// Optional stable identifier supplied by the list author.
+    pub id: Option<&'a str>,
+    /// Parser-assigned, list-local ordinal. It is not stable across list edits.
+    pub runtime_id: u32,
     pub name: &'a str,
     pub weight: f64,
 }
@@ -41,15 +45,16 @@ pub(super) fn evaluate_list<'a>(
     }
 
     let mut entries = Vec::new();
-    for section in &list.sections {
+    for (section_index, section) in list.sections.iter().enumerate() {
         if !condition_matches(section.when.as_ref(), activation)? {
             continue;
         }
+        let section_label = format!("#{}", section_index + 1);
         let section_weight = apply_modifiers(
             1.0,
             &section.weight_modifiers,
             activation,
-            &format!("list `{}` section `{}` weight", list.id, section.id),
+            &format!("list `{}` section {section_label} weight", list.id),
         )?;
         if section_weight == 0.0 {
             continue;
@@ -58,21 +63,25 @@ pub(super) fn evaluate_list<'a>(
             if !condition_matches(entry.when.as_ref(), activation)? {
                 continue;
             }
+            let entry_label = entry.id.as_ref().map_or_else(
+                || format!("#{}", entry.runtime_id),
+                |id| format!("#{} (`{id}`)", entry.runtime_id),
+            );
             let entry_weight = apply_modifiers(
                 entry.weight,
                 &entry.weight_modifiers,
                 activation,
                 &format!(
-                    "list `{}` section `{}` entry `{}` weight",
-                    list.id, section.id, entry.id
+                    "list `{}` section {section_label} entry {entry_label} weight",
+                    list.id
                 ),
             )?;
             let effective_weight = section_weight * entry_weight;
             if !effective_weight.is_finite() {
                 return Err(NameConditionError {
                     location: format!(
-                        "list `{}` section `{}` entry `{}`",
-                        list.id, section.id, entry.id
+                        "list `{}` section {section_label} entry {entry_label}",
+                        list.id
                     ),
                     expression: String::new(),
                     message: "effective entry weight overflowed".to_owned(),
@@ -80,7 +89,8 @@ pub(super) fn evaluate_list<'a>(
             }
             if effective_weight > 0.0 {
                 entries.push(EligibleNameEntry {
-                    id: &entry.id,
+                    id: entry.id.as_deref(),
+                    runtime_id: entry.runtime_id,
                     name: &entry.name,
                     weight: effective_weight,
                 });
@@ -94,6 +104,7 @@ pub(super) fn evaluate_list<'a>(
     Ok(Some(EligibleNameList {
         id: &list.id,
         title: &list.title,
+        tags: &list.tags,
         weight: list_weight,
         entries,
     }))
