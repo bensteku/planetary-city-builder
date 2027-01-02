@@ -4,14 +4,20 @@
         "inspectable",
         "Jacobians",
         "Keplerian",
+        "Laurentia",
         "MNRAS",
         "ovaloid",
         "periapsis",
         "prograde",
         "semiaxes",
         "semimajor",
+        "Slessor",
         "unprofiled",
         "unringed",
         "WESL"
-    ]
+    ],
+    "cSpell.enabledFileTypes": {
+        "*": false,
+        "markdown": true,
+    },
 }
