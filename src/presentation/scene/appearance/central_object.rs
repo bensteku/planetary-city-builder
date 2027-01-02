@@ -12,6 +12,7 @@ pub(in crate::presentation) use marker_inputs::{
 };
 
 pub(in crate::presentation) const CENTRAL_OBJECT_PRESENTATION_VERSION: u32 = 1;
+const CENTRAL_OBJECT_PRESENTATION_SEED_DOMAIN_ID: u32 = 1;
 
 const NEUTRON_STAR_COLOR_MIN_TEMPERATURE_K: f64 = 100_000.0;
 const NEUTRON_STAR_COLOR_MAX_TEMPERATURE_K: f64 = 2_000_000.0;
@@ -151,7 +152,11 @@ pub(in crate::presentation) fn central_object_presentation_input(
     Some(CentralObjectPresentationInput {
         kind: body.kind,
         profile_version: CENTRAL_OBJECT_PRESENTATION_VERSION,
-        profile_seed: surface_seed(system_seed, body.id, CENTRAL_OBJECT_PRESENTATION_VERSION),
+        profile_seed: surface_seed(
+            system_seed,
+            body.id,
+            CENTRAL_OBJECT_PRESENTATION_SEED_DOMAIN_ID,
+        ),
         mass_kg: body.mass_kg,
         physical_radius_m: body.radius_m,
         intrinsic_luminosity_w,

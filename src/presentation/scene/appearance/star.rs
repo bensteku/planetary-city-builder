@@ -8,6 +8,7 @@ use crate::universe::{
 use bevy::prelude::Color;
 
 const STAR_PRESENTATION_VERSION: u32 = 1;
+const STAR_PRESENTATION_SEED_DOMAIN_ID: u32 = 1;
 const MIN_PLANCKIAN_TEMPERATURE_K: f64 = 1_667.0;
 const MAX_PLANCKIAN_TEMPERATURE_K: f64 = 25_000.0;
 
@@ -53,7 +54,7 @@ pub(in crate::presentation) fn star_presentation_input(
         effective_temperature_k.clamp(MIN_PLANCKIAN_TEMPERATURE_K, MAX_PLANCKIAN_TEMPERATURE_K);
     let derived_mk_class =
         approximate_stellar_classification(body.mass_kg, body.radius_m, luminosity_w);
-    let appearance_seed = surface_seed(system_seed, body.id, STAR_PRESENTATION_VERSION);
+    let appearance_seed = surface_seed(system_seed, body.id, STAR_PRESENTATION_SEED_DOMAIN_ID);
     let visual_profile = StarVisualProfile::from_star(
         appearance_seed,
         body.mass_kg,

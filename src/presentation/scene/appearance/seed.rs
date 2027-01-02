@@ -3,7 +3,7 @@ use crate::universe::{BodyId, BodyPath};
 pub(in crate::presentation::scene::appearance) fn surface_seed(
     system_seed: u64,
     body_id: BodyId,
-    version: u32,
+    seed_domain_id: u32,
 ) -> u64 {
     let path_key = match body_id.path {
         BodyPath::Star => 0x11,
@@ -22,7 +22,7 @@ pub(in crate::presentation::scene::appearance) fn surface_seed(
         system_seed
             ^ body_id.system.0.rotate_left(19)
             ^ path_key.rotate_left(37)
-            ^ u64::from(version).rotate_left(53),
+            ^ u64::from(seed_domain_id).rotate_left(53),
     )
 }
 

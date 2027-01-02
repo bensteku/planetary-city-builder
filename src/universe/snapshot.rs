@@ -11,7 +11,7 @@ use super::{
 
 mod habitability;
 
-pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 9;
+pub const GENERATED_SYSTEM_SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 
 /// A durable, presentation-independent snapshot of one generated system.
 ///
@@ -134,8 +134,7 @@ impl GeneratedSystemSnapshot {
                     body.id
                 )));
             }
-            if self.system.generator_version >= 16
-                && matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant)
+            if matches!(body.kind, BodyKind::RockyPlanet | BodyKind::GasGiant)
                 && body.major_moon_population.is_none()
             {
                 return Err(GeneratedSystemSnapshotError::InvalidSystem(format!(

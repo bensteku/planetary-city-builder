@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 1,
   "scenario_id": "star-like-black-hole-accretion-disk-no-visible-companion-physical",
   "steps": [
     {

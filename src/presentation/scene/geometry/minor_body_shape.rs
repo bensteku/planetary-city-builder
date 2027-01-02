@@ -7,14 +7,13 @@ use std::collections::HashMap;
 use crate::universe::{MINOR_BODY_SHAPE_GENERATOR_VERSION, MinorBodyShapeDescriptor};
 
 #[cfg(feature = "dev-control")]
-use super::minor_body_shape_v2::{
-    axis_scales as v2_morphology_axis_scales,
-    feature_axis_body_local as v2_feature_axis_body_local, morphology_name as v2_morphology_name,
+use super::minor_body_shape_profile::{
+    axis_scales, feature_axis_body_local, morphology_name as profile_morphology_name,
 };
 use super::{
     minor_body_interaction_envelope::{MinorBodyInteractionEnvelope, fit_spin_invariant_envelope},
     minor_body_mesh::MINOR_BODY_LOD_LEVEL_COUNT,
-    minor_body_shape_v2::MinorBodyShapeProfile,
+    minor_body_shape_profile::MinorBodyShapeProfile,
 };
 
 const FIRST_LOD_SUBDIVISION: u32 = 1;
@@ -159,7 +158,7 @@ pub(in crate::presentation) fn morphology_name(
     descriptor: MinorBodyShapeDescriptor,
 ) -> Option<&'static str> {
     match descriptor.generator_version {
-        MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(v2_morphology_name(descriptor.seed)),
+        MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(profile_morphology_name(descriptor.seed)),
         _ => None,
     }
 }
@@ -169,7 +168,7 @@ pub(in crate::presentation) fn morphology_axis_scales(
     descriptor: MinorBodyShapeDescriptor,
 ) -> Option<[f32; 3]> {
     match descriptor.generator_version {
-        MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(v2_morphology_axis_scales(descriptor.seed)),
+        MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(axis_scales(descriptor.seed)),
         _ => None,
     }
 }
@@ -179,7 +178,7 @@ pub(in crate::presentation) fn morphology_feature_axis_body_local(
     descriptor: MinorBodyShapeDescriptor,
 ) -> Option<[f32; 3]> {
     match descriptor.generator_version {
-        MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(v2_feature_axis_body_local(descriptor.seed)),
+        MINOR_BODY_SHAPE_GENERATOR_VERSION => Some(feature_axis_body_local(descriptor.seed)),
         _ => None,
     }
 }
@@ -297,7 +296,7 @@ mod tests {
         assert!(sample.normal.is_finite());
         assert!(
             ShapeGenerator::new(MinorBodyShapeDescriptor {
-                generator_version: 1,
+                generator_version: 2,
                 seed,
             })
             .is_none()

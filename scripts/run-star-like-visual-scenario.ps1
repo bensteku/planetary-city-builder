@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:RpcId = 0
-$schemaVersion = 5
+$schemaVersion = 1
 $scenario = Get-Content -LiteralPath (Resolve-Path $ScenarioPath).Path -Raw | ConvertFrom-Json
 
 if ($scenario.schema_version -ne $schemaVersion) {

@@ -8,7 +8,7 @@ use super::{StarfieldFixture, generate_starfield_fixtures};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-pub const STARFIELD_GENERATOR_VERSION: u32 = 3;
+pub const STARFIELD_GENERATOR_VERSION: u32 = 1;
 pub const STARFIELD_POPULATION_FIT_VERSION: u32 = population_fit::STARFIELD_POPULATION_FIT_VERSION;
 /// Hard ceiling for generated records; visual candidate culling has a separate later budget.
 pub const MAX_STARFIELD_SOURCE_COUNT: u32 = 1_000_000;
@@ -50,8 +50,8 @@ impl StarfieldDistanceRangeM {
     }
 }
 
-/// Required global-generation inputs. The population fit is immutable and versioned; only its
-/// radial envelope and the world-specific placement/population size are generation inputs.
+/// Required global-generation inputs. The population fit has its own version; its radial envelope
+/// and world-specific placement and population size are generation inputs as well.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StarfieldGenerationSettings {

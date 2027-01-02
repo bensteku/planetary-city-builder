@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const RING_PROFILE_VERSION: u32 = 2;
+pub const RING_PROFILE_VERSION: u32 = 1;
 /// Maximum number of generated gaps retained by one ring profile.
 pub const MAX_RING_GAPS: u8 = 4;
 

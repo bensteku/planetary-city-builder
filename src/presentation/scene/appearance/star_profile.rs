@@ -1,7 +1,7 @@
 use super::seed::{AppearanceRandom, mix_seed};
 use crate::universe::{SOLAR_MASS_KG, SOLAR_RADIUS_M};
 
-pub(in crate::presentation) const STAR_VISUAL_PROFILE_VERSION: u32 = 2;
+pub(in crate::presentation) const STAR_VISUAL_PROFILE_VERSION: u32 = 1;
 const STAR_PROFILE_SEED_SALT: u64 = 0x3c6e_f372_fe94_f82b;
 const SOLAR_EFFECTIVE_TEMPERATURE_K: f64 = 5_772.0;
 const SOLAR_ROTATION_PERIOD_DAYS: f64 = 25.0;

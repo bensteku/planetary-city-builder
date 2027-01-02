@@ -17,6 +17,11 @@ M1 is closed. Treat the owner's current task as the authorization for active wor
 - Design for bounded memory and work, parallel processing where beneficial, and spatial/temporal abstraction. Performance is a foundational constraint: profile representative release workloads before claiming gains, avoid unnecessary hot-path allocations/copies/synchronization, and report measured costs and limits.
 - Prefer safe Rust. Justify and obtain owner approval for `unsafe`, engine forks or major dependencies.
 
+## Version markers
+
+- The project owner must explicitly sanction and order any version bump for a game-owned version marker, including generated content, algorithms, data formats, presentation profiles, and command or debug protocols. Until the game approaches release or a stable beta candidate, their algorithms, procedures, tuning data, concrete content, and contracts may be freely edited under their existing version; do not bump versions automatically to preserve compatibility with in-development output.
+- Keep the [versioned-content register](docs/versioned-content.md) aligned with the code and project-owned fixtures. Add newly versioned behavior or formats there and update it when the owner orders a version change. Rust, Bevy, dependency, and package release versions follow their own pinning and release policies.
+
 ## Feature actions, debug control and inspection
 
 For every feature, expose every supported feature-level action and state manipulation, and every feature-level data/state query, through the shared typed action/query contract and the optional debug HTTP interface. This applies to new features as well as primary flows; do not leave supported operations or state accessible only through the in-game UI. Ordinary controls, offline scenarios and live commands must use the same validation and behavior. Do not provide script-only mutation paths.

@@ -34,7 +34,7 @@ const STARFIELD_DATA_DOMAIN_VERSION: u32 = 1;
 
 /// Version of the generated system-position distribution. It changes independently from the
 /// system-ID, system-content, playable-region and starfield seed streams.
-pub const SYSTEM_POSITION_DISTRIBUTION_VERSION: u32 = 4;
+pub const SYSTEM_POSITION_DISTRIBUTION_VERSION: u32 = 1;
 /// Dimensionless X, Y, Z semi-axis ratios applied to the configured playable radius in meters.
 /// X is the long axis, Y is intermediate, and Z is the flattened axis in region-local space.
 pub const SYSTEM_POSITION_SEMI_AXIS_FACTORS: [f64; 3] = [1.0, 0.72, 0.48];

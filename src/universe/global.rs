@@ -29,7 +29,7 @@ pub use generation::{
     system_position_distribution_rotation,
 };
 
-pub const GLOBAL_UNIVERSE_GENERATOR_VERSION: u32 = 2;
+pub const GLOBAL_UNIVERSE_GENERATOR_VERSION: u32 = 1;
 /// Default development population used when the application starts; change this to retune startup.
 pub const DEFAULT_GLOBAL_SYSTEM_COUNT: u32 = 32;
 /// Application-wide catalog ceiling, enforced before global generation allocates population data.

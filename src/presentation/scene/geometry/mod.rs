@@ -3,7 +3,7 @@ mod minor_body_interaction_envelope;
 mod minor_body_mesh;
 mod minor_body_shape;
 mod minor_body_shape_noise;
-mod minor_body_shape_v2;
+mod minor_body_shape_profile;
 mod orbit;
 mod orbit_tessellation;
 mod pulsar_beams;
@@ -24,7 +24,7 @@ pub(in crate::presentation) use minor_body_shape::{
     morphology_name as minor_body_shape_morphology,
 };
 #[cfg(feature = "dev-control")]
-pub(in crate::presentation) use minor_body_shape_v2::MINOR_BODY_SHAPE_TUNING;
+pub(in crate::presentation) use minor_body_shape_profile::MINOR_BODY_SHAPE_TUNING;
 pub(in crate::presentation::scene) use orbit::orbit_color;
 pub(in crate::presentation::scene) use orbit_tessellation::{
     adaptive_orbit_path_points, localize_orbit_path_point,

@@ -4,7 +4,7 @@
 
 ```json
 {
-  "schema_version": 8,
+  "schema_version": 1,
   "marker_start": 0,
   "marker_count": 32
 }

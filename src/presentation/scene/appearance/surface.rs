@@ -7,11 +7,14 @@ use super::{
 use crate::universe::{BodyKind, BodyRecord, GasGiantAppearanceSettings};
 use bevy::prelude::*;
 
-pub(in crate::presentation::scene) const SURFACE_APPEARANCE_VERSION: u32 = 3;
-const GAS_GIANT_APPEARANCE_VERSION: u32 = 30;
+pub(in crate::presentation::scene) const SURFACE_APPEARANCE_VERSION: u32 = 1;
+const GAS_GIANT_APPEARANCE_VERSION: u32 = 1;
 const BROWN_DWARF_APPEARANCE_VERSION: u32 = 1;
-const GAS_GIANT_BASE_APPEARANCE_VERSION: u32 = 19;
-const GAS_GIANT_STORM_DYNAMICS_APPEARANCE_VERSION: u32 = 21;
+const SURFACE_APPEARANCE_SEED_DOMAIN_ID: u32 = 3;
+const GAS_GIANT_APPEARANCE_SEED_DOMAIN_ID: u32 = 30;
+const BROWN_DWARF_APPEARANCE_SEED_DOMAIN_ID: u32 = 1;
+const GAS_GIANT_BASE_SEED_DOMAIN_ID: u32 = 19;
+const GAS_GIANT_STORM_DYNAMICS_SEED_DOMAIN_ID: u32 = 21;
 const GAS_GIANT_STORM_DYNAMICS_SEED_SALT: u64 = 0x6a29_3c87_f054_b1de;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -66,7 +69,12 @@ pub(in crate::presentation::scene) fn surface_appearance(
         BodyKind::BrownDwarf => BROWN_DWARF_APPEARANCE_VERSION,
         _ => SURFACE_APPEARANCE_VERSION,
     };
-    let base_seed = surface_seed(system_seed, body.id, version);
+    let seed_domain_id = match body.kind {
+        BodyKind::GasGiant => GAS_GIANT_APPEARANCE_SEED_DOMAIN_ID,
+        BodyKind::BrownDwarf => BROWN_DWARF_APPEARANCE_SEED_DOMAIN_ID,
+        _ => SURFACE_APPEARANCE_SEED_DOMAIN_ID,
+    };
+    let base_seed = surface_seed(system_seed, body.id, seed_domain_id);
     let seed = if body.kind == BodyKind::MinorMoon {
         body.minor_body_shape
             .map(|shape| mix_seed(base_seed ^ shape.seed))
@@ -75,7 +83,7 @@ pub(in crate::presentation::scene) fn surface_appearance(
         base_seed
     };
     let generation_seed = if body.kind == BodyKind::GasGiant {
-        surface_seed(system_seed, body.id, GAS_GIANT_BASE_APPEARANCE_VERSION)
+        surface_seed(system_seed, body.id, GAS_GIANT_BASE_SEED_DOMAIN_ID)
     } else {
         seed
     };
@@ -83,7 +91,7 @@ pub(in crate::presentation::scene) fn surface_appearance(
         surface_seed(
             system_seed,
             body.id,
-            GAS_GIANT_STORM_DYNAMICS_APPEARANCE_VERSION,
+            GAS_GIANT_STORM_DYNAMICS_SEED_DOMAIN_ID,
         )
     } else {
         seed

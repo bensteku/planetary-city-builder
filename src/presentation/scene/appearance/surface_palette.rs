@@ -12,8 +12,8 @@ use super::{
 };
 use crate::universe::{BodyKind, BodyPath, BodyRecord, GasGiantAppearanceSettings};
 
-const GAS_GIANT_JET_PROFILE_APPEARANCE_VERSION: u32 = 20;
-const GAS_GIANT_STYLE_APPEARANCE_VERSION: u32 = 21;
+const GAS_GIANT_JET_PROFILE_SEED_DOMAIN_ID: u32 = 20;
+const GAS_GIANT_STYLE_SEED_DOMAIN_ID: u32 = 21;
 const DEFAULT_SCENARIO_SYSTEM_ID: u64 = 1;
 const DEFAULT_SCENARIO_SEED: u64 = 1225;
 const DEFAULT_JOVIAN_PLANET_INDEX: u8 = 0;
@@ -137,16 +137,13 @@ pub(super) fn generate_surface_palette(
                 .map(|probability| probability as f32)
                 .unwrap_or_else(|| (0.08 + 0.42 * gas_settings.whimsy) as f32);
             let mut style_random = AppearanceRandom(mix_seed(
-                surface_seed(system_seed, body.id, GAS_GIANT_STYLE_APPEARANCE_VERSION)
+                surface_seed(system_seed, body.id, GAS_GIANT_STYLE_SEED_DOMAIN_ID)
                     ^ GAS_GIANT_MARBLED_STYLE_SEED_SALT,
             ));
             marbled_style = style_random.range_f32(0.0, 1.0) < marbled_style_probability;
             let mut jet_random = AppearanceRandom(mix_seed(
-                surface_seed(
-                    system_seed,
-                    body.id,
-                    GAS_GIANT_JET_PROFILE_APPEARANCE_VERSION,
-                ) ^ GAS_GIANT_JET_PROFILE_SEED_SALT,
+                surface_seed(system_seed, body.id, GAS_GIANT_JET_PROFILE_SEED_DOMAIN_ID)
+                    ^ GAS_GIANT_JET_PROFILE_SEED_SALT,
             ));
             traits.jet_speed_multipliers =
                 generate_gas_giant_jet_speed_multipliers(&mut jet_random);

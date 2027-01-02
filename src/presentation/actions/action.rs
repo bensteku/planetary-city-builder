@@ -8,7 +8,7 @@ use crate::universe::{
 use super::super::ScaleMode;
 
 #[cfg(feature = "dev-control")]
-pub(crate) const ACTION_SCHEMA_VERSION: u32 = 8;
+pub(crate) const ACTION_SCHEMA_VERSION: u32 = 1;
 const MAX_POINTER_DELTA_PX: f32 = 100_000.0;
 const MAX_ZOOM_STEPS: f32 = 1_000.0;
 const MAX_AMBIENT_BRIGHTNESS: f32 = 10_000.0;

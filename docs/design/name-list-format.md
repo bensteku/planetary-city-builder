@@ -138,6 +138,6 @@ If no list or entry is eligible for a target, the evaluator returns an empty res
 
 ## Format evolution and test-bank rule
 
-**Rule:** Every addition or semantic change to this format—including a new field, condition variable, supported CEL operation, scope value, weight rule or fallback behavior—must extend the naming test bank under `src/universe/naming/tests/`. Add positive and negative parser/evaluator cases for the new behavior, including invalid input where applicable. Update this document and bump `schema_version` when an existing file's structure or interpretation changes incompatibly.
+**Rule:** Every addition or semantic change to this format—including a new field, condition variable, supported CEL operation, scope value, weight rule or fallback behavior—must extend the naming test bank under `src/universe/naming/tests/`. Add positive and negative parser/evaluator cases for the new behavior, including invalid input where applicable. Update this document when the format changes. A schema-version bump requires the project owner's explicit sanction and order; while the game is far from release or a stable beta candidate, incompatible format changes may be developed under the existing version.
 
 Keep the CEL runtime behind the naming module. The serialized contract is this document's schema and declared target variables, not a crate-specific Rust type or AST representation.

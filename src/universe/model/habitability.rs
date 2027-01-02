@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{BodyId, OrbitElements, OrbitalFrameId, ValueRange};
 
-pub const HABITABILITY_SCREEN_ALGORITHM_VERSION: u32 = 5;
+pub const HABITABILITY_SCREEN_ALGORITHM_VERSION: u32 = 1;
 
 /// Fractional physical padding around the maximum circumstellar orbital envelope.
 pub const CIRCUMSTELLAR_SWEEP_MARGIN_FRACTION: f64 = 0.025;

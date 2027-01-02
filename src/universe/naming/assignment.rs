@@ -7,8 +7,10 @@ use crate::universe::model::{BodyId, BodyPath, BodyRecord, NameDrawPolicy, Syste
 
 use super::{NameConditionError, NameListCatalog, NameTarget};
 
-/// Domain-separated naming algorithm version 1; bump with incompatible draw changes.
-const NAME_SEED_DOMAIN: u64 = 0x4d32_4e41_4d45_0001;
+/// Naming algorithm version. The owner orders version changes; behavior may evolve under v1.
+const NAMING_ALGORITHM_VERSION: u64 = 1;
+/// Stable domain tag separating name draws from physical generation streams.
+const NAME_SEED_DOMAIN: u64 = 0x4d32_4e41_4d45_0000;
 
 /// Assign names to a newly generated system and its bodies, preserving ID placeholders when no
 /// eligible candidate remains. Each target has an independent naming stream, separate from the
@@ -123,7 +125,11 @@ pub(super) fn weighted_index<T>(
 
 pub(super) fn naming_rng(system_seed: u64, system_id: SystemId, target_key: u64) -> ChaCha8Rng {
     let seed = mix64(
-        system_seed ^ NAME_SEED_DOMAIN ^ system_id.0.rotate_left(17) ^ target_key.rotate_left(39),
+        system_seed
+            ^ NAME_SEED_DOMAIN
+            ^ NAMING_ALGORITHM_VERSION
+            ^ system_id.0.rotate_left(17)
+            ^ target_key.rotate_left(39),
     );
     ChaCha8Rng::seed_from_u64(seed)
 }
